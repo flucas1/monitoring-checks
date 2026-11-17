@@ -204,6 +204,24 @@ def findprivateaddress(protocol):
 
     return None
 
+def resolve_ip_or_interface(protocol, target):
+    try:
+        ipaddress.ip_address(target)
+        return target
+    except Exception:
+        pass
+
+    try:
+        addresses = netifaces.ifaddresses(target)
+        if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
+            return addresses[netifaces2.AF_INET][0]['addr']
+        if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
+            return addresses[netifaces2.AF_INET6][0]['addr']
+    except Exception:
+        pass
+
+    return None
+
 # -------------------------------------------------------------------------------
 
 
@@ -269,7 +287,7 @@ async def main(forcedargs=None):
     if args.sourceip in ["private"]:
         convertedip = findprivateaddress(protocol)
     else:
-        convertedip = args.sourceip
+        convertedip = resolve_ip_or_interface(protocol, args.sourceip)
 
     await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, args.response, args.filtered, timeoutvalue, timeoutstatus, convertedip)
 
