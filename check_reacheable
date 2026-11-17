@@ -82,13 +82,16 @@ def interface_to_address(interface, protocol):
                 if ip_info6 is not None:
                     ip_info.append(ip_info6[0]["addr"])
             else:
+                ip_list = []
+                infomsg("building ip_list")
                 ip_info4 = addresses.get(netifaces.AF_INET)
                 if ip_info4 is not None:
-                    ip_info.append(ip_info4[0]["addr"])
+                    ip_list.append(ip_info4[0]["addr"])
                 ip_info6 = addresses.get(netifaces.AF_INET6)
                 if ip_info6 is not None:
-                    ip_info.append(ip_info6[0]["addr"])
-                random.shuffle(ip_info)
+                    ip_list.append(ip_info6[0]["addr"])
+                infomsg("selecting from " + str(ip_list))
+                random.shuffle(ip_list)
             infomsg("------> " + str(ip_info))
             if ip_info is not None and len(ip_info) > 0:
                 primary_ip = ip_info[0]
@@ -107,7 +110,13 @@ async def dopingtestsingle(protocol, interface, packets, timeout, hostname, warn
     elif protocol == "-6":
         family = socket.AF_INET6
 
-    source = interface_to_address(interface, protocol)
+    if interface not in [None, ""]:
+        source = interface_to_address(interface, protocol)
+        infomsg("The mapped source IP is "+str(source))
+        if source is None:
+            return [3, -1, 0, "could not map interface in IP"]
+    else:
+        source = None
 
     try:
         resolvedip = await resolve_hostname_to_ip(hostname, protocol)
