@@ -7,6 +7,7 @@ import socket
 import netifaces
 import ipaddress
 import asyncio
+import random
 
 # -------------------------------------------------------------------------------
 
@@ -206,24 +207,38 @@ def findprivateaddress(protocol):
 
 def resolve_ip_or_interface(protocol, target):
     try:
+        infomsg("testing sourceip as IP")
         ip_obj = ipaddress.ip_address(target)
         if (protocol == "-4" and ip_obj.version == 4) or (protocol == "-6" and ip_obj.version == 6):
             return target
-    except Exception:
+    except Exception as e:
+        infomsg(str(e))
         pass
 
     try:
+        infomsg("testing sourceip as interface")
         addresses = netifaces.ifaddresses(target)
-        if protocol == "-4":
+        infomsg("evaluating "+str(addresses))
+        if protocol == "":
+            infomsg("Not forcing sourceip")
+            options = []
+            if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
+                options.append(addresses[netifaces.AF_INET][0]["addr"])
+            if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
+                options.append(addresses[netifaces.AF_INET6][0]["addr"])
+            return random.choice(options)
+        elif protocol == "-4":
             if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
                 return addresses[netifaces.AF_INET][0]["addr"]
         elif protocol == "-6":
             if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
                 return addresses[netifaces.AF_INET6][0]["addr"]
-    except Exception:
+    except Exception as e:
+        infomsg(str(e))
         pass
 
-    return None
+    infosmg("Could not get sourceip from interface")
+    raise Exception("sourceip is invalid")
 
 # -------------------------------------------------------------------------------
 
@@ -290,10 +305,15 @@ async def main(forcedargs=None):
     if args.sourceip is not None:
         if args.sourceip in ["private"]:
             convertedip = findprivateaddress(protocol)
+            if convertedip is None:
+                exitnagios("CRITICAL", "invalid sourceip")
         else:
-            convertedip = resolve_ip_or_interface(protocol, args.sourceip)
-        if convertedip is None:
-            exitnagios("CRITICAL", "invalid sourceip")
+            try:
+                convertedip = resolve_ip_or_interface(protocol, args.sourceip)
+            except:
+                exitnagios("CRITICAL", "invalid sourceip from interface")
+    else:
+        convertedip = None
 
     await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, args.response, args.filtered, timeoutvalue, timeoutstatus, convertedip)
 
