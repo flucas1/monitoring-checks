@@ -206,17 +206,20 @@ def findprivateaddress(protocol):
 
 def resolve_ip_or_interface(protocol, target):
     try:
-        ipaddress.ip_address(target)
-        return target
+        ip_obj = ipaddress.ip_address(target)
+        if (protocol == "-4" and ip_obj.version == 4) or (protocol == "-6" and ip_obj.version == 6):
+            return target
     except Exception:
         pass
 
     try:
         addresses = netifaces.ifaddresses(target)
-        if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
-            return addresses[netifaces2.AF_INET][0]['addr']
-        if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
-            return addresses[netifaces2.AF_INET6][0]['addr']
+        if protocol == "-4":
+            if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
+                return addresses[netifaces.AF_INET][0]["addr"]
+        elif protocol == "-6":
+            if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
+                return addresses[netifaces.AF_INET6][0]["addr"]
     except Exception:
         pass
 
