@@ -287,10 +287,13 @@ async def main(forcedargs=None):
     if timeoutstatus not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
         exitnagios("CRITICAL", "timeout status is not valid")
 
-    if args.sourceip in ["private"]:
-        convertedip = findprivateaddress(protocol)
-    else:
-        convertedip = resolve_ip_or_interface(protocol, args.sourceip)
+    if args.sourceip is not None:
+        if args.sourceip in ["private"]:
+            convertedip = findprivateaddress(protocol)
+        else:
+            convertedip = resolve_ip_or_interface(protocol, args.sourceip)
+        if convertedip is None:
+            exitnagios("CRITICAL", "invalid sourceip")
 
     await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, args.response, args.filtered, timeoutvalue, timeoutstatus, convertedip)
 
