@@ -8,6 +8,7 @@ import netifaces
 import random
 import asyncio
 import icmplib
+import ipaddress
 
 # -------------------------------------------------------------------------------
 
@@ -66,41 +67,40 @@ async def resolve_hostname_to_ip(hostname, protocol):
         return ""
 
 
-def interface_to_address(interface, protocol):
-    primary_ip = None
-    if interface != "":
-        try:
-            infomsg("protocol is " + protocol)
-            addresses = netifaces.ifaddresses(interface)
-            ip_info = []
-            if protocol in ["-4", "4"]:
-                ip_info4 = addresses.get(netifaces.AF_INET)
-                if ip_info4 is not None:
-                    ip_info.append(ip_info4[0]["addr"])
-            elif protocol in ["-6", "6"]:
-                ip_info6 = addresses.get(netifaces.AF_INET6)
-                if ip_info6 is not None:
-                    ip_info.append(ip_info6[0]["addr"])
-            else:
-                ip_list = []
-                infomsg("building ip_list")
-                ip_info4 = addresses.get(netifaces.AF_INET)
-                if ip_info4 is not None:
-                    ip_list.append(ip_info4[0]["addr"])
-                ip_info6 = addresses.get(netifaces.AF_INET6)
-                if ip_info6 is not None:
-                    ip_list.append(ip_info6[0]["addr"])
-                infomsg("selecting from " + str(ip_list))
-                random.shuffle(ip_list)
-            infomsg("------> " + str(ip_info))
-            if ip_info is not None and len(ip_info) > 0:
-                primary_ip = ip_info[0]
-            else:
-                infomsg("could not get interface ip for " + interface)
-        except Exception as e:
-            infomsg("exception - " + str(e))
-    infomsg("The ip for interface " + interface + " is " + str(primary_ip))
-    return primary_ip
+def resolve_ip_or_interface(protocol, target):
+    try:
+        infomsg("testing sourceip as IP")
+        ip_obj = ipaddress.ip_address(target)
+        if (protocol == "-4" and ip_obj.version == 4) or (protocol == "-6" and ip_obj.version == 6):
+            return target
+    except Exception as e:
+        infomsg(str(e))
+        pass
+
+    try:
+        infomsg("testing sourceip as interface")
+        addresses = netifaces.ifaddresses(target)
+        infomsg("evaluating "+str(addresses))
+        if protocol == "":
+            infomsg("Not forcing sourceip")
+            options = []
+            if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
+                options.append(addresses[netifaces.AF_INET][0]["addr"])
+            if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
+                options.append(addresses[netifaces.AF_INET6][0]["addr"])
+            return random.choice(options)
+        elif protocol == "-4":
+            if netifaces.AF_INET in addresses and addresses[netifaces.AF_INET]:
+                return addresses[netifaces.AF_INET][0]["addr"]
+        elif protocol == "-6":
+            if netifaces.AF_INET6 in addresses and addresses[netifaces.AF_INET6]:
+                return addresses[netifaces.AF_INET6][0]["addr"]
+    except Exception as e:
+        infomsg(str(e))
+        pass
+
+    infosmg("Could not get sourceip from interface")
+    raise Exception("sourceip is invalid")
 
 
 async def dopingtestsingle(protocol, interface, packets, timeout, hostname, warningms, warningpercent, criticalms, criticalpercent):
@@ -111,10 +111,13 @@ async def dopingtestsingle(protocol, interface, packets, timeout, hostname, warn
         family = socket.AF_INET6
 
     if interface not in [None, ""]:
-        source = interface_to_address(interface, protocol)
-        infomsg("The mapped source IP is "+str(source))
+        try:
+            source = resolve_ip_or_interface(protocol, interface)
+            infomsg("The mapped source IP is "+str(source))
+        except:
+            source = None
         if source is None:
-            return [3, -1, 0, "could not map interface in IP"]
+            return [3, -1, 0, "could not map interface into an IP"]
     else:
         source = None
 
