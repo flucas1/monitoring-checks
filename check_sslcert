@@ -56,13 +56,15 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, certificatedays):
+async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, certificatedays, expected):
     cert_data = None
     lasterror = ""
     duration = None
     start = time.monotonic()
     try:
         context = ssl.create_default_context()
+        if expected not in [None, ""]:
+            context.check_hostname = False
         family = socket.AF_UNSPEC
         if protocol == "-4":
             family = socket.AF_INET
@@ -92,10 +94,14 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
         for item in subjectAltName["DNS"]:
             if item not in alternatives:
                 alternatives.append(item)
-        infomsg(alternatives)
+        infomsg("The candidates for the certificate name are"+str(alternatives))
         matching = False
         for item in alternatives:
-            if item == hostname:
+            if expected not in [None, ""]:
+                if item == expected:
+                    matching = True
+                    break
+            elif item == hostname:
                 matching = True
                 break
 
@@ -149,6 +155,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-p", "--port", dest="port", default=80, help="port to use, usually 80 or 443")
     parser.add_argument("-t", "--timeout", dest="timeout", default="10:CRITICAL", help="timeout value:STATUS")
     parser.add_argument("-C", "--certificatedays", dest="certificatedays", default="5,20", help="minimum number of days a certificate has to be valid crit,warn")
+    parser.add_argument("-e", "--expected", dest="expected", default=None, help="expected certificate name")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
@@ -184,7 +191,7 @@ async def main(forcedargs=None):
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dosslcertcheck(protocol, args.hostname, args.port, timeoutvalue, timeoutstatus, args.certificatedays)
+        await dosslcertcheck(protocol, args.hostname, args.port, timeoutvalue, timeoutstatus, args.certificatedays, args.expected)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 
