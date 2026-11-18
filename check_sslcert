@@ -84,7 +84,8 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
     else:
         alternatives = []
         subject = dict(item[0] for item in cert_data["subject"])
-        alternatives.append(subject["commonName"])
+        if "commonName" in subject:
+            alternatives.append(subject["commonName"])
         subjectAltName = collections.defaultdict(set)
         for type_, san in cert_data["subjectAltName"]:
             subjectAltName[type_].add(san)
