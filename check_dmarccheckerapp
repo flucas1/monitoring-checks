@@ -211,6 +211,7 @@ async def dodnssecverisigncall(mailfrom, tolerate, proxy):
         if gotanswer == False:
             exitnagios("CRITICAL", "could not find answer from remote website")
         else:
+            infomsg(driver.page_source)
             infomsg("extracting errors")
             errors = await tryfindbyclassname(driver, "error")
             infomsg(str(len(errors)))
@@ -241,11 +242,18 @@ async def dodnssecverisigncall(mailfrom, tolerate, proxy):
                         pass
                     if partial is not None:
                         countWarning = countWarning + partial
+            infomsg("extracting messages")
+            failures = await tryfindbyclassname(driver, "fail")
+            details = []
+            for item in failures:
+                detail = item.text
+                infomsg(detail)
+                details.append(detail)
 
         if countError > 0:
-            exitnagios("CRITICAL", "There are errors for " + mailfrom + " | warnings=" + str(countWarning) + " errors=" + str(countError))
+            exitnagios("CRITICAL", "There are errors for " + mailfrom + " - " + "".join(details) + " | warnings=" + str(countWarning) + " errors=" + str(countError))
         elif countWarning > tolerate:
-            exitnagios("WARNING", "There are warnings for " + mailfrom + " | warnings=" + str(countWarning) + " errors=" + str(countError))
+            exitnagios("WARNING", "There are warnings for " + mailfrom + " - " + "".join(details) + " | warnings=" + str(countWarning) + " errors=" + str(countError))
         else:
             exitnagios("OK", "No issues found for " + mailfrom + " | warnings=" + str(countWarning) + " errors=" + str(countError))
 
