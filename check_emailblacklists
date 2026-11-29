@@ -169,7 +169,7 @@ async def resolverecord(protocol, hostname):
 
 
 async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
-    driver = None
+    page = None
     try:
         ips = await resolverecord(protocol, hostname)
         if len(ips) == 0:
@@ -275,8 +275,8 @@ async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
             exitnagios("OK", "No issues found for the IP " + targetip + " | count=" + str(len(issues)))
 
     except Exception as e:
-        if driver is not None:
-            infomsg(driver.page_source)
+        if page is not None:
+            infomsg(get_html_source(page))
         exitnagios("CRITICAL", "unexpected error during the check " + str(e))
 
 
@@ -493,6 +493,7 @@ async def domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy):
 
         rows = await page.select_all("#lblResult .tool-result-table tr")
         infomsg("row candidates: " + str(len(rows)))
+        ignored = []
         issues = []
         for index, row in enumerate(rows):
             cells = await row.query_selector_all("td")
@@ -504,14 +505,15 @@ async def domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy):
                     if status.upper() not in ["OK", "TIMEOUT"]:
                         if listname in ignorelist:
                             infomsg("ignoring " + listname)
+                            ignored.append(listname)
                         else:
                             infomsg("adding " + listname)
                             issues.append(listname)
 
         if len(issues) > tolerance:
-            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " | count=" + str(len(issues)))
+            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         elif len(issues) > 0:
-            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " | count=" + str(len(issues)))
+            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         else:
             exitnagios("OK", "No issues found for the IP " + targetip + " | count=" + str(len(issues)))
 
