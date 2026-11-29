@@ -270,11 +270,11 @@ async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
                         issues.append(provider)
 
         if len(issues) > tolerance:
-            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         elif len(issues) > 0:
-            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         else:
-            exitnagios("OK", "No issues found for the IP " + targetip + " The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            exitnagios("OK", "No issues found for the IP " + targetip + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
 
     except Exception as e:
         if page is not None:
@@ -517,7 +517,7 @@ async def domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy):
         elif len(issues) > 0:
             exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         else:
-            exitnagios("OK", "No issues found for the IP " + targetip + " | count=" + str(len(issues)))
+            exitnagios("OK", "No issues found for the IP " + targetip + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
 
     except Exception as e:
         if driver is not None:
