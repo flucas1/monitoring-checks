@@ -246,6 +246,7 @@ async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
             exitnagios("CRITICAL", "cannot find results table")
         lists = await tryfindbytagname(blocks[0], "tr")
         infomsg("row candidates: " + str(len(lists)))
+        ignored = []
         issues = []
         for item in lists:
             providers = await tryfindbytagname(item, "th")
@@ -263,16 +264,17 @@ async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
                 if listed.lower() == "yes":
                     if provider in ignorelist:
                         infomsg("ignoring " + provider)
+                        ignored.apped(provider)
                     else:
                         infomsg("adding " + provider)
                         issues.append(provider)
 
         if len(issues) > tolerance:
-            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " | count=" + str(len(issues)))
+            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         elif len(issues) > 0:
-            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " | count=" + str(len(issues)))
+            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         else:
-            exitnagios("OK", "No issues found for the IP " + targetip + " | count=" + str(len(issues)))
+            exitnagios("OK", "No issues found for the IP " + targetip + " The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
 
     except Exception as e:
         if page is not None:
