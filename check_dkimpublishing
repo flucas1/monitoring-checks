@@ -7,6 +7,9 @@ import asyncio
 import argparse
 import dns.asyncresolver
 import base64
+import cryptography.hazmat.primitives.serialization
+import cryptography.hazmat.primitives.asymmetric.rsa
+import cryptography.hazmat.primitives.asymmetric.ed25519
 
 # -------------------------------------------------------------------------------
 
@@ -52,49 +55,39 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
+def _extract_public_key_sync(candidate, is_ed25519):
+    with open(candidate, "rb") as key_file:
+        private_key = cryptography.hazmat.primitives.serialization.load_pem_private_key(key_file.read(), password=None)
+
+    public_key_obj = private_key.public_key()
+
+    if is_ed25519:
+        if not isinstance(public_key_obj, cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PublicKey):
+            return None
+        raw_bytes = public_key_obj.public_bytes(encoding=cryptography.hazmat.primitives.serialization.Encoding.Raw, format=cryptography.hazmat.primitives.serialization.PublicFormat.Raw)
+        return base64.b64encode(raw_bytes).decode("utf-8")
+    else:
+        if not isinstance(public_key_obj, cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicKey):
+            return None
+        der_bytes = public_key_obj.public_bytes(encoding=cryptography.hazmat.primitives.serialization.Encoding.DER, format=cryptography.hazmat.primitives.serialization.PublicFormat.SubjectPublicKeyInfo)
+        return base64.b64encode(der_bytes).decode("utf-8")
+
+
 async def buildpublickey(candidate):
     datestr = "2026120101"
-    mode = None
-    if candidate.endswith("-rsa2048-"+datestr+"-private.pem") or candidate.endswith("-rsa4096-"+datestr+"-private.pem"):
-        mode = "rsa"
-    elif candidate.endswith("-ed25519-"+datestr+"-private.pem"):
-        mode = "pkey"
+    is_ed25519 = None
+    if candidate.endswith("-rsa2048-" + datestr + "-private.pem") or candidate.endswith("-rsa4096-" + datestr + "-private.pem"):
+        is_ed25519 = False
+    elif candidate.endswith("-ed25519-" + datestr + "-private.pem"):
+        is_ed25519 = True
 
     publickey = None
-    if mode is not None:
-        cmdline = ["/usr/bin/openssl", mode, "-in", candidate, "-pubout", "-out", "-"]
-        infomsg(str(cmdline))
-
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
-        if exitcode == 0:
-            if mode == "pkey":
-                cmdline = ["/usr/bin/openssl", "asn1parse", "-in", "-", "-offset", "12", "-noout", "-out", "-"]
-                infomsg(str(cmdline))
-                process = await asyncio.create_subprocess_exec(
-                    *cmdline,
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
-                )
-                temp_stdout, temp_stderr = await process.communicate(input=output.encode("utf-8"))
-                if process.returncode == 0:
-                    temp = base64.b64encode(temp_stdout)
-                    publickey = temp.decode()
-                else:
-                    publickey = None
-            else:
-                lines = output.splitlines()
-                if len(lines) > 2:
-                    cleaned = lines[1:-1]
-                    publickey = "".join(cleaned)
+    if is_ed25519 is not None:
+        try:
+            publickey = await asyncio.to_thread(_extract_public_key_sync, candidate, is_ed25519)
+        except Exception as e:
+            infomsg("exception loading key " + candidate + " - " + str(e))
+            publickey = None
 
     infomsg("the publickey is <" + str(publickey) + ">")
 
@@ -153,7 +146,7 @@ async def check_dkimpublishing(dkimpath):
         parts = cleaned.split("-")
         infomsg(str(parts))
         try:
-            keyname = parts[1]+"-"+parts[2]
+            keyname = parts[1] + "-" + parts[2]
             dnsentry = "mail-" + keyname + "._domainkey." + parts[0]
             infomsg(dnsentry)
             if await testdkimpublishing(candidate, dnsentry):
