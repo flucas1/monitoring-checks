@@ -54,9 +54,9 @@ def exitnagios(status, message):
 
 async def buildpublickey(candidate):
     mode = None
-    if candidate.endswith("-rsa2048-private.pem"):
+    if candidate.endswith("-rsa2048-2026120101-private.pem") or candidate.endswith("-rsa4096-2026120101-private.pem"):
         mode = "rsa"
-    elif candidate.endswith("-ed25519-private.pem"):
+    elif candidate.endswith("-ed25519-2026120101-private.pem"):
         mode = "pkey"
 
     publickey = None
