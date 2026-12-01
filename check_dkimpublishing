@@ -53,10 +53,11 @@ def exitnagios(status, message):
 
 
 async def buildpublickey(candidate):
+    datestr = "2026120101"
     mode = None
-    if candidate.endswith("-rsa2048-2026120101-private.pem") or candidate.endswith("-rsa4096-2026120101-private.pem"):
+    if candidate.endswith("-rsa2048-"+datestr+"-private.pem") or candidate.endswith("-rsa4096-"+datestr+"-private.pem"):
         mode = "rsa"
-    elif candidate.endswith("-ed25519-2026120101-private.pem"):
+    elif candidate.endswith("-ed25519-"+datestr+"-private.pem"):
         mode = "pkey"
 
     publickey = None
@@ -152,7 +153,8 @@ async def check_dkimpublishing(dkimpath):
         parts = cleaned.split("-")
         infomsg(str(parts))
         try:
-            dnsentry = "mail-" + parts[1] + "._domainkey." + parts[0]
+            keyname = parts[1]+"-"+parts[2]
+            dnsentry = "mail-" + keyname + "._domainkey." + parts[0]
             infomsg(dnsentry)
             if await testdkimpublishing(candidate, dnsentry):
                 validlist.append([parts[0], parts[1]])
