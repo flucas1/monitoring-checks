@@ -7,6 +7,7 @@ import asyncio
 import argparse
 import dns.asyncresolver
 import base64
+import aiofiles
 import cryptography.hazmat.primitives.serialization
 import cryptography.hazmat.primitives.asymmetric.rsa
 import cryptography.hazmat.primitives.asymmetric.ed25519
@@ -55,10 +56,8 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def _extract_public_key_sync(candidate, is_ed25519):
-    with open(candidate, "rb") as key_file:
-        private_key = cryptography.hazmat.primitives.serialization.load_pem_private_key(key_file.read(), password=None)
-
+def _parse_public_key_sync(pem_data, is_ed25519):
+    private_key = cryptography.hazmat.primitives.serialization.load_pem_private_key(pem_data, password=None)
     public_key_obj = private_key.public_key()
 
     if is_ed25519:
@@ -84,7 +83,9 @@ async def buildpublickey(candidate):
     publickey = None
     if is_ed25519 is not None:
         try:
-            publickey = await asyncio.to_thread(_extract_public_key_sync, candidate, is_ed25519)
+            async with aiofiles.open(candidate, mode="rb") as key_file:
+                pem_data = await key_file.read()
+            publickey = await asyncio.to_thread(_parse_public_key_sync, pem_data, is_ed25519)
         except Exception as e:
             infomsg("exception loading key " + candidate + " - " + str(e))
             publickey = None
