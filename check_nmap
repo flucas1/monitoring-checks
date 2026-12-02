@@ -114,69 +114,43 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
 
             infomsg("The response is \"" + status + "\" and it was expected \"" + str(expectedresponses) + "\"")
 
-            if "open" in expectedresponses:
-                infomsg("the branch is open")
-                if status == "open":
-                    processservice(port, status, service, expectedservice, "OK")
-                elif status == "open|filtered":
-                    processservice(port, status, service, expectedservice, "WARNING")
-                elif status == "filtered":
-                    processservice(port, status, service, expectedservice, filteredstatus)
-                elif status == "closed":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is filtered instead of open | valid=0")
+            # Normalize CLI options to match nmap's actual status strings
+            normalized_expected = set()
+            for r in expectedresponses:
+                if r == "open+filtered":
+                    normalized_expected.add("open|filtered")
+                elif r == "notclosed":
+                    normalized_expected.update(["open", "open|filtered", "filtered"])
                 else:
-                    exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif "open+filtered" in expectedresponses:
-                infomsg("the branch is open+filtered")
-                if status == "open":
-                    processservice(port, status, service, expectedservice, "WARNING")
-                elif status == "open|filtered":
-                    processservice(port, status, service, expectedservice, "OK")
-                elif status == "filtered":
-                    processservice(port, status, service, expectedservice, filteredstatus)
-                elif status == "closed":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of open+filtered | valid=0")
-                else:
-                    exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif "filtered" in expectedresponses:
-                infomsg("the branch is filtered")
-                if status == "open":
-                    processservice(port, status, service, expectedservice, "WARNING")
-                elif status == "open|filtered":
-                    processservice(port, status, service, expectedservice, "WARNING")
-                elif status == "filtered":
-                    processservice(port, status, service, expectedservice, "OK")
-                elif status == "closed":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of filtered | valid=0")
-                else:
-                    exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif "notclosed" in expectedresponses:
-                infomsg("the branch is notclosed")
-                if status == "open":
-                    processservice(port, status, service, expectedservice, "OK")
-                elif status == "open|filtered":
-                    processservice(port, status, service, expectedservice, "OK")
-                elif status == "filtered":
-                    processservice(port, status, service, expectedservice, "OK")
-                elif status == "closed":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of notclosed | valid=0")
-                else:
-                    exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif "closed" in expectedresponses:
-                infomsg("the branch is closed")
-                if status == "open":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is reachable (open) | valid=0")
-                elif status == "open|filtered":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is reachable (open+filtered) | valid=0")
-                elif status == "filtered":
-                    exitnagios("WARNING", "Port " + str(port) + " is reachable (filtered) | valid=0.5")
-                elif status == "closed":
+                    normalized_expected.add(r)
+
+            valid_statuses = {"open", "open|filtered", "filtered", "closed"}
+            if status not in valid_statuses:
+                exitnagios("CRITICAL", "cannot map status | valid=-1")
+
+            # Check if nmap's status matches any of the requested statuses
+            if status in normalized_expected:
+                if status == "closed":
                     exitnagios("OK", "Port " + str(port) + " is closed | valid=1")
                 else:
-                    exitnagios("CRITICAL", "cannot map status | valid=-1")
+                    processservice(port, status, service, expectedservice, "OK")
             else:
-                infomsg("the branch is default")
-                exitnagios("CRITICAL", "unexpected response " + expectedresponse + " | valid=-1")
+                # Handle non-matching statuses
+                if status == "closed":
+                    exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of " + ",".join(expectedresponses) + " | valid=0")
+                elif "closed" in normalized_expected:
+                    # Expected closed, but port is reachable
+                    if status == "filtered":
+                        exitnagios("WARNING", "Port " + str(port) + " is reachable (filtered) | valid=0.5")
+                    else:
+                        exitnagios("CRITICAL", "Port " + str(port) + " is reachable (" + status + ") | valid=0")
+                elif status == "filtered":
+                    # Filtered wasn't in expectedresponses, fall back to -f/--filtered
+                    processservice(port, status, service, expectedservice, filteredstatus)
+                else:
+                    # e.g., got "open" or "open|filtered" when only "filtered" was expected
+                    processservice(port, status, service, expectedservice, "WARNING")
+
         except Exception as e:
             exitnagios("CRITICAL", "exception - " + str(e) + " | valid=-1")
     else:
@@ -211,6 +185,7 @@ def findprivateaddress(protocol):
 
     return None
 
+
 def resolve_ip_or_interface(protocol, target):
     try:
         infomsg("testing sourceip as IP")
@@ -224,7 +199,7 @@ def resolve_ip_or_interface(protocol, target):
     try:
         infomsg("testing sourceip as interface")
         addresses = netifaces.ifaddresses(target)
-        infomsg("evaluating "+str(addresses))
+        infomsg("evaluating " + str(addresses))
         if protocol == "":
             infomsg("Not forcing sourceip")
             options = []
@@ -243,7 +218,7 @@ def resolve_ip_or_interface(protocol, target):
         infomsg(str(e))
         pass
 
-    infosmg("Could not get sourceip from interface")
+    infomsg("Could not get sourceip from interface")
     raise Exception("sourceip is invalid")
 
 # -------------------------------------------------------------------------------
@@ -258,7 +233,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-m", "--mode", dest="mode", default="", help="mode TCP/UDP")
     parser.add_argument("-p", "--port", dest="port", default="", help="port number to check")
     parser.add_argument("-s", "--service", dest="service", default="", help="Name of the service that should be listening on the port")
-    parser.add_argument("-r", "--response", dest="response", default="notclosed", help="response: open,filtered,open+filtered,notclosed,closed")
+    parser.add_argument("-r", "--response", dest="response", default="notclosed", help="response: open,filtered,open+filtered,notclosed,closed (comma-separated)")
     parser.add_argument("-f", "--filtered", dest="filtered", default="WARNING", help="OK,WARNING,CRITICAL,UNKNOWN")
     parser.add_argument("-t", "--timeout", dest="timeout", default="30:CRITICAL", help="timeout value:STATUS")
     parser.add_argument("-i", "--sourceip", dest="sourceip", default=None, help="source ip for the request")
@@ -323,6 +298,7 @@ async def main(forcedargs=None):
 
     expectedresponses = args.response.split(",")
     await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, expectedresponses, args.filtered, timeoutvalue, timeoutstatus, convertedip)
+
 
 # -------------------------------------------------------------------------------
 
