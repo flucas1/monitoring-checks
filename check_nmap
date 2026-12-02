@@ -62,7 +62,7 @@ def processservice(port, status, service, expectedservice, exitstatus):
         exitnagios("WARNING", "Port is " + status + " but incorrect service " + service + " listening on port " + str(port) + " - it was expected " + expectedservice + " | valid=0.5")
 
 
-async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedresponse, filteredstatus, timeoutvalue, timeoutstatus, sourceip):
+async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedresponses, filteredstatus, timeoutvalue, timeoutstatus, sourceip):
     parts = 4
     initial_rtt = str(int(round(timeoutvalue / parts))) + "s"
     max_rtt = str(int(round(timeoutvalue / parts))) + "s"
@@ -112,9 +112,10 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
             status = responseparts[1]
             service = responseparts[2]
 
-            infomsg("The response is \"" + status + "\" and it was expected \"" + expectedresponse + "\"")
+            infomsg("The response is \"" + status + "\" and it was expected \"" + str(expectedresponses) + "\"")
 
-            if expectedresponse == "open":
+            if "open" in expectedresponses:
+                infomsg("the branch is open")
                 if status == "open":
                     processservice(port, status, service, expectedservice, "OK")
                 elif status == "open|filtered":
@@ -125,7 +126,8 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
                     exitnagios("CRITICAL", "Port " + str(port) + " is filtered instead of open | valid=0")
                 else:
                     exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif expectedresponse == "open+filtered":
+            elif "open+filtered" in expectedresponses:
+                infomsg("the branch is open+filtered")
                 if status == "open":
                     processservice(port, status, service, expectedservice, "WARNING")
                 elif status == "open|filtered":
@@ -136,7 +138,8 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
                     exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of open+filtered | valid=0")
                 else:
                     exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif expectedresponse == "filtered":
+            elif "filtered" in expectedresponses:
+                infomsg("the branch is filtered")
                 if status == "open":
                     processservice(port, status, service, expectedservice, "WARNING")
                 elif status == "open|filtered":
@@ -147,7 +150,8 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
                     exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of filtered | valid=0")
                 else:
                     exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif expectedresponse == "notclosed":
+            elif "notclosed" in expectedresponses:
+                infomsg("the branch is notclosed")
                 if status == "open":
                     processservice(port, status, service, expectedservice, "OK")
                 elif status == "open|filtered":
@@ -158,7 +162,8 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
                     exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of notclosed | valid=0")
                 else:
                     exitnagios("CRITICAL", "cannot map status | valid=-1")
-            elif expectedresponse == "closed":
+            elif "closed" in expectedresponses:
+                infomsg("the branch is closed")
                 if status == "open":
                     exitnagios("CRITICAL", "Port " + str(port) + " is reachable (open) | valid=0")
                 elif status == "open|filtered":
@@ -170,6 +175,7 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
                 else:
                     exitnagios("CRITICAL", "cannot map status | valid=-1")
             else:
+                infomsg("the branch is default")
                 exitnagios("CRITICAL", "unexpected response " + expectedresponse + " | valid=-1")
         except Exception as e:
             exitnagios("CRITICAL", "exception - " + str(e) + " | valid=-1")
@@ -315,7 +321,8 @@ async def main(forcedargs=None):
     else:
         convertedip = None
 
-    await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, args.response, args.filtered, timeoutvalue, timeoutstatus, convertedip)
+    expectedresponses = args.response.split(",")
+    await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, expectedresponses, args.filtered, timeoutvalue, timeoutstatus, convertedip)
 
 # -------------------------------------------------------------------------------
 
