@@ -94,7 +94,6 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
     cert_data = None
     negotiated_tls = "unknown"
     lasterror = ""
-    duration = None
     start = time.monotonic()
     try:
         context = ssl.create_default_context()
@@ -118,8 +117,8 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
         writer.close()
         await writer.wait_closed()
     except asyncio.TimeoutError:
-        duration = time.monotonic() - start
-        exitnagios(timeoutstatus, "timeout after " + str(timeoutvalue) + " seconds | time=" + str(duration) + " validity=0")
+        duration_str = f"{time.monotonic() - start:.2f}s"
+        exitnagios(timeoutstatus, "timeout after " + str(timeoutvalue) + " seconds | time=" + duration_str + " validity=0")
     except ssl.SSLCertVerificationError as e:
         lasterror = "certificate verification failed: " + str(e.verify_message)
     except ssl.SSLError as e:
@@ -144,10 +143,11 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
         lasterror = "DNS resolution failed for '" + hostname + "': " + str(e)
     except Exception as e:
         lasterror = str(e)
-    duration = time.monotonic() - start
+
+    duration_str = f"{time.monotonic() - start:.2f}s"
 
     if cert_data is None:
-        exitnagios("CRITICAL", "connection issue: " + lasterror + " | time=" + str(duration) + " validity=0")
+        exitnagios("CRITICAL", "cannot retrieve certificate: " + lasterror + " | time=" + duration_str + " validity=0")
     else:
         alternatives = []
         subject = dict(item[0] for item in cert_data["subject"])
@@ -186,14 +186,14 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
                 pass
 
             if certexpirationparsed is None:
-                exitnagios("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
+                exitnagios("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + duration_str + " validity=0")
             else:
                 today = datetime.datetime.now(datetime.timezone.utc)
                 timeremaining = certexpirationparsed.timestamp() - today.timestamp()
                 daysremaining = int(timeremaining / 86400)
 
         if matching == False:
-            exitnagios("CRITICAL", "the valid domain names in the certificate do not match the hostname '" + hostname + "' | time=" + str(duration) + " validity=" + str(daysremaining))
+            exitnagios("CRITICAL", "the valid domain names in the certificate do not match the hostname '" + hostname + "' | time=" + duration_str + " validity=" + str(daysremaining))
 
         certificatedaysparts = certificatedays.split(",")
         criticaldays = int(certificatedaysparts[0])
@@ -202,11 +202,11 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
         else:
             warningdays = -1
         if daysremaining < criticaldays:
-            exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + str(duration) + " validity=" + str(daysremaining))
+            exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + duration_str + " validity=" + str(daysremaining))
         elif daysremaining < warningdays:
-            exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + str(duration) + " validity=" + str(daysremaining))
+            exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + duration_str + " validity=" + str(daysremaining))
 
-        exitnagios("OK", "everything seems OK (" + str(negotiated_tls) + ") - totaltime: " + str(duration) + " | time=" + str(duration) + " validity=" + str(daysremaining))
+        exitnagios("OK", "everything seems OK (" + str(negotiated_tls) + ") - totaltime: " + duration_str + " | time=" + duration_str + " validity=" + str(daysremaining))
 
 
 # -------------------------------------------------------------------------------
