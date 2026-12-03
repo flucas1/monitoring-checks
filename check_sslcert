@@ -120,12 +120,34 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
     except asyncio.TimeoutError:
         duration = time.monotonic() - start
         exitnagios(timeoutstatus, "timeout after " + str(timeoutvalue) + " seconds | time=" + str(duration) + " validity=0")
+    except ssl.SSLCertVerificationError as e:
+        lasterror = "certificate verification failed: " + str(e.verify_message)
+    except ssl.SSLError as e:
+        reason = getattr(e, "reason", "") or str(e)
+        if any(err in reason for err in ("PROTOCOL_VERSION", "UNSUPPORTED_PROTOCOL", "NO_PROTOCOLS_AVAILABLE")):
+            if tls_req:
+                lasterror = "TLS version mismatch (required " + tls_req + ", server rejected handshake: " + reason + ")"
+            else:
+                lasterror = "TLS protocol version rejected by server (" + reason + ")"
+        elif "WRONG_VERSION_NUMBER" in reason:
+            lasterror = "server does not appear to speak SSL/TLS on port " + str(port) + " (" + reason + ")"
+        elif "HANDSHAKE_FAILURE" in reason:
+            if tls_req:
+                lasterror = "TLS handshake failed while enforcing " + tls_req + " (" + reason + ")"
+            else:
+                lasterror = "TLS handshake failed (" + reason + ")"
+        else:
+            lasterror = "SSL/TLS error: " + reason
+    except ConnectionRefusedError:
+        lasterror = "connection refused on port " + str(port)
+    except socket.gaierror as e:
+        lasterror = "DNS resolution failed for '" + hostname + "': " + str(e)
     except Exception as e:
         lasterror = str(e)
     duration = time.monotonic() - start
 
     if cert_data is None:
-        exitnagios("CRITICAL", "cannot retrieve certificate: " + lasterror + " | time=" + str(duration) + " validity=0")
+        exitnagios("CRITICAL", "connection issue: " + lasterror + " | time=" + str(duration) + " validity=0")
     else:
         alternatives = []
         subject = dict(item[0] for item in cert_data["subject"])
