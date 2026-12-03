@@ -144,7 +144,7 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
     except Exception as e:
         lasterror = str(e)
 
-    duration_str = f"{time.monotonic() - start:.2f}s"
+    duration_str = f"{time.monotonic() - start:.2f}"
 
     if cert_data is None:
         exitnagios("CRITICAL", "cannot retrieve certificate: " + lasterror + " | time=" + duration_str + " validity=0")
