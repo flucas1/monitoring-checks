@@ -53,16 +53,53 @@ def exitnagios(status, message):
     sys.exit(exitcode)
 
 
+def configure_tls_context(context, tls_req):
+    if not tls_req:
+        return
+
+    req_clean = tls_req.strip().upper()
+    allow_newer = req_clean.endswith("+")
+    version_str = req_clean[:-1] if allow_newer else req_clean
+
+    tls_map = {
+        "TLS1": ssl.TLSVersion.TLSv1,
+        "TLS1.0": ssl.TLSVersion.TLSv1,
+        "TLSV1": ssl.TLSVersion.TLSv1,
+        "TLSV1.0": ssl.TLSVersion.TLSv1,
+        "TLS1.1": ssl.TLSVersion.TLSv1_1,
+        "TLSV1.1": ssl.TLSVersion.TLSv1_1,
+        "TLS1.2": ssl.TLSVersion.TLSv1_2,
+        "TLSV1.2": ssl.TLSVersion.TLSv1_2,
+        "TLS1.3": ssl.TLSVersion.TLSv1_3,
+        "TLSV1.3": ssl.TLSVersion.TLSv1_3,
+    }
+
+    if version_str not in tls_map:
+        exitnagios("CRITICAL", "invalid TLS version specified: '" + tls_req + "'")
+
+    target_version = tls_map[version_str]
+
+    try:
+        context.minimum_version = target_version
+        if not allow_newer:
+            context.maximum_version = target_version
+    except ValueError as e:
+        exitnagios("CRITICAL", "OpenSSL on this host does not support " + tls_req + ": " + str(e))
+
+
 # -------------------------------------------------------------------------------
 
 
-async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, certificatedays, expected):
+async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, certificatedays, expected, tls_req):
     cert_data = None
+    negotiated_tls = "unknown"
     lasterror = ""
     duration = None
     start = time.monotonic()
     try:
         context = ssl.create_default_context()
+        configure_tls_context(context, tls_req)
+
         if expected not in [None, ""]:
             context.check_hostname = False
         family = socket.AF_UNSPEC
@@ -70,8 +107,14 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
             family = socket.AF_INET
         elif protocol == "-6":
             family = socket.AF_INET6
-        reader, writer = await asyncio.wait_for(asyncio.open_connection(hostname, port, ssl=context, server_hostname=hostname, family=family), timeout=timeoutvalue)
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(hostname, port, ssl=context, server_hostname=hostname, family=family),
+            timeout=timeoutvalue,
+        )
         cert_data = writer.get_extra_info("peercert")
+        ssl_obj = writer.get_extra_info("ssl_object")
+        if ssl_obj is not None:
+            negotiated_tls = ssl_obj.version()
         writer.close()
         await writer.wait_closed()
     except asyncio.TimeoutError:
@@ -94,7 +137,8 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
         for item in subjectAltName["DNS"]:
             if item not in alternatives:
                 alternatives.append(item)
-        infomsg("The candidates for the certificate name are"+str(alternatives))
+        infomsg("The candidates for the certificate name are " + str(alternatives))
+        infomsg("Negotiated TLS version: " + str(negotiated_tls))
         matching = False
         for item in alternatives:
             if expected not in [None, ""]:
@@ -136,11 +180,11 @@ async def dosslcertcheck(protocol, hostname, port, timeoutvalue, timeoutstatus, 
         else:
             warningdays = -1
         if daysremaining < criticaldays:
-            exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+            exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + str(duration) + " validity=" + str(daysremaining))
         elif daysremaining < warningdays:
-            exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+            exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + str(duration) + " validity=" + str(daysremaining))
 
-        exitnagios("OK", "everything seems OK - totaltime: " + str(duration) + " | time=" + str(duration) + " validity=" + str(daysremaining))
+        exitnagios("OK", "everything seems OK (" + str(negotiated_tls) + ") - totaltime: " + str(duration) + " | time=" + str(duration) + " validity=" + str(daysremaining))
 
 
 # -------------------------------------------------------------------------------
@@ -156,6 +200,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-t", "--timeout", dest="timeout", default="10:CRITICAL", help="timeout value:STATUS")
     parser.add_argument("-C", "--certificatedays", dest="certificatedays", default="5,20", help="minimum number of days a certificate has to be valid crit,warn")
     parser.add_argument("-e", "--expected", dest="expected", default=None, help="expected certificate name")
+    parser.add_argument("-T", "--tls", dest="tls", default=None, help="TLS version requirement (e.g. TLS1.2, TLS1.2+, TLS1.3)")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
@@ -191,7 +236,7 @@ async def main(forcedargs=None):
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dosslcertcheck(protocol, args.hostname, args.port, timeoutvalue, timeoutstatus, args.certificatedays, args.expected)
+        await dosslcertcheck(protocol, args.hostname, args.port, timeoutvalue, timeoutstatus, args.certificatedays, args.expected, args.tls)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 
