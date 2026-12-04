@@ -10,7 +10,6 @@ import base64
 import aiofiles
 import cryptography.hazmat.primitives.serialization
 import cryptography.hazmat.primitives.asymmetric.rsa
-import cryptography.hazmat.primitives.asymmetric.ed25519
 
 # -------------------------------------------------------------------------------
 
@@ -56,39 +55,27 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def _parse_public_key(pem_data, is_ed25519):
+def _parse_public_key(pem_data):
     private_key = cryptography.hazmat.primitives.serialization.load_pem_private_key(pem_data, password=None)
     public_key_obj = private_key.public_key()
 
-    if is_ed25519:
-        if not isinstance(public_key_obj, cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PublicKey):
-            return None
-        raw_bytes = public_key_obj.public_bytes(encoding=cryptography.hazmat.primitives.serialization.Encoding.Raw, format=cryptography.hazmat.primitives.serialization.PublicFormat.Raw)
-        return base64.b64encode(raw_bytes).decode("utf-8")
-    else:
-        if not isinstance(public_key_obj, cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicKey):
-            return None
-        der_bytes = public_key_obj.public_bytes(encoding=cryptography.hazmat.primitives.serialization.Encoding.DER, format=cryptography.hazmat.primitives.serialization.PublicFormat.SubjectPublicKeyInfo)
-        return base64.b64encode(der_bytes).decode("utf-8")
+    if not isinstance(public_key_obj, cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicKey):
+        return None
+    der_bytes = public_key_obj.public_bytes(encoding=cryptography.hazmat.primitives.serialization.Encoding.DER, format=cryptography.hazmat.primitives.serialization.PublicFormat.SubjectPublicKeyInfo)
+    return base64.b64encode(der_bytes).decode("utf-8")
 
 
 async def buildpublickey(candidate):
     datestr = "2026120101"
-    is_ed25519 = None
-    if candidate.endswith("-rsa2048-" + datestr + "-private.pem") or candidate.endswith("-rsa4096-" + datestr + "-private.pem"):
-        is_ed25519 = False
-    elif candidate.endswith("-ed25519-" + datestr + "-private.pem"):
-        is_ed25519 = True
 
     publickey = None
-    if is_ed25519 is not None:
-        try:
-            async with aiofiles.open(candidate, mode="rb") as key_file:
-                pem_data = await key_file.read()
-            publickey = _parse_public_key(pem_data, is_ed25519)
-        except Exception as e:
-            infomsg("exception loading key " + candidate + " - " + str(e))
-            publickey = None
+    try:
+        async with aiofiles.open(candidate, mode="rb") as key_file:
+            pem_data = await key_file.read()
+        publickey = _parse_public_key(pem_data)
+    except Exception as e:
+        infomsg("exception loading key " + candidate + " - " + str(e))
+        publickey = None
 
     infomsg("the publickey is <" + str(publickey) + ">")
 
