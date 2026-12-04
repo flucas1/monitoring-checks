@@ -73,7 +73,7 @@ async def getfiles(basepath, extensions):
 
 async def dodpkgetcfilescall(ignorelist):
     try:
-        extensions = ["dpkg-dist", "dpkg-new", "dpkg-old", "ucf-dist", "update-old"]
+        extensions = ["dpkg-bak", "dpkg-dist", "dpkg-new", "dpkg-old", "ucf-dist", "update-old"]
         foundfiles = await getfiles("/etc", extensions)
         infomsg("foundfiles -> " + str(foundfiles))
 
