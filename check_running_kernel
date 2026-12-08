@@ -334,7 +334,6 @@ def find_boot_images(release):
     images = []
     targets = [
         (f"/boot/vmlinuz-{release}", "/boot/vmlinuz*"),
-        (f"/boot/kfreebsd-{release}.gz", "/boot/kfreebsd*"),
     ]
 
     for ref_file, pattern in targets:
@@ -369,13 +368,6 @@ async def parse_linux_image_version(image_path):
     return extracted_version
 
 
-async def parse_kfreebsd_image_version(image_path):
-    """Extracts the version string from a gzipped kFreeBSD kernel image."""
-    data = await read_gzip_bytes(image_path)
-    match = re.search(rb"Debian [A-Za-z0-9]+ \(([^\x00\n)]+)\)", data)
-    return match.group(1).decode("ascii", errors="ignore") if match else ""
-
-
 async def resolve_latest_boot_image(release):
     """Finds the newest candidate kernel image in /boot and extracts its version."""
     searched = []
@@ -386,10 +378,7 @@ async def resolve_latest_boot_image(release):
         on_disk = candidate
         searched.append(on_disk)
         if os.path.exists(on_disk):
-            if "vmlinu" in on_disk:
-                on_disk_version = await parse_linux_image_version(on_disk)
-            else:
-                on_disk_version = await parse_kfreebsd_image_version(on_disk)
+            on_disk_version = await parse_linux_image_version(on_disk)
 
     if not on_disk or not os.path.exists(on_disk):
         searched_str = f" {' '.join(searched)}" if searched else ""
