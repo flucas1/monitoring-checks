@@ -247,11 +247,7 @@ async def get_image_version_linux(image_path):
         if ver:
             return ver
 
-    raw_ver = extract_linux_version_bytes(image_data)
-    if raw_ver:
-        return raw_ver
-
-    return None
+    return extract_linux_version_bytes(image_data)
 
 
 async def get_avail(prefix):
@@ -259,8 +255,8 @@ async def get_avail(prefix):
     kervers = os.uname().release
     metavers = kervers
 
-    if kervers.startswith("3"):
-        metavers = re.sub(r"^3\.[0-9]+(\.[0-9])?-[A-Za-z0-9.]+-(.*)", r"\2", kervers)
+    if kervers.startswith(("3", "4", "5", "6")):
+        metavers = re.sub(r"^[3-6]\.[0-9]+(\.[0-9]+)?-[A-Za-z0-9.]+-(.*)", r"\2", kervers)
     elif "dsa" in kervers:
         metavers = re.sub(r"^2\.(4|6)\.[0-9]+([.0-9]+)?-(.*)", r"2.\1-\3", kervers)
     else:
@@ -333,22 +329,6 @@ async def get_avail(prefix):
     return 1, f"{kernelversion} != {availvrs}"
 
 
-async def freebsd_check_running_version(imagefile):
-    """Checks if the running kFreeBSD kernel matches the compressed on-disk image."""
-    uname_info = os.uname()
-    r = uname_info.release
-    v = re.sub(r"^#[0-9]*", lambda m: f"{m.group(0)}:", uname_info.version)
-    query = f"@(#)FreeBSD {r} {v}".encode("ascii")
-
-    try:
-        data = await read_gzip_bytes(imagefile)
-        if query in data:
-            return "OK"
-    except Exception:
-        pass
-    return "not OK"
-
-
 def find_boot_images(release):
     """Replicates the `find /boot/ ... -newer ... | sort` logic."""
     images = []
@@ -360,99 +340,105 @@ def find_boot_images(release):
     for ref_file, pattern in targets:
         if os.path.isfile(ref_file):
             ref_mtime = os.path.getmtime(ref_file)
-            matched = []
-            for path in glob.glob(pattern):
-                if os.path.basename(path) == os.path.basename(ref_file) or os.path.getmtime(path) > ref_mtime:
-                    matched.append(path)
+            matched = [
+                path
+                for path in glob.glob(pattern)
+                if os.path.basename(path) == os.path.basename(ref_file)
+                or os.path.getmtime(path) > ref_mtime
+            ]
             images.extend(sorted(matched))
     return images
 
 
-async def main():
-    uname_info = os.uname()
-    release = uname_info.release
-    sysname = uname_info.sysname
+async def parse_linux_image_version(image_path):
+    """Extracts and normalizes the version string from a Linux vmlinuz file."""
+    extracted_version, vendor = await asyncio.gather(
+        get_image_version_linux(image_path),
+        get_distro_id(),
+    )
+    if not extracted_version:
+        exitnagios("UNKNOWN", f"Failed to get a version string from image {image_path}")
 
+    if vendor and vendor.lower() != "debian":
+        extracted_version = re.sub(
+            rf" \({re.escape(vendor)} [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\)",
+            "",
+            extracted_version,
+            flags=re.IGNORECASE,
+        )
+    return extracted_version
+
+
+async def parse_kfreebsd_image_version(image_path):
+    """Extracts the version string from a gzipped kFreeBSD kernel image."""
+    data = await read_gzip_bytes(image_path)
+    match = re.search(rb"Debian [A-Za-z0-9]+ \(([^\x00\n)]+)\)", data)
+    return match.group(1).decode("ascii", errors="ignore") if match else ""
+
+
+async def resolve_latest_boot_image(release):
+    """Finds the newest candidate kernel image in /boot and extracts its version."""
     searched = []
     on_disk = None
     on_disk_version = ""
 
     for candidate in find_boot_images(release):
         on_disk = candidate
+        searched.append(on_disk)
         if os.path.exists(on_disk):
             if "vmlinu" in on_disk:
-                extracted_version, vendor = await asyncio.gather(
-                    get_image_version_linux(on_disk),
-                    get_distro_id(),
-                )
-                if extracted_version is None:
-                    print("ERROR: Unable to extract kernel image.", file=sys.stderr)
-                    sys.exit(1)
-
-                on_disk_version = extracted_version
-                if on_disk_version:
-                    if vendor and vendor.lower() != "debian":
-                        on_disk_version = re.sub(
-                            rf" \({re.escape(vendor)} [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\)",
-                            "",
-                            on_disk_version,
-                            flags=re.IGNORECASE,
-                        )
-                    continue
-
-                print(f"UNKNOWN: Failed to get a version string from image {on_disk}")
-                sys.exit(UNKNOWN)
+                on_disk_version = await parse_linux_image_version(on_disk)
             else:
-                data = await read_gzip_bytes(on_disk)
-                m = re.search(rb"Debian [A-Za-z0-9]+ \(([^\x00\n)]+)\)", data)
-                if m:
-                    on_disk_version = m.group(1).decode("ascii", errors="ignore")
-
-        searched.append(on_disk)
+                on_disk_version = await parse_kfreebsd_image_version(on_disk)
 
     if not on_disk or not os.path.exists(on_disk):
-        searched_str = (" " + " ".join(searched)) if searched else ""
-        print(f"WARNING: Did not find a kernel image (checked{searched_str}) - I have no idea which kernel I am running")
-        sys.exit(WARNING)
+        searched_str = f" {' '.join(searched)}" if searched else ""
+        exitnagios(
+            "WARNING",
+            f"Did not find a kernel image (checked{searched_str}) - I have no idea which kernel I am running",
+        )
 
-    if sysname == "Linux":
-        try:
-            running_version = (await read_file_text("/proc/version")).strip()
-        except OSError:
-            running_version = ""
+    return on_disk, on_disk_version
 
-        if not running_version:
-            print("UNKNOWN: Failed to get a version string from running system")
-            sys.exit(UNKNOWN)
 
-        # Reproducible kernel builds store '# ' in vmlinux and expand '#1' in /proc/version
-        norm_running = re.sub(r"\) #\d+ ", ") # ", running_version)
-        norm_on_disk = re.sub(r"\) #\d* ", ") # ", on_disk_version)
+async def check_package_updates(prefix):
+    """Checks apt-cache for pending kernel image updates and exits with WARNING if needed."""
+    ret_code, ret_msg = await get_avail(prefix)
+    if ret_code == 1:
+        exitnagios("WARNING", f"Kernel needs upgrade [{ret_msg}]")
 
-        if norm_running != norm_on_disk:
-            print(f"WARNING: Running kernel does not match on-disk kernel image: [{running_version} != {on_disk_version}]")
-            sys.exit(WARNING)
 
-        ret_code, ret_msg = await get_avail("linux")
-        if ret_code == 1:
-            print(f"WARNING: Kernel needs upgrade [{ret_msg}]")
-            sys.exit(WARNING)
-    else:
-        image_current = await freebsd_check_running_version(on_disk)
-        running_version = f"{sysname} {release} {uname_info.version}"
-        if image_current != "OK":
-            mtime = os.path.getmtime(on_disk)
-            approx_time = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
-            print(f"WARNING: Currently running kernel ({running_version}) does not match on disk image (~ {approx_time})")
-            sys.exit(WARNING)
+async def verify_linux_kernel(on_disk_version):
+    """Compares the running Linux kernel against the on-disk image and package repository."""
+    try:
+        running_version = (await read_file_text("/proc/version")).strip()
+    except OSError:
+        running_version = ""
 
-        ret_code, ret_msg = await get_avail("linux")
-        if ret_code == 1:
-            print(f"WARNING: Kernel needs upgrade [{ret_msg}]")
-            sys.exit(WARNING)
+    if not running_version:
+        exitnagios("UNKNOWN", "Failed to get a version string from running system")
 
-    print(f"OK: Running kernel matches on disk image: [{running_version}]")
-    sys.exit(OK)
+    # Reproducible kernel builds store '# ' in vmlinux and expand '#1' in /proc/version
+    norm_running = re.sub(r"\) #\d+ ", ") # ", running_version)
+    norm_on_disk = re.sub(r"\) #\d* ", ") # ", on_disk_version)
+
+    if norm_running != norm_on_disk:
+        exitnagios(
+            "WARNING",
+            f"Running kernel does not match on-disk kernel image: [{running_version} != {on_disk_version}]",
+        )
+
+    await check_package_updates("linux")
+    return running_version
+
+
+async def main():
+    uname_info = os.uname()
+    on_disk, on_disk_version = await resolve_latest_boot_image(uname_info.release)
+
+    running_version = await verify_linux_kernel(on_disk_version)
+
+    exitnagios("OK", f"Running kernel matches on disk image: [{running_version}]")
 
 
 # -------------------------------------------------------------------------------
