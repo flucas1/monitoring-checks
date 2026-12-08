@@ -115,8 +115,7 @@ async def run_debsecan(suite, proxy):
         infomsg(f"Forcing proxy-setting to {proxy}")
         env["http_proxy"] = proxy
         env["https_proxy"] = proxy
-    debsecan_bin = "/usr/bin/debsecan"
-    cmdline = [debsecan_bin, "--suite", suite, "--only-fixed"]
+    cmdline = ["/usr/bin/debsecan", "--suite", suite, "--only-fixed"]
     returncode, report_output, stderr_output = await run_command(cmdline, env=env)
     if returncode != 0:
         infomsg(f"debsecan stderr: {stderr_output.strip()}")
