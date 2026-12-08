@@ -117,7 +117,8 @@ def get_directory():
 
 
 def get_model():
-    return "ollama/mgraffam/qwen3.8-coder390:27b"
+    return "ollama/qwen4:latest"
+    # return "ollama/mgraffam/qwen3.8-coder390:27b"
     # return "ollama/qwen3-coder-next:latest"
     # return "ollama/qwen3.8:latest"
 
