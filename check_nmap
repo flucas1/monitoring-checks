@@ -62,6 +62,26 @@ def processservice(port, status, service, expectedservice, exitstatus):
         exitnagios("WARNING", "Port is " + status + " but incorrect service " + service + " listening on port " + str(port) + " - it was expected " + expectedservice + " | valid=0.5")
 
 
+def is_local_ipv6(target):
+    try:
+        info = socket.getaddrinfo(target, None, socket.AF_INET6)
+        target_ip = ipaddress.IPv6Address(info[0][4][0])
+    except (socket.gaierror, ValueError):
+        return False
+
+    for iface in netifaces.interfaces():
+        addrs = netifaces.ifaddresses(iface).get(netifaces.AF_INET6, [])
+        for entry in addrs:
+            # Strip zone index (e.g., '%eth0' on link-local fe80:: addresses)
+            raw_addr = entry.get("addr", "").split("%")[0]
+            if not raw_addr:
+                continue
+            if ipaddress.IPv6Address(raw_addr) == target_ip:
+                return True
+
+    return False
+
+
 async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedresponses, filteredstatus, timeoutvalue, timeoutstatus, sourceip):
     parts = 4
     initial_rtt = str(int(round(timeoutvalue / parts))) + "s"
@@ -71,7 +91,7 @@ async def donmapcall(protocol, mode, hostname, port, expectedservice, expectedre
         sflag = "-sU"
         pflag = ""  # "-PU"
     elif mode == "tcp":
-        sflag = "-sS"
+        sflag = scan_flag = "-sT" if is_local_ipv6(hostname) else "-sS"
         pflag = ""  # "-PS" #
     else:
         exitnagios("CRITICAL", "mode must be udp or tcp | valid=-1")
