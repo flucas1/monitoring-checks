@@ -101,7 +101,6 @@ def check_thresholds(args):
             exitnagios("UNKNOWN", f"Value of {crit_flag} needs to be bigger or equal than value of {warn_flag} (Warning can't be bigger than critical)")
 
 
-
 def resolve_debsecan_bin():
     debsecan_bin = shutil.which("debsecan") or "/usr/bin/debsecan"
     if not os.path.isfile(debsecan_bin) or not os.access(debsecan_bin, os.X_OK):
@@ -177,13 +176,12 @@ def format_perfdata(counts, args):
     )
 
 
-def print_nagios_output(status, summary, report_output, counts, args):
-    print(f"{status}: {summary}")
-
+def format_nagios_details(status, report_output, counts, args):
+    output_lines = []
     if status in ("WARNING", "CRITICAL") and not args.no_report and report_output:
-        print(report_output, end="" if report_output.endswith("\n") else "\n")
-
-    print(format_perfdata(counts, args))
+        output_lines.append(report_output.rstrip("\n"))
+    output_lines.append(format_perfdata(counts, args))
+    return "\n".join(output_lines)
 
 
 # -------------------------------------------------------------------------------
@@ -225,9 +223,9 @@ async def main():
 
     counts = parse_debsecan_report(report_output)
     status, summary = evaluate_status(counts, args)
-    print_nagios_output(status, summary, report_output, counts, args)
+    details = format_nagios_details(status, report_output, counts, args)
 
-    sys.exit(mapstatustoexitcode(status))
+    exitnagios(status, summary, details)
 
 
 # -------------------------------------------------------------------------------
