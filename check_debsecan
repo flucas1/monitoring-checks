@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 # -------------------------------------------------------------------------------
 
-import sys
 import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
 import asyncio
 
 # -------------------------------------------------------------------------------
@@ -62,6 +66,122 @@ async def run_check(codename, proxy):
 
 # -------------------------------------------------------------------------------
 
+def parse_args() -> argparse.Namespace:
+    parser = NagiosArgumentParser(
+        prog="check_debsecan",
+        description="Check uses debsecan to query a list of vulnerabilities.",
+        add_help=False,
+    )
+
+    parser.add_argument(
+        "-f",
+        dest="fixed_warn",
+        type=non_negative_int,
+        default=20,
+        help="warning value for fixed packages | default = 20",
+    )
+    parser.add_argument(
+        "-F",
+        dest="fixed_crit",
+        type=non_negative_int,
+        default=30,
+        help="critical value for fixed packages | default = 30",
+    )
+    parser.add_argument(
+        "-o",
+        dest="obsolete_warn",
+        type=non_negative_int,
+        default=1,
+        help="warning value for obsolete packages | default = 1",
+    )
+    parser.add_argument(
+        "-O",
+        dest="obsolete_crit",
+        type=non_negative_int,
+        default=1,
+        help="critical value for obsolete packages | default = 1",
+    )
+    parser.add_argument(
+        "-l",
+        dest="low_urgency_warn",
+        type=non_negative_int,
+        default=10,
+        help='warning value for "low urgency" fixes | default = 10',
+    )
+    parser.add_argument(
+        "-L",
+        dest="low_urgency_crit",
+        type=non_negative_int,
+        default=20,
+        help='critical value for "low urgency" fixes | default = 20',
+    )
+    parser.add_argument(
+        "-m",
+        dest="medium_urgency_warn",
+        type=non_negative_int,
+        default=5,
+        help='warning value for "medium urgency" fixes | default = 5',
+    )
+    parser.add_argument(
+        "-M",
+        dest="medium_urgency_crit",
+        type=non_negative_int,
+        default=10,
+        help='critical value for "medium urgency" fixes | default = 10',
+    )
+    parser.add_argument(
+        "-u",
+        dest="high_urgency_warn",
+        type=non_negative_int,
+        default=1,
+        help='warning value for urgent "high urgency" fixes | default = 1',
+    )
+    parser.add_argument(
+        "-U",
+        dest="high_urgency_crit",
+        type=non_negative_int,
+        default=1,
+        help='critical value for urgent "high urgency" fixes | default = 1',
+    )
+    parser.add_argument(
+        "-s",
+        dest="suite",
+        default=None,
+        help="set the suite parameter manually",
+    )
+    parser.add_argument(
+        "-P",
+        dest="proxy",
+        metavar="[proxy-url]",
+        default=None,
+        help="set the proxy manually",
+    )
+    parser.add_argument(
+        "-d",
+        dest="debug",
+        action="store_true",
+        help="produces debugging output",
+    )
+    parser.add_argument(
+        "-r",
+        dest="no_report",
+        action="store_true",
+        help="disables the cve/packages report",
+    )
+    parser.add_argument(
+        "-h",
+        action="store_true",
+        help="print this help",
+    )
+
+    args = parser.parse_args()
+
+    if args.h:
+        parser.print_help()
+        sys.exit(3)
+
+    return args
+
 
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
@@ -88,3 +208,171 @@ if __name__ == "__main__":
     main()
 
 # -------------------------------------------------------------------------------
+
+def non_negative_int(value: str) -> int:
+    if not value.isdigit():
+        debug(f"Argument {value} is not numeric but has to be")
+        raise argparse.ArgumentTypeError(f"Argument {value} has to be numeric")
+    debug(f"Argument {value} checked and is numeric")
+    return int(value)
+
+
+def get_default_suite() -> str:
+    try:
+        res = subprocess.run(
+            ["lsb_release", "-sc"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return res.stdout.strip()
+    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+        error(f"Could not determine Debian suite via lsb_release: {exc}")
+        return ""  # Unreachable
+
+
+def check_thresholds(args: argparse.Namespace) -> None:
+    debug("Running argument check")
+    checks = [
+        ("fixed", "-f", "-F", args.fixed_warn, args.fixed_crit),
+        ("obsolete", "-o", "-O", args.obsolete_warn, args.obsolete_crit),
+        ("low_urgency", "-l", "-L", args.low_urgency_warn, args.low_urgency_crit),
+        ("medium_urgency", "-m", "-M", args.medium_urgency_warn, args.medium_urgency_crit),
+        ("high_urgency", "-u", "-U", args.high_urgency_warn, args.high_urgency_crit),
+    ]
+
+    for name, warn_flag, crit_flag, warn_val, crit_val in checks:
+        debug(f"{name}_warn is set to {warn_val}, {name}_crit is set to {crit_val}")
+        if warn_val > crit_val:
+            error(
+                f"Value of {crit_flag} needs to be bigger or equal than value of {warn_flag} "
+                "(Warning can't be bigger than critical)"
+            )
+
+
+def main() -> None:
+    global DEBUG_MODE
+
+    # Check for needed debsecan binary before wasting CPU cycles
+    if not shutil.which("/usr/bin/debsecan") and not os.access("/usr/bin/debsecan", os.X_OK):
+        print("ERROR: debsecan not found")
+        sys.exit(3)
+
+    args = parse_args()
+    DEBUG_MODE = args.debug
+
+    if DEBUG_MODE:
+        debug("-d given, enabling debug")
+
+    # Determine and validate suite
+    suite = args.suite if args.suite else get_default_suite()
+    if args.suite:
+        debug(f"Forcing suite to {suite} because parameter was given")
+
+    check_thresholds(args)
+
+    # Set proxy environment variables if provided
+    env = os.environ.copy()
+    if args.proxy:
+        debug(f"Forcing proxy-setting to {args.proxy}")
+        env["http_proxy"] = args.proxy
+        env["https_proxy"] = args.proxy
+
+    # Execute debsecan in memory (eliminates the need for mktemp/cleanup)
+    try:
+        result = subprocess.run(
+            ["/usr/bin/debsecan", "--suite", suite, "--only-fixed"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        print("ERROR: Problem executing debsecan. Check if your host is allowed to connect to the internet.")
+        print("       If a proxy server should be used please export the http_proxy variable.")
+        sys.exit(3)
+
+    report_output = result.stdout
+    lines = report_output.splitlines()
+
+    # Count occurrences matching original grep patterns
+    fixed_pattern = re.compile(r"[(, ]fixed[), ]")
+    obsolete_pattern = re.compile(r"[( ]obsolete[), ]")
+    low_pattern = re.compile(r"[( ]low urgency[), ]")
+    medium_pattern = re.compile(r"[( ]medium urgency[), ]")
+    high_pattern = re.compile(r"[( ]high urgency[), ]")
+
+    fixed_num = sum(1 for line in lines if fixed_pattern.search(line))
+    obsolete_num = sum(1 for line in lines if obsolete_pattern.search(line))
+    low_urgency_num = sum(1 for line in lines if low_pattern.search(line))
+    medium_urgency_num = sum(1 for line in lines if medium_pattern.search(line))
+    high_urgency_num = sum(1 for line in lines if high_pattern.search(line))
+
+    numbers_str = (
+        f"(F:{fixed_num};O:{obsolete_num};H:{high_urgency_num};"
+        f"M:{medium_urgency_num};L:{low_urgency_num})"
+    )
+
+    critical = False
+    warning = False
+
+    # Check for criticals
+    if fixed_num >= args.fixed_crit:
+        print(f"CRITICAL: {numbers_str} - {fixed_num} security fixes ready to install found!")
+        critical = True
+    elif obsolete_num >= args.obsolete_crit:
+        print(f"CRITICAL: {numbers_str} - {obsolete_num} obsolete package(s) found!")
+        critical = True
+    elif high_urgency_num >= args.high_urgency_crit:
+        print(f"CRITICAL: {numbers_str} - {high_urgency_num} high urgency fixes ready to install found!")
+        critical = True
+    elif medium_urgency_num >= args.medium_urgency_crit:
+        print(f"CRITICAL: {numbers_str} - {medium_urgency_num} medium urgency fixes ready to install found!")
+        critical = True
+    elif low_urgency_num >= args.low_urgency_crit:
+        print(f"CRITICAL: {numbers_str} - {low_urgency_num} low urgency fixes ready to install found!")
+        critical = True
+
+    # Check for warnings
+    elif fixed_num >= args.fixed_warn:
+        print(f"WARNING: {numbers_str} - {fixed_num} security fixes ready to install found!")
+        warning = True
+    elif obsolete_num >= args.obsolete_warn:
+        print(f"WARNING: {numbers_str} - {obsolete_num} obsolete package(s) found!")
+        warning = True
+    elif high_urgency_num >= args.high_urgency_warn:
+        print(f"WARNING: {numbers_str} - {high_urgency_num} high urgency fixes ready to install found!")
+        warning = True
+    elif medium_urgency_num >= args.medium_urgency_warn:
+        print(f"WARNING: {numbers_str} - {medium_urgency_num} medium urgency fixes ready to install found!")
+        warning = True
+    elif low_urgency_num >= args.low_urgency_warn:
+        print(f"WARNING: {numbers_str} - {low_urgency_num} low urgency fixes ready to install found!")
+        warning = True
+    else:
+        print(
+            f"OK: {numbers_str} - There are {fixed_num} security fixes to install "
+            f"and {obsolete_num} obsolete packages to remove"
+        )
+
+    # Print CVE/package report if enabled and state is WARNING or CRITICAL
+    if (critical or warning) and not args.no_report and report_output:
+        print(report_output, end="" if report_output.endswith("\n") else "\n")
+
+    # Print Nagios perfdata
+    perfdata = (
+        f"| 'fixed'={fixed_num};{args.fixed_warn};{args.fixed_crit};0;{args.fixed_crit} "
+        f"'obsolete'={obsolete_num};{args.obsolete_warn};{args.obsolete_crit};0;{args.obsolete_crit} "
+        f"'high-urgency'={high_urgency_num};{args.high_urgency_warn};{args.high_urgency_crit};0;{args.high_urgency_crit} "
+        f"'medium-urgency'={medium_urgency_num};{args.medium_urgency_warn};{args.medium_urgency_crit};0;{args.medium_urgency_crit} "
+        f"'low-urgency'={low_urgency_num};{args.low_urgency_warn};{args.low_urgency_crit};0;{args.low_urgency_crit}"
+    )
+    print(perfdata)
+
+    # Exit with Nagios status code
+    if critical:
+        sys.exit(2)
+    elif warning:
+        sys.exit(1)
+    else:
+        sys.exit(0)
