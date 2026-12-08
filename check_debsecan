@@ -68,7 +68,8 @@ async def run_command(cmd, env=None):
 
 async def get_default_suite():
     try:
-        returncode, stdout, stderr = await run_command(["lsb_release", "-sc"])
+        cmdline = ["/usr/bin/lsb_release", "-sc"]
+        returncode, stdout, stderr = await run_command(cmdline)
     except FileNotFoundError as exc:
         exitnagios("UNKNOWN", f"Could not determine Debian suite via lsb_release: {exc}")
 
@@ -101,13 +102,6 @@ def check_thresholds(args):
             exitnagios("UNKNOWN", f"Value of {crit_flag} needs to be bigger or equal than value of {warn_flag} (Warning can't be bigger than critical)")
 
 
-def resolve_debsecan_bin():
-    debsecan_bin = shutil.which("debsecan") or "/usr/bin/debsecan"
-    if not os.path.isfile(debsecan_bin) or not os.access(debsecan_bin, os.X_OK):
-        exitnagios("UNKNOWN", "debsecan not found")
-    return debsecan_bin
-
-
 async def resolve_suite(args):
     if args.suite:
         infomsg(f"Forcing suite to {args.suite} because parameter was given")
@@ -115,17 +109,15 @@ async def resolve_suite(args):
     return await get_default_suite()
 
 
-def build_env(proxy):
+async def run_debsecan(suite, proxy):
     env = os.environ.copy()
     if proxy:
         infomsg(f"Forcing proxy-setting to {proxy}")
         env["http_proxy"] = proxy
         env["https_proxy"] = proxy
-    return env
-
-
-async def run_debsecan(debsecan_bin, suite, env):
-    returncode, report_output, stderr_output = await run_command([debsecan_bin, "--suite", suite, "--only-fixed"], env=env)
+    debsecan_bin = "/usr/bin/debsecan"
+    cmdline = [debsecan_bin, "--suite", suite, "--only-fixed"]
+    returncode, report_output, stderr_output = await run_command(cmdline, env=env)
     if returncode != 0:
         infomsg(f"debsecan stderr: {stderr_output.strip()}")
         exitnagios("UNKNOWN", "Problem executing debsecan. Check if your host is allowed to connect to the internet. If a proxy server should be used please export the http_proxy variable or pass -P.")
@@ -214,12 +206,10 @@ async def main():
     setcandebug(args.debug)
     infomsg("-d given, enabling debug")
 
-    debsecan_bin = resolve_debsecan_bin()
     check_thresholds(args)
 
     suite = await resolve_suite(args)
-    env = build_env(args.proxy)
-    report_output = await run_debsecan(debsecan_bin, suite, env)
+    report_output = await run_debsecan(suite, args.proxy)
 
     counts = parse_debsecan_report(report_output)
     status, summary = evaluate_status(counts, args)
