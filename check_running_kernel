@@ -22,25 +22,25 @@ UNKNOWN = 3
 CHUNK_SIZE = 65536  # 64 KiB streaming read chunks
 
 
-async def read_file_bytes(path: str) -> bytes:
+async def read_file_bytes(path):
     """Reads a binary file asynchronously using aiofiles."""
     async with aiofiles.open(path, "rb") as f:
         return await f.read()
 
 
-async def read_file_text(path: str) -> str:
+async def read_file_text(path):
     """Reads a UTF-8 text file asynchronously using aiofiles."""
     async with aiofiles.open(path, "r", encoding="utf-8", errors="replace") as f:
         return await f.read()
 
 
-async def read_gzip_bytes(path: str) -> bytes:
+async def read_gzip_bytes(path):
     """Reads and decompresses a gzip file asynchronously using aiofiles + zlib."""
     compressed = await read_file_bytes(path)
     return zlib.decompress(compressed, 16 + zlib.MAX_WBITS)
 
 
-async def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
+async def run_cmd(cmd):
     """Runs a subprocess asynchronously and captures return code, stdout, and stderr."""
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -58,7 +58,7 @@ async def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
         return 127, "", ""
 
 
-def extract_linux_version_bytes(buf: bytes | bytearray) -> str | None:
+def extract_linux_version_bytes(buf):
     """Extracts the first 'Linux version ...' line directly from a byte buffer."""
     idx = buf.find(b"Linux version ")
     if idx == -1:
@@ -72,7 +72,7 @@ def extract_linux_version_bytes(buf: bytes | bytearray) -> str | None:
     return bytes(buf[idx:end]).decode("ascii", errors="ignore").strip()
 
 
-async def get_distro_id() -> str:
+async def get_distro_id():
     """Reads distro ID from /etc/os-release asynchronously without spawning lsb_release."""
     try:
         content = await read_file_text("/etc/os-release")
@@ -88,7 +88,7 @@ async def get_distro_id() -> str:
     return ""
 
 
-def get_offsets(data: bytes, needle: bytes, limit: int = 5) -> list[int]:
+def get_offsets(data, needle, limit=5):
     """Finds up to `limit` byte offsets of `needle` inside `data`."""
     offsets = []
     idx = 0
@@ -98,7 +98,7 @@ def get_offsets(data: bytes, needle: bytes, limit: int = 5) -> list[int]:
     return offsets
 
 
-async def _feed_stdin_async(writer: asyncio.StreamWriter, payload: memoryview) -> None:
+async def _feed_stdin_async(writer, payload):
     """Streams compressed chunks to a subprocess stdin asynchronously."""
     try:
         for pos in range(0, len(payload), CHUNK_SIZE):
@@ -114,7 +114,7 @@ async def _feed_stdin_async(writer: asyncio.StreamWriter, payload: memoryview) -
             pass
 
 
-async def stream_find_version(image_data: bytes, header: bytes, algo: str, hdroff: int) -> str | None:
+async def stream_find_version(image_data, header, algo, hdroff):
     """Decompresses candidate streams asynchronously and returns the first 'Linux version' found."""
     view = memoryview(image_data)
     for off in get_offsets(image_data, header, limit=5):
@@ -188,7 +188,7 @@ async def stream_find_version(image_data: bytes, header: bytes, algo: str, hdrof
     return None
 
 
-async def get_image_version_linux(image_path: str) -> str | None:
+async def get_image_version_linux(image_path):
     """Extracts the Linux version string from a compressed or uncompressed vmlinuz image."""
     image_data = await read_file_bytes(image_path)
 
@@ -213,7 +213,7 @@ async def get_image_version_linux(image_path: str) -> str | None:
     return None
 
 
-async def get_avail(prefix: str) -> tuple[int, str]:
+async def get_avail(prefix):
     """Checks apt-cache and dpkg asynchronously to see if a newer kernel image package is available."""
     kervers = os.uname().release
     metavers = kervers
@@ -292,7 +292,7 @@ async def get_avail(prefix: str) -> tuple[int, str]:
     return 1, f"{kernelversion} != {availvrs}"
 
 
-async def freebsd_check_running_version(imagefile: str) -> str:
+async def freebsd_check_running_version(imagefile):
     """Checks if the running kFreeBSD kernel matches the compressed on-disk image."""
     uname_info = os.uname()
     r = uname_info.release
@@ -308,7 +308,7 @@ async def freebsd_check_running_version(imagefile: str) -> str:
     return "not OK"
 
 
-def find_boot_images(release: str) -> list[str]:
+def find_boot_images(release):
     """Replicates the `find /boot/ ... -newer ... | sort` logic."""
     images = []
     targets = [
@@ -327,7 +327,7 @@ def find_boot_images(release: str) -> list[str]:
     return images
 
 
-async def main() -> None:
+async def main():
     uname_info = os.uname()
     release = uname_info.release
     sysname = uname_info.sysname
