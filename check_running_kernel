@@ -57,50 +57,41 @@ def exitnagios(status, message):
 CHUNK_SIZE = 65536  # 64 KiB streaming read chunks
 
 
-def _version_key(version_str: str) -> list:
+def _version_key(version_str):
     """Natural sort key for kernel version strings (e.g., '6.10.11-amd64')."""
     return [int(tok) if tok.isdigit() else tok for tok in re.split(r"(\d+)", version_str)]
 
 
-def _image_version_key(path: str) -> list:
+def _image_version_key(path):
     """Extracts the version suffix from a vmlinuz path and returns its natural sort key."""
     ver = os.path.basename(path).removeprefix("vmlinuz-")
     return _version_key(ver)
 
 
-async def read_file_bytes(path: str) -> bytes:
+async def read_file_bytes(path):
     """Reads a binary file asynchronously using aiofiles."""
     async with aiofiles.open(path, "rb") as f:
         return await f.read()
 
 
-async def read_file_text(path: str) -> str:
+async def read_file_text(path):
     """Reads a UTF-8 text file asynchronously using aiofiles."""
     async with aiofiles.open(path, "r", encoding="utf-8", errors="replace") as f:
         return await f.read()
 
 
-async def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
+async def run_cmd(cmd):
     """Runs a subprocess asynchronously with LC_ALL=C and captures rc, stdout, stderr."""
     env = {**os.environ, "LC_ALL": "C"}
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-        )
+        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
         stdout_b, stderr_b = await proc.communicate()
-        return (
-            proc.returncode if proc.returncode is not None else 1,
-            stdout_b.decode("utf-8", errors="replace"),
-            stderr_b.decode("utf-8", errors="replace"),
-        )
+        return (proc.returncode if proc.returncode is not None else 1, stdout_b.decode("utf-8", errors="replace"), stderr_b.decode("utf-8", errors="replace"))
     except FileNotFoundError:
         return 127, "", ""
 
 
-def extract_linux_version_bytes(buf: bytearray | bytes) -> str | None:
+def extract_linux_version_bytes(buf):
     """Extracts the first 'Linux version ...' line directly from a byte buffer."""
     idx = buf.find(b"Linux version ")
     if idx == -1:
@@ -114,7 +105,7 @@ def extract_linux_version_bytes(buf: bytearray | bytes) -> str | None:
     return bytes(buf[idx:end]).decode("ascii", errors="ignore").strip()
 
 
-async def get_distro_id() -> str:
+async def get_distro_id():
     """Reads distro ID from /etc/os-release asynchronously without spawning lsb_release."""
     try:
         content = await read_file_text("/etc/os-release")
@@ -130,7 +121,7 @@ async def get_distro_id() -> str:
     return ""
 
 
-def get_offsets(data: bytes, needle: bytes, limit: int = 5) -> list[int]:
+def get_offsets(data, needle, limit=5):
     """Finds up to `limit` byte offsets of `needle` inside `data`."""
     offsets = []
     idx = 0
@@ -140,7 +131,7 @@ def get_offsets(data: bytes, needle: bytes, limit: int = 5) -> list[int]:
     return offsets
 
 
-async def _feed_stdin_async(writer: asyncio.StreamWriter, payload: memoryview) -> None:
+async def _feed_stdin_async(writer, payload):
     """Streams compressed chunks to a subprocess stdin asynchronously."""
     try:
         for pos in range(0, len(payload), CHUNK_SIZE):
@@ -156,9 +147,7 @@ async def _feed_stdin_async(writer: asyncio.StreamWriter, payload: memoryview) -
             pass
 
 
-async def stream_find_version(
-    image_data: bytes, header: bytes, algo: str, hdroff: int
-) -> str | None:
+async def stream_find_version(image_data, header, algo, hdroff):
     """Decompresses candidate streams asynchronously and returns the first 'Linux version' found."""
     view = memoryview(image_data)
     for off in get_offsets(image_data, header, limit=5):
@@ -170,12 +159,7 @@ async def stream_find_version(
             zstdcat = shutil.which("zstdcat")
             if not zstdcat:
                 continue
-            proc = await asyncio.create_subprocess_exec(
-                zstdcat,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
+            proc = await asyncio.create_subprocess_exec(zstdcat, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             if proc.stdin is None or proc.stdout is None:
                 continue
             feeder_task = asyncio.create_task(_feed_stdin_async(proc.stdin, view[start:]))
@@ -200,11 +184,7 @@ async def stream_find_version(
                 await asyncio.gather(feeder_task, return_exceptions=True)
             continue
 
-        decompressor = (
-            zlib.decompressobj(16 + zlib.MAX_WBITS)
-            if algo == "gzip"
-            else lzma.LZMADecompressor()
-        )
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS) if algo == "gzip" else lzma.LZMADecompressor()
         buf = bytearray()
         pos = start
         end_pos = len(image_data)
@@ -233,7 +213,7 @@ async def stream_find_version(
     return None
 
 
-async def get_image_version_linux(image_path: str) -> str | None:
+async def get_image_version_linux(image_path):
     """Extracts the Linux version string from a compressed or uncompressed vmlinuz image."""
     image_data = await read_file_bytes(image_path)
 
@@ -254,7 +234,7 @@ async def get_image_version_linux(image_path: str) -> str | None:
     return extract_linux_version_bytes(image_data)
 
 
-async def get_avail(prefix: str) -> tuple[int, str]:
+async def get_avail(prefix):
     """Checks apt-cache and dpkg asynchronously to see if a newer kernel image package is available."""
     kervers = os.uname().release
     metavers = kervers
@@ -289,16 +269,14 @@ async def get_avail(prefix: str) -> tuple[int, str]:
     if metaavailvers != metainstavers:
         return 1, f"{prefix}-image-{metavers} {metaavailvers} available but {metainstavers} installed"
 
-    rc, show_out, _ = await run_cmd(
-        ["apt-cache", "--no-all-versions", "show", f"{prefix}-image-{metavers}"]
-    )
+    rc, show_out, _ = await run_cmd(["apt-cache", "--no-all-versions", "show", f"{prefix}-image-{metavers}"])
     if rc != 0:
         return 2, ""
 
     candidates = set()
     for line in show_out.splitlines():
         if line.startswith("Depends: "):
-            for group in line[len("Depends: "):].replace(" ", "").split(","):
+            for group in line[len("Depends: ") :].replace(" ", "").split(","):
                 for dep in group.split("|"):
                     if f"{prefix}-image" in dep:
                         pkg_name = re.split(r"[<>=()]", dep)[0]
@@ -312,9 +290,7 @@ async def get_avail(prefix: str) -> tuple[int, str]:
 
     expected_pkg = f"{prefix}-image-{kervers}"
     if imagename != expected_pkg:
-        rc_lt, _, _ = await run_cmd(
-            ["dpkg", "--compare-versions", f"1.{imagename}", "lt", f"1.{expected_pkg}"]
-        )
+        rc_lt, _, _ = await run_cmd(["dpkg", "--compare-versions", f"1.{imagename}", "lt", f"1.{expected_pkg}"])
         if rc_lt == 0:
             return 2, ""
         return 1, f"{imagename} != {expected_pkg}"
@@ -337,64 +313,47 @@ async def get_avail(prefix: str) -> tuple[int, str]:
     return 1, f"{kernelversion} != {availvrs}"
 
 
-def find_boot_images(release: str) -> list[str]:
+def find_boot_images(release):
     """Finds non-symlink vmlinuz images >= running release, sorted by version."""
     ref_file = f"/boot/vmlinuz-{release}"
     if not os.path.isfile(ref_file):
         return []
 
     ref_key = _version_key(release)
-    matched = [
-        path
-        for path in glob.glob("/boot/vmlinuz-*")
-        if not os.path.islink(path)
-        and os.path.isfile(path)
-        and _image_version_key(path) >= ref_key
-    ]
+    matched = [path for path in glob.glob("/boot/vmlinuz-*") if not os.path.islink(path) and os.path.isfile(path) and _image_version_key(path) >= ref_key]
     return sorted(matched, key=_image_version_key)
 
 
-async def parse_linux_image_version(image_path: str) -> str:
+async def parse_linux_image_version(image_path):
     """Extracts and normalizes the version string from a Linux vmlinuz file."""
-    extracted_version, vendor = await asyncio.gather(
-        get_image_version_linux(image_path),
-        get_distro_id(),
-    )
+    extracted_version, vendor = await asyncio.gather(get_image_version_linux(image_path), get_distro_id())
     if not extracted_version:
-        exit_nagios("UNKNOWN", f"Failed to get a version string from image {image_path}")
+        exitnagios("UNKNOWN", f"Failed to get a version string from image {image_path}")
 
     if vendor and vendor.lower() != "debian":
-        extracted_version = re.sub(
-            rf" \({re.escape(vendor)} [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\)",
-            "",
-            extracted_version,
-            flags=re.IGNORECASE,
-        )
+        extracted_version = re.sub(rf" \({re.escape(vendor)} [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\)", "", extracted_version, flags=re.IGNORECASE)
     return extracted_version
 
 
-async def resolve_latest_boot_image(release: str) -> tuple[str, str]:
+async def resolve_latest_boot_image(release):
     """Finds the highest-versioned candidate kernel image in /boot and extracts its version."""
     searched = find_boot_images(release)
     if not searched:
-        exit_nagios(
-            "WARNING",
-            f"Did not find a kernel image for {release} - I have no idea which kernel I am running",
-        )
+        exitnagios("WARNING", f"Did not find a kernel image for {release} - I have no idea which kernel I am running")
 
     on_disk = searched[-1]
     on_disk_version = await parse_linux_image_version(on_disk)
     return on_disk, on_disk_version
 
 
-async def check_package_updates() -> None:
+async def check_package_updates():
     """Checks apt-cache for pending kernel image updates and exits with WARNING if needed."""
     ret_code, ret_msg = await get_avail("linux")
     if ret_code == 1:
-        exit_nagios("WARNING", f"Kernel needs upgrade [{ret_msg}]")
+        exitnagios("WARNING", f"Kernel needs upgrade [{ret_msg}]")
 
 
-async def verify_linux_kernel(on_disk_version: str) -> str:
+async def verify_linux_kernel(on_disk_version):
     """Compares the running Linux kernel against the on-disk image and package repository."""
     try:
         running_version = (await read_file_text("/proc/version")).strip()
@@ -402,29 +361,26 @@ async def verify_linux_kernel(on_disk_version: str) -> str:
         running_version = ""
 
     if not running_version:
-        exit_nagios("UNKNOWN", "Failed to get a version string from running system")
+        exitnagios("UNKNOWN", "Failed to get a version string from running system")
 
     # Reproducible kernel builds store '# ' in vmlinux and expand '#1' in /proc/version
     norm_running = re.sub(r"\) #\d+ ", ") # ", running_version)
     norm_on_disk = re.sub(r"\) #\d* ", ") # ", on_disk_version)
 
     if norm_running != norm_on_disk:
-        exit_nagios(
-            "WARNING",
-            f"Running kernel does not match on-disk kernel image: [{running_version} != {on_disk_version}]",
-        )
+        exitnagios("WARNING", f"Running kernel does not match on-disk kernel image: [{running_version} != {on_disk_version}]")
 
     await check_package_updates()
 
     return running_version
 
 
-async def main() -> None:
+async def main():
     uname_info = os.uname()
     on_disk, on_disk_version = await resolve_latest_boot_image(uname_info.release)
     running_version = await verify_linux_kernel(on_disk_version)
 
-    exit_nagios("OK", f"Running kernel matches on disk image: [{running_version}]")
+    exitnagios("OK", f"Running kernel matches on disk image: [{running_version}]")
 
 
 # -------------------------------------------------------------------------------
