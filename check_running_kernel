@@ -359,7 +359,17 @@ async def verify_linux_kernel(on_disk_version):
 # -------------------------------------------------------------------------------
 
 
+def parse_args(forcedargs=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--debug", dest="debug", action="store_true")
+    args = parser.parse_args(forcedargs)
+    return args
+
+
 async def main():
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
     uname_info = os.uname()
     on_disk, on_disk_version = await resolve_latest_boot_image(uname_info.release)
     running_version = await verify_linux_kernel(on_disk_version)

@@ -167,7 +167,17 @@ def check_etc_hosts(filepath: str = "/etc/hosts"):
 # -------------------------------------------------------------------------------
 
 
+def parse_args(forcedargs=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--debug", dest="debug", action="store_true")
+    args = parser.parse_args(forcedargs)
+    return args
+
+
 def main():
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
     if os.path.isfile("/etc/hosts"):
         check_etc_hosts("/etc/hosts")
 
