@@ -54,34 +54,29 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-CHUNK_SIZE = 65536  # 64 KiB streaming read chunks
+CHUNK_SIZE = 65536
 
 
 def _version_key(version_str):
-    """Natural sort key for kernel version strings (e.g., '6.10.11-amd64')."""
     return [int(tok) if tok.isdigit() else tok for tok in re.split(r"(\d+)", version_str)]
 
 
 def _image_version_key(path):
-    """Extracts the version suffix from a vmlinuz path and returns its natural sort key."""
     ver = os.path.basename(path).removeprefix("vmlinuz-")
     return _version_key(ver)
 
 
 async def read_file_bytes(path):
-    """Reads a binary file asynchronously using aiofiles."""
     async with aiofiles.open(path, "rb") as f:
         return await f.read()
 
 
 async def read_file_text(path):
-    """Reads a UTF-8 text file asynchronously using aiofiles."""
     async with aiofiles.open(path, "r", encoding="utf-8", errors="replace") as f:
         return await f.read()
 
 
 async def run_cmd(cmd):
-    """Runs a subprocess asynchronously with LC_ALL=C and captures rc, stdout, stderr."""
     env = {**os.environ, "LC_ALL": "C"}
     try:
         proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
@@ -92,7 +87,6 @@ async def run_cmd(cmd):
 
 
 def extract_linux_version_bytes(buf):
-    """Extracts the first 'Linux version ...' line directly from a byte buffer."""
     idx = buf.find(b"Linux version ")
     if idx == -1:
         return None
@@ -106,7 +100,6 @@ def extract_linux_version_bytes(buf):
 
 
 async def get_distro_id():
-    """Reads distro ID from /etc/os-release asynchronously without spawning lsb_release."""
     try:
         content = await read_file_text("/etc/os-release")
         for line in content.splitlines():
@@ -122,7 +115,6 @@ async def get_distro_id():
 
 
 def get_offsets(data, needle, limit=5):
-    """Finds up to `limit` byte offsets of `needle` inside `data`."""
     offsets = []
     idx = 0
     while len(offsets) < limit and (idx := data.find(needle, idx)) != -1:
@@ -132,7 +124,6 @@ def get_offsets(data, needle, limit=5):
 
 
 async def _feed_stdin_async(writer, payload):
-    """Streams compressed chunks to a subprocess stdin asynchronously."""
     try:
         for pos in range(0, len(payload), CHUNK_SIZE):
             writer.write(payload[pos : pos + CHUNK_SIZE])
@@ -148,7 +139,6 @@ async def _feed_stdin_async(writer, payload):
 
 
 async def stream_find_version(image_data, header, algo, hdroff):
-    """Decompresses candidate streams asynchronously and returns the first 'Linux version' found."""
     view = memoryview(image_data)
     for off in get_offsets(image_data, header, limit=5):
         start = off + hdroff
@@ -214,7 +204,6 @@ async def stream_find_version(image_data, header, algo, hdroff):
 
 
 async def get_image_version_linux(image_path):
-    """Extracts the Linux version string from a compressed or uncompressed vmlinuz image."""
     image_data = await read_file_bytes(image_path)
 
     signatures = [
@@ -235,12 +224,11 @@ async def get_image_version_linux(image_path):
 
 
 async def get_avail(prefix):
-    """Checks apt-cache and dpkg asynchronously to see if a newer kernel image package is available."""
     kervers = os.uname().release
     metavers = kervers
 
-    if re.match(r"^[3-9]\.", kervers):
-        metavers = re.sub(r"^[3-9]\.[0-9]+(\.[0-9]+)?-[A-Za-z0-9.]+-(.*)", r"\2", kervers)
+    if re.match(r"^([3-9]|[1-9]\d+)\.", kervers):
+        metavers = re.sub(r"^([3-9]|[1-9]\d+)\.[0-9]+(\.[0-9]+)?-[A-Za-z0-9.]+-(.*)", r"\3", kervers)
     elif "dsa" in kervers:
         metavers = re.sub(r"^2\.(4|6)\.[0-9]+([.0-9]+)?-(.*)", r"2.\1-\3", kervers)
     else:
@@ -285,7 +273,6 @@ async def get_avail(prefix):
     if not candidates:
         return 2, ""
 
-    # Sort candidate package names by version descending and pick the newest
     imagename = sorted(candidates, key=_version_key, reverse=True)[0]
 
     expected_pkg = f"{prefix}-image-{kervers}"
@@ -314,7 +301,6 @@ async def get_avail(prefix):
 
 
 def find_boot_images(release):
-    """Finds non-symlink vmlinuz images >= running release, sorted by version."""
     ref_file = f"/boot/vmlinuz-{release}"
     if not os.path.isfile(ref_file):
         return []
@@ -325,7 +311,6 @@ def find_boot_images(release):
 
 
 async def parse_linux_image_version(image_path):
-    """Extracts and normalizes the version string from a Linux vmlinuz file."""
     extracted_version, vendor = await asyncio.gather(get_image_version_linux(image_path), get_distro_id())
     if not extracted_version:
         exitnagios("UNKNOWN", f"Failed to get a version string from image {image_path}")
@@ -336,7 +321,6 @@ async def parse_linux_image_version(image_path):
 
 
 async def resolve_latest_boot_image(release):
-    """Finds the highest-versioned candidate kernel image in /boot and extracts its version."""
     searched = find_boot_images(release)
     if not searched:
         exitnagios("WARNING", f"Did not find a kernel image for {release} - I have no idea which kernel I am running")
@@ -347,14 +331,12 @@ async def resolve_latest_boot_image(release):
 
 
 async def check_package_updates():
-    """Checks apt-cache for pending kernel image updates and exits with WARNING if needed."""
     ret_code, ret_msg = await get_avail("linux")
     if ret_code == 1:
         exitnagios("WARNING", f"Kernel needs upgrade [{ret_msg}]")
 
 
 async def verify_linux_kernel(on_disk_version):
-    """Compares the running Linux kernel against the on-disk image and package repository."""
     try:
         running_version = (await read_file_text("/proc/version")).strip()
     except OSError:
@@ -363,7 +345,6 @@ async def verify_linux_kernel(on_disk_version):
     if not running_version:
         exitnagios("UNKNOWN", "Failed to get a version string from running system")
 
-    # Reproducible kernel builds store '# ' in vmlinux and expand '#1' in /proc/version
     norm_running = re.sub(r"\) #\d+ ", ") # ", running_version)
     norm_on_disk = re.sub(r"\) #\d* ", ") # ", on_disk_version)
 
