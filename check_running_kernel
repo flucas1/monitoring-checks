@@ -366,7 +366,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main():
+async def main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
