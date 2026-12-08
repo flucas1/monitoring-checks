@@ -80,7 +80,7 @@ def resolve_ip_or_interface(protocol, target):
     try:
         infomsg("testing sourceip as interface")
         addresses = netifaces.ifaddresses(target)
-        infomsg("evaluating "+str(addresses))
+        infomsg("evaluating " + str(addresses))
         if protocol == "":
             infomsg("Not forcing sourceip")
             options = []
@@ -113,7 +113,7 @@ async def dopingtestsingle(protocol, interface, packets, timeout, hostname, warn
     if interface not in [None, ""]:
         try:
             source = resolve_ip_or_interface(protocol, interface)
-            infomsg("The mapped source IP is "+str(source))
+            infomsg("The mapped source IP is " + str(source))
         except:
             source = None
         if source is None:

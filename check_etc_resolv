@@ -134,7 +134,7 @@ async def check_host_entry(resolver: dns.asyncresolver.Resolver, ip, names):
     return errors
 
 
-async def check_etc_hosts(filepath = "/etc/hosts"):
+async def check_etc_hosts(filepath="/etc/hosts"):
     resolver = dns.asyncresolver.Resolver()
     tasks = []
 

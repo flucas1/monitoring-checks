@@ -104,7 +104,6 @@ async def get_jail_list():
     return None
 
 
-
 async def get_banned_ips(jail_name):
     cmdline = [get_fail2ban_client_path(), "status", jail_name]
     infomsg("Running command: " + str(cmdline))
@@ -187,7 +186,6 @@ async def main(forcedargs=None):
                         dict_banned[banned_ip] = [city, country]
             else:
                 error_count += 1
-
 
     if error_count == 0:
         countjails = len(jails)
