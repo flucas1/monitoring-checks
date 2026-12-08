@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+# -------------------------------------------------------------------------------
+
+import glob
+import gzip
+import lzma
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+
+# -------------------------------------------------------------------------------
+
+OK = 0
+WARNING = 1
+CRITICAL = 2
+UNKNOWN = 3
+
+
+def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
+    """Helper to run a subprocess and capture return code, stdout, and stderr."""
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        return proc.returncode, proc.stdout, proc.stderr
+    except FileNotFoundError:
+        return 127, "", ""
+
+
+def extract_strings(data: bytes, min_len: int = 4) -> list[str]:
+    """Replicates the UNIX `strings` utility in pure Python."""
+    pattern = re.compile(rb"[\x20-\x7e]{" + str(min_len).encode() + rb",}")
+    return [m.group(0).decode("ascii", errors="ignore") for m in pattern.finditer(data)]
+
+
+def get_offsets(data: bytes, needle: bytes) -> list[int]:
+    """Finds all byte offsets of `needle` inside `data` (replaces the Perl snippet)."""
+    offsets = []
+    idx = 0
+    while (idx := data.find(needle, idx)) != -1:
+        offsets.append(idx)
+        idx += 1
+    return offsets
+
+
+def decompress_vmlinux(image_data: bytes, header: bytes, algo: str, hdroff: int) -> bytes | None:
+    """Attempts to locate magic headers and decompress the embedded kernel image."""
+    for off in get_offsets(image_data, header)[:5]:
+        start = off + hdroff
+        if start < 0 or start >= len(image_data):
+            continue
+        chunk = image_data[start:]
+        try:
+            if algo == "gzip":
+                return gzip.decompress(chunk)
+            elif algo == "xz":
+                return lzma.decompress(chunk)
+        except Exception:
+            continue
+    return None
+
+
+def get_image_linux(image_path: str) -> bytes:
+    """Tries gzip, lzma, and xz decompression signatures on a vmlinuz image."""
+    with open(image_path, "rb") as f:
+        image_data = f.read()
+
+    signatures = [
+        (b"\x1f\x8b\x08\x00", "gzip", 0),
+        (b"\x1f\x8b\x08\x08", "gzip", 0),
+        (b"\x00\x00\x00\x02\xff", "xz", -1),
+        (b"\x00\x00\x00\x04\xff", "xz", -1),
+        (b"\xfd\x37\x7a\x58\x5a ", "xz", 0),
+    ]
+
+    for header, algo, hdroff in signatures:
+        decompressed = decompress_vmlinux(image_data, header, algo, hdroff)
+        if decompressed:
+            return decompressed
+
+    print("ERROR: Unable to extract kernel image.", file=sys.stderr)
+    sys.exit(1)
+
+
+def get_avail(prefix: str) -> tuple[int, str]:
+    """Checks apt-cache and dpkg to see if a newer kernel image package is available."""
+    kervers = os.uname().release
+    metavers = kervers
+
+    if kervers.startswith("3"):
+        metavers = re.sub(r"^3\.[0-9]+(\.[0-9])?-[A-Za-z0-9.]+-(.*)", r"\2", kervers)
+    elif "dsa" in kervers:
+        metavers = re.sub(r"^2\.(4|6)\.[0-9]+([.0-9]+)?-(.*)", r"2.\1-\3", kervers)
+    else:
+        metavers = re.sub(r"^2\.(4|6)\.[0-9]+-[A-Za-z0-9.]+-(.*)", r"2.\1-\2", kervers)
+
+    if metavers == kervers:
+        return 2, ""
+
+    rc, out, _ = run_cmd(["apt-cache", "policy", f"{prefix}-image-{metavers}"])
+    if rc != 0:
+        return 2, ""
+
+    metaavailvers = ""
+    metainstavers = ""
+    for line in out.splitlines():
+        if line.startswith("  Candidate:"):
+            metaavailvers = line.split()[1]
+        elif line.startswith("  Installed:"):
+            metainstavers = line.split()[1]
+
+    if not metaavailvers or metaavailvers == "(none)":
+        return 2, ""
+    if not metainstavers or metainstavers == "(none)":
+        return 2, ""
+
+    if metaavailvers != metainstavers:
+        return 1, f"{prefix}-image-{metavers} {metaavailvers} available but {metainstavers} installed"
+
+    # Find highest version dependency matching `${prefix}-image`
+    rc, show_out, _ = run_cmd(["apt-cache", "--no-all-versions", "show", f"{prefix}-image-{metavers}"])
+    candidates = set()
+    for line in show_out.splitlines():
+        if line.startswith("Depends: "):
+            deps = line[len("Depends: "):].replace(" ", "").split(",")
+            for dep in deps:
+                if f"{prefix}-image" in dep:
+                    # Strip version constraints like (>=1.2) if attached
+                    pkg_name = re.split(r"[<>=()]", dep)[0]
+                    candidates.add(pkg_name)
+
+    imagename = "0"
+    for vers in sorted(candidates):
+        rc_cmp, _, _ = run_cmd(["dpkg", "--compare-versions", f"1.{vers}", "gt", f"1.{imagename}"])
+        if rc_cmp == 0:
+            imagename = vers
+
+    if not imagename or imagename == "0":
+        return 2, ""
+
+    expected_pkg = f"{prefix}-image-{kervers}"
+    if imagename != expected_pkg:
+        rc_lt, _, _ = run_cmd(["dpkg", "--compare-versions", f"1.{imagename}", "lt", f"1.{expected_pkg}"])
+        if rc_lt == 0:
+            return 2, ""
+        return 1, f"{imagename} != {expected_pkg}"
+
+    _, cand_out, _ = run_cmd(["apt-cache", "policy", imagename])
+    availvrs = ""
+    for line in cand_out.splitlines():
+        if line.startswith("  Candidate:"):
+            availvrs = line.split()[1]
+
+    _, inst_out, _ = run_cmd(["apt-cache", "policy", expected_pkg])
+    kernelversion = ""
+    for line in inst_out.splitlines():
+        if line.startswith("  Installed:"):
+            kernelversion = line.split()[1]
+
+    if availvrs == kernelversion:
+        return 0, ""
+
+    return 1, f"{kernelversion} != {availvrs}"
+
+
+def freebsd_check_running_version(imagefile: str) -> str:
+    """Checks if the running kFreeBSD kernel matches the compressed on-disk image."""
+    uname_info = os.uname()
+    r = uname_info.release
+    v = re.sub(r"^#[0-9]*", lambda m: f"{m.group(0)}:", uname_info.version)
+    query = f"@(#)FreeBSD {r} {v}"
+
+    try:
+        with gzip.open(imagefile, "rb") as f:
+            data = f.read()
+        for line in extract_strings(data):
+            if query in line:
+                return "OK"
+    except Exception:
+        pass
+    return "not OK"
+
+
+def find_boot_images(release: str) -> list[str]:
+    """Replicates the `find /boot/ ... -newer ... | sort` logic."""
+    images = []
+    targets = [
+        (f"/boot/vmlinuz-{release}", "/boot/vmlinuz*"),
+        (f"/boot/kfreebsd-{release}.gz", "/boot/kfreebsd*"),
+    ]
+
+    for ref_file, pattern in targets:
+        if os.path.isfile(ref_file):
+            ref_mtime = os.path.getmtime(ref_file)
+            matched = []
+            for path in glob.glob(pattern):
+                if os.path.basename(path) == os.path.basename(ref_file) or os.path.getmtime(path) > ref_mtime:
+                    matched.append(path)
+            images.extend(sorted(matched))
+    return images
+
+
+def main() -> None:
+    uname_info = os.uname()
+    release = uname_info.release
+    sysname = uname_info.sysname
+
+    searched = []
+    on_disk = None
+    on_disk_version = ""
+
+    for candidate in find_boot_images(release):
+        on_disk = candidate
+        if os.path.exists(on_disk):
+            if "vmlinu" in on_disk:
+                # 1. Try extracting compressed vmlinux
+                extracted = get_image_linux(on_disk)
+                version_lines = [s for s in extract_strings(extracted) if "Linux version" in s]
+                on_disk_version = version_lines[0] if version_lines else ""
+
+                if on_disk_version and os.access("/usr/bin/lsb_release", os.X_OK):
+                    _, vendor, _ = run_cmd(["/usr/bin/lsb_release", "-i", "-s"])
+                    vendor = vendor.strip()
+                    if vendor and vendor != "Debian":
+                        on_disk_version = re.sub(
+                            rf" \({re.escape(vendor)} [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\)",
+                            "",
+                            on_disk_version,
+                        )
+
+                if on_disk_version:
+                    continue
+
+                # 2. Fallback to raw strings on the uncompressed image
+                with open(on_disk, "rb") as f:
+                    raw_data = f.read()
+                raw_lines = [s for s in extract_strings(raw_data) if "Linux version" in s]
+                on_disk_version = raw_lines[0] if raw_lines else ""
+
+                if on_disk_version:
+                    continue
+
+                print(f"UNKNOWN: Failed to get a version string from image {on_disk}")
+                sys.exit(UNKNOWN)
+            else:
+                with gzip.open(on_disk, "rb") as f:
+                    data = f.read()
+                deb_lines = [s for s in extract_strings(data) if "Debian" in s]
+                if deb_lines:
+                    on_disk_version = re.sub(r"Debian [A-Za-z0-9]+ \((.*)\)", r"\1", deb_lines[0])
+
+        searched.append(on_disk)
+
+    if not on_disk or not os.path.exists(on_disk):
+        searched_str = (" " + " ".join(searched)) if searched else ""
+        print(f"WARNING: Did not find a kernel image (checked{searched_str}) - I have no idea which kernel I am running")
+        sys.exit(WARNING)
+
+    if sysname == "Linux":
+        try:
+            with open("/proc/version", "r", encoding="utf-8") as f:
+                running_version = f.read().strip()
+        except OSError:
+            running_version = ""
+
+        if not running_version:
+            print("UNKNOWN: Failed to get a version string from running system")
+            sys.exit(UNKNOWN)
+
+        if running_version != on_disk_version:
+            print(f"WARNING: Running kernel does not match on-disk kernel image: [{running_version} != {on_disk_version}]")
+            sys.exit(WARNING)
+
+        ret_code, ret_msg = get_avail("linux")
+        if ret_code == 1:
+            print(f"WARNING: Kernel needs upgrade [{ret_msg}]")
+            sys.exit(WARNING)
+    else:
+        image_current = freebsd_check_running_version(on_disk)
+        running_version = f"{sysname} {release} {uname_info.version}"
+        if image_current != "OK":
+            mtime = os.path.getmtime(on_disk)
+            approx_time = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
+            print(f"WARNING: Currently running kernel ({running_version}) does not match on disk image (~ {approx_time})")
+            sys.exit(WARNING)
+
+        ret_code, ret_msg = get_avail("linux")
+        if ret_code == 1:
+            print(f"WARNING: Kernel needs upgrade [{ret_msg}]")
+            sys.exit(WARNING)
+
+    print(f"OK: Running kernel matches on disk image: [{running_version}]")
+    sys.exit(OK)
+
+
+if __name__ == "__main__":
+    main()
