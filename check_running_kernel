@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zlib
 from datetime import datetime
 
 # -------------------------------------------------------------------------------
@@ -45,7 +46,7 @@ def get_offsets(data: bytes, needle: bytes) -> list[int]:
 
 
 def decompress_vmlinux(image_data: bytes, header: bytes, algo: str, hdroff: int) -> bytes | None:
-    """Attempts to locate magic headers and decompress the embedded kernel image."""
+    """Streams decompression so trailing kernel binary data doesn't raise an error."""
     for off in get_offsets(image_data, header)[:5]:
         start = off + hdroff
         if start < 0 or start >= len(image_data):
@@ -53,16 +54,27 @@ def decompress_vmlinux(image_data: bytes, header: bytes, algo: str, hdroff: int)
         chunk = image_data[start:]
         try:
             if algo == "gzip":
-                return gzip.decompress(chunk)
+                # wbits=16 + zlib.MAX_WBITS enables gzip header decoding and stops cleanly at EOF
+                decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                result = decompressor.decompress(chunk)
+                if result:
+                    return result
             elif algo == "xz":
-                return lzma.decompress(chunk)
+                decompressor = lzma.LZMADecompressor()
+                result = decompressor.decompress(chunk)
+                if result:
+                    return result
+            elif algo == "zstd" and shutil.which("zstdcat"):
+                proc = subprocess.run(["zstdcat"], input=chunk, capture_output=True)
+                if proc.stdout:
+                    return proc.stdout
         except Exception:
             continue
     return None
 
 
 def get_image_linux(image_path: str) -> bytes:
-    """Tries gzip, lzma, and xz decompression signatures on a vmlinuz image."""
+    """Tries gzip, lzma, xz, and zstd decompression signatures on a vmlinuz image."""
     with open(image_path, "rb") as f:
         image_data = f.read()
 
@@ -71,7 +83,8 @@ def get_image_linux(image_path: str) -> bytes:
         (b"\x1f\x8b\x08\x08", "gzip", 0),
         (b"\x00\x00\x00\x02\xff", "xz", -1),
         (b"\x00\x00\x00\x04\xff", "xz", -1),
-        (b"\xfd\x37\x7a\x58\x5a ", "xz", 0),
+        (b"\xfd\x37\x7a\x58\x5a\x00", "xz", 0),
+        (b"\x28\xb5\x2f\xfd", "zstd", 0),
     ]
 
     for header, algo, hdroff in signatures:
@@ -126,7 +139,6 @@ def get_avail(prefix: str) -> tuple[int, str]:
             deps = line[len("Depends: "):].replace(" ", "").split(",")
             for dep in deps:
                 if f"{prefix}-image" in dep:
-                    # Strip version constraints like (>=1.2) if attached
                     pkg_name = re.split(r"[<>=()]", dep)[0]
                     candidates.add(pkg_name)
 
@@ -296,3 +308,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    
