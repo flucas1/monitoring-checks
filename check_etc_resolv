@@ -56,7 +56,7 @@ USE_REVERSE = False
 USE_FORWARD = True
 
 
-async def dns_lookup(resolver: dns.asyncresolver.Resolver, query: str, rdtype: str):
+async def dns_lookup(resolver: dns.asyncresolver.Resolver, query, rdtype):
     infomsg(f"Looking up {query} ({rdtype}) using dnspython")
     results = []
 
@@ -85,7 +85,7 @@ async def dns_lookup(resolver: dns.asyncresolver.Resolver, query: str, rdtype: s
         return (str(exc), [])
 
 
-def should_skip_ip(ip_str: str) -> bool:
+def should_skip_ip(ip_str):
     try:
         ip_obj = ipaddress.ip_address(ip_str)
         # Skip IPv6, loopback (127.0.0.0/8), RFC1918 private, and link-local ranges
@@ -96,7 +96,7 @@ def should_skip_ip(ip_str: str) -> bool:
         return True
 
 
-async def check_host_entry(resolver: dns.asyncresolver.Resolver, ip: str, names: list[str]) -> list[tuple[str, str]]:
+async def check_host_entry(resolver: dns.asyncresolver.Resolver, ip, names):
     errors = []
     level = "WARNING"
 
@@ -134,7 +134,7 @@ async def check_host_entry(resolver: dns.asyncresolver.Resolver, ip: str, names:
     return errors
 
 
-async def check_etc_hosts(filepath: str = "/etc/hosts") -> list[tuple[str, str]]:
+async def check_etc_hosts(filepath = "/etc/hosts"):
     resolver = dns.asyncresolver.Resolver()
     tasks = []
 
@@ -181,7 +181,7 @@ async def async_main(forcedargs=None):
     errors = await check_etc_hosts(args.filepath)
 
     if not errors:
-        exitnagios("OK", f"{args.filepath} OK")
+        exitnagios("OK", f"{args.filepath} without issues")
 
     # Determine highest severity status
     status = "CRITICAL" if any(lvl == "CRITICAL" for lvl, _ in errors) else "WARNING"
