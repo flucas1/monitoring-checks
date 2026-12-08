@@ -2,12 +2,11 @@
 # -------------------------------------------------------------------------------
 
 import argparse
+import asyncio
 import os
 import re
 import shutil
-import subprocess
 import sys
-import asyncio
 
 # -------------------------------------------------------------------------------
 
@@ -53,19 +52,32 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def get_codename():
-    cmdline = ["lsb_release", "-c"]
-    result = subprocess.run(cmdline, capture_output=True, text=True, check=True)
-    return result.stdout.split()[1]
+FIXED_PATTERN = re.compile(r"[(, ]fixed[), ]")
+OBSOLETE_PATTERN = re.compile(r"[( ]obsolete[), ]")
+LOW_PATTERN = re.compile(r"[( ]low urgency[), ]")
+MEDIUM_PATTERN = re.compile(r"[( ]medium urgency[), ]")
+HIGH_PATTERN = re.compile(r"[( ]high urgency[), ]")
 
 
-async def run_check(codename, proxy):
-    cmdline = ["/etc/nagios/scripts/check_debsecan", "-s", codename, "-P", proxy]
-    result = subprocess.run(cmdline)
-    return result.returncode
+async def run_command(cmd, env=None):
+    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
+    stdout_bytes, stderr_bytes = await proc.communicate()
+    returncode = proc.returncode if proc.returncode is not None else 3
+    return returncode, stdout_bytes.decode("utf-8", errors="replace"), stderr_bytes.decode("utf-8", errors="replace")
 
 
-def non_negative_int(value: str) -> int:
+async def get_default_suite():
+    try:
+        returncode, stdout, stderr = await run_command(["lsb_release", "-sc"])
+    except FileNotFoundError as exc:
+        exitnagios("UNKNOWN", f"Could not determine Debian suite via lsb_release: {exc}")
+
+    if returncode != 0 or not stdout.strip():
+        exitnagios("UNKNOWN", f"Could not determine Debian suite via lsb_release (exit {returncode}): {stderr.strip()}")
+    return stdout.strip()
+
+
+def non_negative_int(value):
     if not value.isdigit():
         debug(f"Argument {value} is not numeric but has to be")
         raise argparse.ArgumentTypeError(f"Argument {value} has to be numeric")
@@ -73,21 +85,7 @@ def non_negative_int(value: str) -> int:
     return int(value)
 
 
-def get_default_suite() -> str:
-    try:
-        res = subprocess.run(
-            ["lsb_release", "-sc"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return res.stdout.strip()
-    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
-        error(f"Could not determine Debian suite via lsb_release: {exc}")
-        return ""  # Unreachable
-
-
-def check_thresholds(args: argparse.Namespace) -> None:
+def check_thresholds(args):
     debug("Running argument check")
     checks = [
         ("fixed", "-f", "-F", args.fixed_warn, args.fixed_crit),
@@ -100,15 +98,13 @@ def check_thresholds(args: argparse.Namespace) -> None:
     for name, warn_flag, crit_flag, warn_val, crit_val in checks:
         debug(f"{name}_warn is set to {warn_val}, {name}_crit is set to {crit_val}")
         if warn_val > crit_val:
-            error(
-                f"Value of {crit_flag} needs to be bigger or equal than value of {warn_flag} "
-                "(Warning can't be bigger than critical)"
-            )
+            exitnagios("UNKNOWN", f"Value of {crit_flag} needs to be bigger or equal than value of {warn_flag} (Warning can't be bigger than critical)")
+
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
 
     parser.add_argument("-f", dest="fixed_warn", type=non_negative_int, default=20, help="warning value for fixed packages | default = 20")
@@ -223,7 +219,6 @@ async def main():
 # -------------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
 
 # -------------------------------------------------------------------------------
-
