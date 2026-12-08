@@ -131,13 +131,13 @@ async def main(forcedargs=None):
 
     protocol = None
     exclist = 0
-    if args.ipv0 == True:
+    if args.ipv0:
         protocol = ""
         exclist = exclist + 1
-    if args.ipv4 == True:
+    if args.ipv4:
         protocol = "-4"
         exclist = exclist + 1
-    if args.ipv6 == True:
+    if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
