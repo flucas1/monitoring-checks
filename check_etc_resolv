@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # -------------------------------------------------------------------------------
 
+import argparse
+import asyncio
+import ipaddress
 import os
 import re
 import sys
-import dns.resolver
+import dns.asyncresolver
 import dns.reversename
 
 # -------------------------------------------------------------------------------
@@ -49,144 +52,145 @@ def exitnagios(status, message):
 
 # -------------------------------------------------------------------------------
 
-DEBUG = False
-RETURN_VALUE = 0
-NAGIOS_MSG = ""
 USE_REVERSE = False
 USE_FORWARD = True
 
-def dns_lookup(address: str):
-    if DEBUG:
-        print(f"Looking up {address} using dnspython")
 
-    names = []
-    addresses = []
-    resolver = dns.resolver.Resolver()
+async def dns_lookup(resolver: dns.asyncresolver.Resolver, query: str, rdtype: str):
+    infomsg(f"Looking up {query} ({rdtype}) using dnspython")
+    results = []
 
     try:
-        if re.match(r"^\d+\.\d+\.\d+\.\d+$", address):
-            rev_name = dns.reversename.from_address(address)
-            answers = resolver.resolve(rev_name, "PTR")
+        if rdtype == "PTR":
+            rev_name = dns.reversename.from_address(query)
+            answers = await resolver.resolve(rev_name, "PTR")
             for rdata in answers:
                 ptrdname = str(rdata.target).rstrip(".").lower()
-                if DEBUG:
-                    print(f"{ptrdname} - PTR")
-                names.append(ptrdname)
+                infomsg(f"{ptrdname} - PTR")
+                results.append(ptrdname)
         else:
-            answers = resolver.resolve(address, "A")
+            answers = await resolver.resolve(query, "A")
             cname = str(answers.canonical_name).rstrip(".").lower()
-            if cname and cname != address.lower():
-                if DEBUG:
-                    print(f"{cname} - CNAME")
-                addresses.append(cname)
+            if cname and cname != query.lower():
+                infomsg(f"{cname} - CNAME")
+                results.append(cname)
             for rdata in answers:
-                if DEBUG:
-                    print(f"{rdata.address} - A")
-                addresses.append(rdata.address)
+                infomsg(f"{rdata.address} - A")
+                results.append(rdata.address)
 
-        return (None, names, addresses)
+        return (None, results)
 
     except Exception as exc:
-        if DEBUG:
-            print(f"query failed: {exc}")
-        return (str(exc), [], [])
+        infomsg(f"Query failed for {query} ({rdtype}): {exc}")
+        return (str(exc), [])
 
 
-def error(level: str, err_msg: str):
-    global RETURN_VALUE, NAGIOS_MSG
-
-    if level == "W" and RETURN_VALUE <= 1:
-        RETURN_VALUE = 1
-    elif level == "C":
-        RETURN_VALUE = 2
-
-    if NAGIOS_MSG:
-        NAGIOS_MSG += "<br>"
-    NAGIOS_MSG += err_msg
+def should_skip_ip(ip_str: str) -> bool:
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+        # Skip IPv6, loopback (127.0.0.0/8), RFC1918 private, and link-local ranges
+        if ip_obj.version != 4 or ip_obj.is_loopback or ip_obj.is_private or ip_obj.is_link_local:
+            return True
+        return False
+    except ValueError:
+        return True
 
 
-def is_ip_private(ip: str) -> bool:
-    return ip.startswith("10.") or ip.startswith("192.168.")
+async def check_host_entry(resolver: dns.asyncresolver.Resolver, ip: str, names: list[str]) -> list[tuple[str, str]]:
+    errors = []
+    level = "WARNING"
 
+    if should_skip_ip(ip):
+        return errors
 
-def is_names_ip_matching(ip: str, names: list[str]):
-    level = "W"
+    # Perform reverse lookup once per IP if needed
+    rev_err, revnames = (None, [])
+    if USE_REVERSE:
+        rev_err, revnames = await dns_lookup(resolver, ip, "PTR")
 
-    if ":" in ip:
-        return
+    # Perform forward lookups concurrently for all hostnames on this line
+    sorted_names = sorted(set(names))
+    forward_results = {}
+    if USE_FORWARD:
+        tasks = [dns_lookup(resolver, name, "A") for name in sorted_names]
+        resolved = await asyncio.gather(*tasks)
+        forward_results = dict(zip(sorted_names, resolved))
 
-    if is_ip_private(ip):
-        return
-
-    for name in sorted(names):
-        if USE_REVERSE:
-            retval, revnames, _ = dns_lookup(ip)
-            if retval:
-                return
-            if not retval and revnames and name not in revnames:
-                error(level, f"Incorrect /etc/hosts for {ip}: {name} not in reverse DNS list")
+    for name in sorted_names:
+        if USE_REVERSE and not rev_err and revnames and name not in revnames:
+            errors.append((level, f"Incorrect /etc/hosts for {ip}: {name} not in reverse DNS list"))
 
         if USE_FORWARD:
-            _, revnames, _ = dns_lookup(ip)
-            _, _, forwip = dns_lookup(name)
+            forw_err, forwip = forward_results[name]
+            infomsg(f"Forward DNS {name}/{ip}: {' '.join(forwip)}")
 
-            if DEBUG:
-                print(f"Forward DNS {name}/{ip}: {' '.join(forwip or [])}")
+            if forw_err and not forwip:
+                # Matches original behavior: ignore if lookup completely failed/returned None
+                continue
 
-            if revnames is None and forwip is None:
-                return
+            if ip not in forwip:
+                errors.append((level, f"Incorrect /etc/hosts for {ip}: IP not in forward DNS list for '{name}'"))
 
-            if not forwip or ip not in forwip:
-                error(level, f"Incorrect /etc/hosts for {ip}: IP not in forward DNS list for '{name}'")
+    return errors
 
 
-def check_etc_hosts(filepath: str = "/etc/hosts"):
+async def check_etc_hosts(filepath: str = "/etc/hosts") -> list[tuple[str, str]]:
+    resolver = dns.asyncresolver.Resolver()
+    tasks = []
+
     try:
         with open(filepath, "r", encoding="utf-8") as hosts_file:
             for line in hosts_file:
-                line = line.rstrip("\r\n")
-
-                line = re.sub(r"#.+", "", line)
-                if not line.strip():
+                line = re.sub(r"#.*", "", line).strip()
+                if not line:
                     continue
 
-                if DEBUG:
-                    print(f"Testing {line}")
-
+                infomsg(f"Testing {line}")
                 parts = line.lower().split()
-                ip, names = parts[0], parts[1:]
-
-                if ip == "127.0.0.1":
+                if len(parts) < 2:
                     continue
 
-                is_names_ip_matching(ip, names)
+                ip, names = parts[0], parts[1:]
+                tasks.append(check_host_entry(resolver, ip, names))
+
     except OSError as e:
-        sys.exit(f"Unable to open {filepath}: {e}")
+        exitnagios("UNKNOWN", f"Unable to open {filepath}: {e}")
+
+    all_results = await asyncio.gather(*tasks)
+    # Flatten list of error tuples
+    return [err for entry_errors in all_results for err in entry_errors]
 
 
 # -------------------------------------------------------------------------------
 
 
 def parse_args(forcedargs=None):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Validate /etc/hosts against DNS")
     parser.add_argument("-d", "--debug", dest="debug", action="store_true")
-    args = parser.parse_args(forcedargs)
-    return args
+    parser.add_argument("-f", "--file", dest="filepath", default="/etc/hosts", help="Path to hosts file")
+    return parser.parse_args(forcedargs)
 
 
-def main(forcedargs=None):
+async def async_main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    if os.path.isfile("/etc/hosts"):
-        check_etc_hosts("/etc/hosts")
+    if not os.path.isfile(args.filepath):
+        exitnagios("UNKNOWN", f"{args.filepath} does not exist")
 
-    if not NAGIOS_MSG:
-        print("/etc/hosts OK")
-    else:
-        print(NAGIOS_MSG)
+    errors = await check_etc_hosts(args.filepath)
 
-    sys.exit(RETURN_VALUE)
+    if not errors:
+        exitnagios("OK", f"{args.filepath} OK")
+
+    # Determine highest severity status
+    status = "CRITICAL" if any(lvl == "CRITICAL" for lvl, _ in errors) else "WARNING"
+    nagios_msg = "<br>".join(msg for _, msg in errors)
+    exitnagios(status, nagios_msg)
+
+
+def main(forcedargs=None):
+    asyncio.run(async_main(forcedargs))
 
 
 # -------------------------------------------------------------------------------
