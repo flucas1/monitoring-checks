@@ -64,8 +64,6 @@ def decompress_vmlinux(image_data: bytes, header: bytes, algo: str, hdroff: int)
                 proc = subprocess.run(["zstdcat"], input=chunk, capture_output=True)
                 result = proc.stdout
         except Exception:
-            # Note: LZMADecompressor or zlib may have already decompressed valid data
-            # before hitting trailing garbage; keep `result` if populated.
             pass
 
         if result and b"Linux version" in result:
@@ -131,7 +129,6 @@ def get_avail(prefix: str) -> tuple[int, str]:
     if metaavailvers != metainstavers:
         return 1, f"{prefix}-image-{metavers} {metaavailvers} available but {metainstavers} installed"
 
-    # Find highest version dependency matching `${prefix}-image`
     rc, show_out, _ = run_cmd(["apt-cache", "--no-all-versions", "show", f"{prefix}-image-{metavers}"])
     candidates = set()
     for line in show_out.splitlines():
@@ -226,7 +223,6 @@ def main() -> None:
         on_disk = candidate
         if os.path.exists(on_disk):
             if "vmlinu" in on_disk:
-                # 1. Try extracting compressed vmlinux
                 extracted = get_image_linux(on_disk)
                 version_lines = [s for s in extract_strings(extracted) if "Linux version" in s]
                 on_disk_version = version_lines[0] if version_lines else ""
@@ -244,7 +240,6 @@ def main() -> None:
                 if on_disk_version:
                     continue
 
-                # 2. Fallback to raw strings on the uncompressed image
                 with open(on_disk, "rb") as f:
                     raw_data = f.read()
                 raw_lines = [s for s in extract_strings(raw_data) if "Linux version" in s]
@@ -280,7 +275,11 @@ def main() -> None:
             print("UNKNOWN: Failed to get a version string from running system")
             sys.exit(UNKNOWN)
 
-        if running_version != on_disk_version:
+        # Reproducible kernel builds store '# ' in vmlinux and expand '#1' in /proc/version
+        norm_running = re.sub(r"\) #\d+ ", ") # ", running_version)
+        norm_on_disk = re.sub(r"\) #\d* ", ") # ", on_disk_version)
+
+        if norm_running != norm_on_disk:
             print(f"WARNING: Running kernel does not match on-disk kernel image: [{running_version} != {on_disk_version}]")
             sys.exit(WARNING)
 
@@ -308,4 +307,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-    
