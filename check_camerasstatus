@@ -197,7 +197,7 @@ async def main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    if args.path == None or args.path == "":
+    if args.path is None or args.path == "":
         cameraspath = os.getcwd()
     else:
         cameraspath = args.path
