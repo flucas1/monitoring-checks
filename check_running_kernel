@@ -46,30 +46,30 @@ def get_offsets(data: bytes, needle: bytes) -> list[int]:
 
 
 def decompress_vmlinux(image_data: bytes, header: bytes, algo: str, hdroff: int) -> bytes | None:
-    """Streams decompression so trailing kernel binary data doesn't raise an error."""
+    """Streams decompression and verifies the payload contains the kernel version string."""
     for off in get_offsets(image_data, header)[:5]:
         start = off + hdroff
         if start < 0 or start >= len(image_data):
             continue
         chunk = image_data[start:]
+        result = b""
         try:
             if algo == "gzip":
-                # wbits=16 + zlib.MAX_WBITS enables gzip header decoding and stops cleanly at EOF
                 decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
                 result = decompressor.decompress(chunk)
-                if result:
-                    return result
             elif algo == "xz":
                 decompressor = lzma.LZMADecompressor()
                 result = decompressor.decompress(chunk)
-                if result:
-                    return result
             elif algo == "zstd" and shutil.which("zstdcat"):
                 proc = subprocess.run(["zstdcat"], input=chunk, capture_output=True)
-                if proc.stdout:
-                    return proc.stdout
+                result = proc.stdout
         except Exception:
-            continue
+            # Note: LZMADecompressor or zlib may have already decompressed valid data
+            # before hitting trailing garbage; keep `result` if populated.
+            pass
+
+        if result and b"Linux version" in result:
+            return result
     return None
 
 
