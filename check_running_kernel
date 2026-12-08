@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -------------------------------------------------------------------------------
 
+import datetime
 import glob
 import gzip
 import lzma
@@ -10,7 +11,6 @@ import shutil
 import subprocess
 import sys
 import zlib
-from datetime import datetime
 
 # -------------------------------------------------------------------------------
 
@@ -18,6 +18,8 @@ OK = 0
 WARNING = 1
 CRITICAL = 2
 UNKNOWN = 3
+
+CHUNK_SIZE = 65536  # 64 KiB streaming read chunks
 
 
 def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
@@ -29,66 +31,144 @@ def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
         return 127, "", ""
 
 
-def extract_strings(data: bytes, min_len: int = 4) -> list[str]:
-    """Replicates the UNIX `strings` utility in pure Python."""
-    pattern = re.compile(rb"[\x20-\x7e]{" + str(min_len).encode() + rb",}")
-    return [m.group(0).decode("ascii", errors="ignore") for m in pattern.finditer(data)]
+def extract_linux_version_bytes(buf: bytes) -> str | None:
+    """Extracts the first 'Linux version ...' line directly from a byte buffer."""
+    idx = buf.find(b"Linux version ")
+    if idx == -1:
+        return None
+    end_nl = buf.find(b"\n", idx)
+    end_nul = buf.find(b"\x00", idx)
+    ends = [e for e in (end_nl, end_nul) if e != -1]
+    if not ends:
+        return None
+    end = min(ends)
+    return buf[idx:end].decode("ascii", errors="ignore").strip()
 
 
-def get_offsets(data: bytes, needle: bytes) -> list[int]:
-    """Finds all byte offsets of `needle` inside `data` (replaces the Perl snippet)."""
+def get_distro_id() -> str:
+    """Reads distro ID from /etc/os-release without spawning lsb_release."""
+    try:
+        with open("/etc/os-release", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("ID="):
+                    val = line[3:].strip().strip('"').strip("'")
+                    return val.capitalize() if val == "debian" else val
+    except OSError:
+        pass
+    if os.access("/usr/bin/lsb_release", os.X_OK):
+        _, vendor, _ = run_cmd(["/usr/bin/lsb_release", "-i", "-s"])
+        return vendor.strip()
+    return ""
+
+
+def get_offsets(data: bytes, needle: bytes, limit: int = 5) -> list[int]:
+    """Finds up to `limit` byte offsets of `needle` inside `data`."""
     offsets = []
     idx = 0
-    while (idx := data.find(needle, idx)) != -1:
+    while len(offsets) < limit and (idx := data.find(needle, idx)) != -1:
         offsets.append(idx)
         idx += 1
     return offsets
 
 
-def decompress_vmlinux(image_data: bytes, header: bytes, algo: str, hdroff: int) -> bytes | None:
-    """Streams decompression and verifies the payload contains the kernel version string."""
-    for off in get_offsets(image_data, header)[:5]:
+def stream_find_version(image_data: bytes, header: bytes, algo: str, hdroff: int) -> str | None:
+    """Incrementally decompresses chunks and aborts as soon as 'Linux version' is found."""
+    for off in get_offsets(image_data, header, limit=5):
         start = off + hdroff
         if start < 0 or start >= len(image_data):
             continue
-        chunk = image_data[start:]
-        result = b""
-        try:
-            if algo == "gzip":
-                decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
-                result = decompressor.decompress(chunk)
-            elif algo == "xz":
-                decompressor = lzma.LZMADecompressor()
-                result = decompressor.decompress(chunk)
-            elif algo == "zstd" and shutil.which("zstdcat"):
-                proc = subprocess.run(["zstdcat"], input=chunk, capture_output=True)
-                result = proc.stdout
-        except Exception:
-            pass
 
-        if result and b"Linux version" in result:
-            return result
+        if algo == "zstd":
+            zstdcat = shutil.which("zstdcat")
+            if not zstdcat:
+                continue
+            proc = subprocess.Popen(
+                [zstdcat],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+            assert proc.stdin is not None and proc.stdout is not None
+            try:
+                proc.stdin.write(image_data[start:])
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+
+            buf = bytearray()
+            try:
+                while True:
+                    out_chunk = proc.stdout.read(CHUNK_SIZE)
+                    if not out_chunk:
+                        break
+                    buf.extend(out_chunk)
+                    ver = extract_linux_version_bytes(buf)
+                    if ver:
+                        proc.terminate()
+                        proc.wait()
+                        return ver
+                    if len(buf) > CHUNK_SIZE * 2:
+                        del buf[:-CHUNK_SIZE]
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait()
+            continue
+
+        decompressor = (
+            zlib.decompressobj(16 + zlib.MAX_WBITS)
+            if algo == "gzip"
+            else lzma.LZMADecompressor()
+        )
+        buf = bytearray()
+        pos = start
+        end_pos = len(image_data)
+
+        try:
+            while pos < end_pos:
+                in_chunk = image_data[pos : pos + CHUNK_SIZE]
+                pos += CHUNK_SIZE
+                out_chunk = decompressor.decompress(in_chunk)
+                if out_chunk:
+                    buf.extend(out_chunk)
+                    ver = extract_linux_version_bytes(buf)
+                    if ver:
+                        return ver
+                    if len(buf) > CHUNK_SIZE * 2:
+                        del buf[:-CHUNK_SIZE]
+                if decompressor.eof:
+                    break
+        except Exception:
+            ver = extract_linux_version_bytes(buf)
+            if ver:
+                return ver
+            continue
+
     return None
 
 
-def get_image_linux(image_path: str) -> bytes:
-    """Tries gzip, lzma, xz, and zstd decompression signatures on a vmlinuz image."""
+def get_image_version_linux(image_path: str) -> str:
+    """Extracts the Linux version string from a compressed or uncompressed vmlinuz image."""
     with open(image_path, "rb") as f:
         image_data = f.read()
 
     signatures = [
-        (b"\x1f\x8b\x08\x00", "gzip", 0),
+        (b"\x28\xb5\x2f\xfd", "zstd", 0),
+        (b"\xfd\x37\x7a\x58\x5a\x00", "xz", 0),
         (b"\x1f\x8b\x08\x08", "gzip", 0),
+        (b"\x1f\x8b\x08\x00", "gzip", 0),
         (b"\x00\x00\x00\x02\xff", "xz", -1),
         (b"\x00\x00\x00\x04\xff", "xz", -1),
-        (b"\xfd\x37\x7a\x58\x5a\x00", "xz", 0),
-        (b"\x28\xb5\x2f\xfd", "zstd", 0),
     ]
 
     for header, algo, hdroff in signatures:
-        decompressed = decompress_vmlinux(image_data, header, algo, hdroff)
-        if decompressed:
-            return decompressed
+        ver = stream_find_version(image_data, header, algo, hdroff)
+        if ver:
+            return ver
+
+    raw_ver = extract_linux_version_bytes(image_data)
+    if raw_ver:
+        return raw_ver
 
     print("ERROR: Unable to extract kernel image.", file=sys.stderr)
     sys.exit(1)
@@ -155,16 +235,16 @@ def get_avail(prefix: str) -> tuple[int, str]:
             return 2, ""
         return 1, f"{imagename} != {expected_pkg}"
 
-    _, cand_out, _ = run_cmd(["apt-cache", "policy", imagename])
+    _, policy_out, _ = run_cmd(["apt-cache", "policy", imagename, expected_pkg])
     availvrs = ""
-    for line in cand_out.splitlines():
-        if line.startswith("  Candidate:"):
-            availvrs = line.split()[1]
-
-    _, inst_out, _ = run_cmd(["apt-cache", "policy", expected_pkg])
     kernelversion = ""
-    for line in inst_out.splitlines():
-        if line.startswith("  Installed:"):
+    current_pkg = ""
+    for line in policy_out.splitlines():
+        if not line.startswith(" "):
+            current_pkg = line.rstrip(":")
+        elif line.startswith("  Candidate:") and current_pkg == imagename:
+            availvrs = line.split()[1]
+        elif line.startswith("  Installed:") and current_pkg == expected_pkg:
             kernelversion = line.split()[1]
 
     if availvrs == kernelversion:
@@ -178,14 +258,20 @@ def freebsd_check_running_version(imagefile: str) -> str:
     uname_info = os.uname()
     r = uname_info.release
     v = re.sub(r"^#[0-9]*", lambda m: f"{m.group(0)}:", uname_info.version)
-    query = f"@(#)FreeBSD {r} {v}"
+    query = f"@(#)FreeBSD {r} {v}".encode("ascii")
 
     try:
         with gzip.open(imagefile, "rb") as f:
-            data = f.read()
-        for line in extract_strings(data):
-            if query in line:
-                return "OK"
+            buf = bytearray()
+            while True:
+                chunk = f.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                if query in buf:
+                    return "OK"
+                if len(buf) > CHUNK_SIZE * 2:
+                    del buf[:-CHUNK_SIZE]
     except Exception:
         pass
     return "not OK"
@@ -223,29 +309,16 @@ def main() -> None:
         on_disk = candidate
         if os.path.exists(on_disk):
             if "vmlinu" in on_disk:
-                extracted = get_image_linux(on_disk)
-                version_lines = [s for s in extract_strings(extracted) if "Linux version" in s]
-                on_disk_version = version_lines[0] if version_lines else ""
-
-                if on_disk_version and os.access("/usr/bin/lsb_release", os.X_OK):
-                    _, vendor, _ = run_cmd(["/usr/bin/lsb_release", "-i", "-s"])
-                    vendor = vendor.strip()
-                    if vendor and vendor != "Debian":
+                on_disk_version = get_image_version_linux(on_disk)
+                if on_disk_version:
+                    vendor = get_distro_id()
+                    if vendor and vendor.lower() != "debian":
                         on_disk_version = re.sub(
                             rf" \({re.escape(vendor)} [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\)",
                             "",
                             on_disk_version,
+                            flags=re.IGNORECASE,
                         )
-
-                if on_disk_version:
-                    continue
-
-                with open(on_disk, "rb") as f:
-                    raw_data = f.read()
-                raw_lines = [s for s in extract_strings(raw_data) if "Linux version" in s]
-                on_disk_version = raw_lines[0] if raw_lines else ""
-
-                if on_disk_version:
                     continue
 
                 print(f"UNKNOWN: Failed to get a version string from image {on_disk}")
@@ -253,9 +326,9 @@ def main() -> None:
             else:
                 with gzip.open(on_disk, "rb") as f:
                     data = f.read()
-                deb_lines = [s for s in extract_strings(data) if "Debian" in s]
-                if deb_lines:
-                    on_disk_version = re.sub(r"Debian [A-Za-z0-9]+ \((.*)\)", r"\1", deb_lines[0])
+                m = re.search(rb"Debian [A-Za-z0-9]+ \(([^\x00\n)]+)\)", data)
+                if m:
+                    on_disk_version = m.group(1).decode("ascii", errors="ignore")
 
         searched.append(on_disk)
 
@@ -292,7 +365,7 @@ def main() -> None:
         running_version = f"{sysname} {release} {uname_info.version}"
         if image_current != "OK":
             mtime = os.path.getmtime(on_disk)
-            approx_time = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
+            approx_time = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
             print(f"WARNING: Currently running kernel ({running_version}) does not match on disk image (~ {approx_time})")
             sys.exit(WARNING)
 
@@ -305,5 +378,9 @@ def main() -> None:
     sys.exit(OK)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     main()
+
+# -------------------------------------------------------------------------------
