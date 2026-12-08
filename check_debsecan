@@ -159,7 +159,7 @@ def evaluate_status(counts, args):
 
 def format_perfdata(counts, args):
     return (
-        f"| 'fixed'={counts['fixed']};{args.fixed_warn};{args.fixed_crit};0;{args.fixed_crit} "
+        f"'fixed'={counts['fixed']};{args.fixed_warn};{args.fixed_crit};0;{args.fixed_crit} "
         f"'obsolete'={counts['obsolete']};{args.obsolete_warn};{args.obsolete_crit};0;{args.obsolete_crit} "
         f"'high-urgency'={counts['high_urgency']};{args.high_urgency_warn};{args.high_urgency_crit};0;{args.high_urgency_crit} "
         f"'medium-urgency'={counts['medium_urgency']};{args.medium_urgency_warn};{args.medium_urgency_crit};0;{args.medium_urgency_crit} "
@@ -213,8 +213,9 @@ async def main():
     counts = parse_debsecan_report(report_output)
     status, summary = evaluate_status(counts, args)
     details = format_nagios_details(status, report_output, counts, args)
+    finalmessage = summary + " | " + details
 
-    exitnagios(status, summary, details)
+    exitnagios(status, finalmessage)
 
 
 # -------------------------------------------------------------------------------
