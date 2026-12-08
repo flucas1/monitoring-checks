@@ -356,6 +356,9 @@ async def verify_linux_kernel(on_disk_version):
     return running_version
 
 
+# -------------------------------------------------------------------------------
+
+
 async def main():
     uname_info = os.uname()
     on_disk, on_disk_version = await resolve_latest_boot_image(uname_info.release)
