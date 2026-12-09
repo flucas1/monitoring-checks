@@ -98,7 +98,7 @@ async def ipv4_default_route_exists() -> bool:
 async def load_json(mode, proxy, retries, timeoutvalue, item_url, apikey):
 
     headers = {
-        "Authorization": apikey,
+        "Authorization": "Bearer " + apikey,
         "Upgrade-Insecure-Requests": "1",
         "Dnt": "1",
         "Priority": "u=0,1",
