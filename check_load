@@ -104,20 +104,12 @@ def process_arguments(argv: typing.List[str]) -> typing.Dict[str, typing.Any]:
     parser.add_argument("-n", "--procs-to-show", type=int, default=0, dest="n_procs", help="Number of processes to show when printing the top consuming processes. 0 disables this feature (default: 0)")
     parser.add_argument("--output-format", dest="output_format", default=None, help="Output format (e.g., mp-text, multi-line)")
     parser.add_argument("-V", "--version", action="store_true", help="Print version information")
-    parser.add_argument("-h", "--help", action="store_true", help="Print help message")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)
 
     if args.version:
         print("check_load v (monitoring-plugins)")
-        sys.exit(STATE_UNKNOWN)
-
-    if args.help:
-        print("check_load v")
-        print("Copyright (c) 1999 Felipe Gustavo de Almeida <galmeida@linux.ime.usp.br>")
-        print("Copyright (c)  Monitoring Plugins Development Team <>\n")
-        parser.print_help()
         sys.exit(STATE_UNKNOWN)
 
     config: typing.Dict[str, typing.Any] = {
