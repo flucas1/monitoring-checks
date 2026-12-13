@@ -4,12 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
-
-PROGNAME = "check_load"
-VERSION = ""
-COPYRIGHT = ""
-EMAIL = ""
+import typing
 
 # Nagios / Monitoring Plugins exit states
 STATE_OK = 0
@@ -18,13 +13,13 @@ STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
 
-def is_violated(threshold_end: Optional[float], value: float) -> bool:
+def is_violated(threshold_end: typing.Optional[float], value: float) -> bool:
     if threshold_end is None:
         return False
     return value > threshold_end
 
 
-def evaluate_threshold(metric_th: Dict[str, Any], value: float) -> int:
+def evaluate_threshold(metric_th: typing.Dict[str, typing.Any], value: float) -> int:
     if metric_th["critical_is_set"] and is_violated(metric_th["critical"], value):
         return STATE_CRITICAL
     if metric_th["warning_is_set"] and is_violated(metric_th["warning"], value):
@@ -32,13 +27,13 @@ def evaluate_threshold(metric_th: Dict[str, Any], value: float) -> int:
     return STATE_OK
 
 
-def get_threshold(arg: str) -> List[float]:
+def get_threshold(arg: str) -> typing.List[float]:
     """
     Parse a comma-separated list of up to 3 floats (1m, 5m, 15m).
     If fewer than 3 are provided, repeat the last parsed value to fill all 3 slots.
     """
     parts = [p.strip() for p in arg.split(",") if p.strip() != ""]
-    parsed_values: List[float] = []
+    parsed_values: typing.List[float] = []
 
     for part in parts[:3]:
         try:
@@ -57,7 +52,7 @@ def get_threshold(arg: str) -> List[float]:
     return parsed_values
 
 
-def get_top_consuming_processes(n_procs_to_show: int) -> Tuple[bool, List[str]]:
+def get_top_consuming_processes(n_procs_to_show: int) -> typing.Tuple[bool, typing.List[str]]:
     """
     Retrieve the top CPU-consuming processes using `ps`.
     Returns (success, lines_including_header).
@@ -89,17 +84,17 @@ def get_top_consuming_processes(n_procs_to_show: int) -> Tuple[bool, List[str]]:
         return False, []
 
 
-def format_perfdata(label: str, value: float, threshold: Optional[Dict[str, Any]] = None) -> str:
+def format_perfdata(label: str, value: float, threshold: typing.Optional[typing.Dict[str, typing.Any]] = None) -> str:
     warn_str = f"{threshold['warning']:g}" if (threshold and threshold["warning_is_set"] and threshold["warning"] is not None) else ""
     crit_str = f"{threshold['critical']:g}" if (threshold and threshold["critical_is_set"] and threshold["critical"] is not None) else ""
     return f"{label}={value:.3f};{warn_str};{crit_str};0;"
 
 
-def process_arguments(argv: List[str]) -> Dict[str, Any]:
+def process_arguments(argv: typing.List[str]) -> typing.Dict[str, typing.Any]:
     parser = argparse.ArgumentParser(
-        prog=PROGNAME,
+        prog="check_load",
         description="This plugin tests the current system load average.",
-        usage=f"{PROGNAME} [-r] -w WLOAD1,WLOAD5,WLOAD15 -c CLOAD1,CLOAD5,CLOAD15 [-n NUMBER_OF_PROCS]",
+        usage="check_load [-r] -w WLOAD1,WLOAD5,WLOAD15 -c CLOAD1,CLOAD5,CLOAD15 [-n NUMBER_OF_PROCS]",
         add_help=False,
     )
 
@@ -115,17 +110,17 @@ def process_arguments(argv: List[str]) -> Dict[str, Any]:
     args = parser.parse_args(argv)
 
     if args.version:
-        print(f"{PROGNAME} v{VERSION} (monitoring-plugins)")
+        print("check_load v (monitoring-plugins)")
         sys.exit(STATE_UNKNOWN)
 
     if args.help:
-        print(f"{PROGNAME} v{VERSION}")
+        print("check_load v")
         print("Copyright (c) 1999 Felipe Gustavo de Almeida <galmeida@linux.ime.usp.br>")
-        print(f"Copyright (c) {COPYRIGHT} Monitoring Plugins Development Team <{EMAIL}>\n")
+        print("Copyright (c)  Monitoring Plugins Development Team <>\n")
         parser.print_help()
         sys.exit(STATE_UNKNOWN)
 
-    config: Dict[str, Any] = {
+    config: typing.Dict[str, typing.Any] = {
         "th_load": [
             {"warning": None, "warning_is_set": False, "critical": None, "critical_is_set": False}
             for _ in range(3)
@@ -180,8 +175,8 @@ def main() -> None:
         sys.exit(STATE_UNKNOWN)
 
     overall_state = STATE_OK
-    perfdata_list: List[str] = []
-    subcheck_details: List[str] = []
+    perfdata_list: typing.List[str] = []
+    subcheck_details: typing.List[str] = []
 
     numcpus = os.cpu_count()
     is_using_scaled_load_values = bool(config["take_into_account_cpus"] and numcpus is not None and numcpus > 0)
