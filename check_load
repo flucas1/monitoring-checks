@@ -4,8 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 PROGNAME = "check_load"
 VERSION = ""
@@ -19,43 +18,21 @@ STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
 
-@dataclass
-class ThresholdRange:
-    end: Optional[float] = None
-
-    def is_violated(self, value: float) -> bool:
-        if self.end is None:
-            return False
-        return value > self.end
+def is_violated(threshold_end: Optional[float], value: float) -> bool:
+    if threshold_end is None:
+        return False
+    return value > threshold_end
 
 
-@dataclass
-class MetricThreshold:
-    warning: ThresholdRange = field(default_factory=ThresholdRange)
-    warning_is_set: bool = False
-    critical: ThresholdRange = field(default_factory=ThresholdRange)
-    critical_is_set: bool = False
-
-    def evaluate(self, value: float) -> int:
-        if self.critical_is_set and self.critical.is_violated(value):
-            return STATE_CRITICAL
-        if self.warning_is_set and self.warning.is_violated(value):
-            return STATE_WARNING
-        return STATE_OK
+def evaluate_threshold(metric_th: Dict[str, Any], value: float) -> int:
+    if metric_th["critical_is_set"] and is_violated(metric_th["critical"], value):
+        return STATE_CRITICAL
+    if metric_th["warning_is_set"] and is_violated(metric_th["warning"], value):
+        return STATE_WARNING
+    return STATE_OK
 
 
-@dataclass
-class CheckLoadConfig:
-    th_load: List[MetricThreshold] = field(
-        default_factory=lambda: [MetricThreshold() for _ in range(3)]
-    )
-    take_into_account_cpus: bool = False
-    n_procs_to_show: int = 0
-    output_format: str = "mp-text"
-    output_format_set: bool = False
-
-
-def get_threshold(arg: str) -> List[ThresholdRange]:
+def get_threshold(arg: str) -> List[float]:
     """
     Parse a comma-separated list of up to 3 floats (1m, 5m, 15m).
     If fewer than 3 are provided, repeat the last parsed value to fill all 3 slots.
@@ -70,17 +47,14 @@ def get_threshold(arg: str) -> List[ThresholdRange]:
             break
 
     if not parsed_values:
-        print(
-            "Warning/Critical threshold must be float or float triplet!",
-            file=sys.stderr,
-        )
+        print("Warning/Critical threshold must be float or float triplet!", file=sys.stderr)
         sys.exit(STATE_UNKNOWN)
 
     # Fill remaining slots with the last parsed value (matches C behavior)
     while len(parsed_values) < 3:
         parsed_values.append(parsed_values[-1])
 
-    return [ThresholdRange(end=val) for val in parsed_values]
+    return parsed_values
 
 
 def get_top_consuming_processes(n_procs_to_show: int) -> Tuple[bool, List[str]]:
@@ -115,23 +89,13 @@ def get_top_consuming_processes(n_procs_to_show: int) -> Tuple[bool, List[str]]:
         return False, []
 
 
-def format_perfdata(
-    label: str, value: float, threshold: Optional[MetricThreshold] = None
-) -> str:
-    warn_str = (
-        f"{threshold.warning.end:g}"
-        if (threshold and threshold.warning_is_set and threshold.warning.end is not None)
-        else ""
-    )
-    crit_str = (
-        f"{threshold.critical.end:g}"
-        if (threshold and threshold.critical_is_set and threshold.critical.end is not None)
-        else ""
-    )
+def format_perfdata(label: str, value: float, threshold: Optional[Dict[str, Any]] = None) -> str:
+    warn_str = f"{threshold['warning']:g}" if (threshold and threshold["warning_is_set"] and threshold["warning"] is not None) else ""
+    crit_str = f"{threshold['critical']:g}" if (threshold and threshold["critical_is_set"] and threshold["critical"] is not None) else ""
     return f"{label}={value:.3f};{warn_str};{crit_str};0;"
 
 
-def process_arguments(argv: List[str]) -> CheckLoadConfig:
+def process_arguments(argv: List[str]) -> Dict[str, Any]:
     parser = argparse.ArgumentParser(
         prog=PROGNAME,
         description="This plugin tests the current system load average.",
@@ -139,42 +103,12 @@ def process_arguments(argv: List[str]) -> CheckLoadConfig:
         add_help=False,
     )
 
-    parser.add_argument(
-        "-w",
-        "--warning",
-        dest="warning",
-        help="Exit with WARNING status if load average exceeds WLOADn",
-    )
-    parser.add_argument(
-        "-c",
-        "--critical",
-        dest="critical",
-        help='Exit with CRITICAL status if load average exceeds CLOADn (same format as "uptime" and "w")',
-    )
-    parser.add_argument(
-        "-r",
-        "--percpu",
-        action="store_true",
-        dest="percpu",
-        help="Divide the load averages by the number of CPUs (when possible)",
-    )
-    parser.add_argument(
-        "-n",
-        "--procs-to-show",
-        type=int,
-        default=0,
-        dest="n_procs",
-        help="Number of processes to show when printing the top consuming processes. 0 disables this feature (default: 0)",
-    )
-    parser.add_argument(
-        "--output-format",
-        dest="output_format",
-        default=None,
-        help="Output format (e.g., mp-text, multi-line)",
-    )
-    parser.add_argument(
-        "-V", "--version", action="store_true", help="Print version information"
-    )
+    parser.add_argument("-w", "--warning", dest="warning", help="Exit with WARNING status if load average exceeds WLOADn")
+    parser.add_argument("-c", "--critical", dest="critical", help='Exit with CRITICAL status if load average exceeds CLOADn (same format as "uptime" and "w")')
+    parser.add_argument("-r", "--percpu", action="store_true", dest="percpu", help="Divide the load averages by the number of CPUs (when possible)")
+    parser.add_argument("-n", "--procs-to-show", type=int, default=0, dest="n_procs", help="Number of processes to show when printing the top consuming processes. 0 disables this feature (default: 0)")
+    parser.add_argument("--output-format", dest="output_format", default=None, help="Output format (e.g., mp-text, multi-line)")
+    parser.add_argument("-V", "--version", action="store_true", help="Print version information")
     parser.add_argument("-h", "--help", action="store_true", help="Print help message")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
@@ -191,41 +125,47 @@ def process_arguments(argv: List[str]) -> CheckLoadConfig:
         parser.print_help()
         sys.exit(STATE_UNKNOWN)
 
-    config = CheckLoadConfig(
-        take_into_account_cpus=args.percpu,
-        n_procs_to_show=max(0, args.n_procs),
-    )
+    config: Dict[str, Any] = {
+        "th_load": [
+            {"warning": None, "warning_is_set": False, "critical": None, "critical_is_set": False}
+            for _ in range(3)
+        ],
+        "take_into_account_cpus": args.percpu,
+        "n_procs_to_show": max(0, args.n_procs),
+        "output_format": "mp-text",
+        "output_format_set": False,
+    }
 
     if args.output_format is not None:
-        config.output_format_set = True
-        config.output_format = args.output_format
+        config["output_format_set"] = True
+        config["output_format"] = args.output_format
 
     if args.warning:
         w_ranges = get_threshold(args.warning)
         for i in range(3):
-            config.th_load[i].warning = w_ranges[i]
-            config.th_load[i].warning_is_set = True
+            config["th_load"][i]["warning"] = w_ranges[i]
+            config["th_load"][i]["warning_is_set"] = True
 
     if args.critical:
         c_ranges = get_threshold(args.critical)
         for i in range(3):
-            config.th_load[i].critical = c_ranges[i]
-            config.th_load[i].critical_is_set = True
+            config["th_load"][i]["critical"] = c_ranges[i]
+            config["th_load"][i]["critical_is_set"] = True
 
     remaining = len(args.positional)
     if remaining == 2:
         w_ranges = get_threshold(args.positional[0])
         c_ranges = get_threshold(args.positional[1])
         for i in range(3):
-            config.th_load[i].warning = w_ranges[i]
-            config.th_load[i].warning_is_set = True
-            config.th_load[i].critical = c_ranges[i]
-            config.th_load[i].critical_is_set = True
+            config["th_load"][i]["warning"] = w_ranges[i]
+            config["th_load"][i]["warning_is_set"] = True
+            config["th_load"][i]["critical"] = c_ranges[i]
+            config["th_load"][i]["critical_is_set"] = True
     elif remaining == 1:
         c_ranges = get_threshold(args.positional[0])
         for i in range(3):
-            config.th_load[i].critical = c_ranges[i]
-            config.th_load[i].critical_is_set = True
+            config["th_load"][i]["critical"] = c_ranges[i]
+            config["th_load"][i]["critical_is_set"] = True
 
     return config
 
@@ -244,32 +184,23 @@ def main() -> None:
     subcheck_details: List[str] = []
 
     numcpus = os.cpu_count()
-    is_using_scaled_load_values = bool(
-        config.take_into_account_cpus and numcpus is not None and numcpus > 0
-    )
+    is_using_scaled_load_values = bool(config["take_into_account_cpus"] and numcpus is not None and numcpus > 0)
 
     if is_using_scaled_load_values and numcpus is not None:
         scaled_la = [val / numcpus for val in load_values]
-        summary = (
-            f"Scaled Load ({numcpus} CPUs): "
-            f"1m: {load_values[0]:.2f} - 5m: {load_values[1]:.2f} - 15m: {load_values[2]:.2f}"
-        )
+        summary = f"Scaled Load ({numcpus} CPUs): 1m: {load_values[0]:.2f} - 5m: {load_values[1]:.2f} - 15m: {load_values[2]:.2f}"
 
         labels = ["scaled_load1", "scaled_load5", "scaled_load15"]
         periods = ["1 Minute", "5 Minutes", "15 Minutes"]
         subcheck_details.append("Scaled Load (divided by number of CPUs):")
 
         for i in range(3):
-            state = config.th_load[i].evaluate(scaled_la[i])
+            state = evaluate_threshold(config["th_load"][i], scaled_la[i])
             overall_state = max(overall_state, state)
-            perfdata_list.append(
-                format_perfdata(labels[i], scaled_la[i], config.th_load[i])
-            )
+            perfdata_list.append(format_perfdata(labels[i], scaled_la[i], config["th_load"][i]))
             subcheck_details.append(f"  {periods[i]}: {scaled_la[i]:.2f}")
     else:
-        summary = (
-            f"Load: 1m: {load_values[0]:.2f} - 5m: {load_values[1]:.2f} - 15m: {load_values[2]:.2f}"
-        )
+        summary = f"Load: 1m: {load_values[0]:.2f} - 5m: {load_values[1]:.2f} - 15m: {load_values[2]:.2f}"
 
     # Always report total load subchecks & perfdata
     total_labels = ["load1", "load5", "load15"]
@@ -278,21 +209,17 @@ def main() -> None:
 
     for i in range(3):
         if not is_using_scaled_load_values:
-            state = config.th_load[i].evaluate(load_values[i])
+            state = evaluate_threshold(config["th_load"][i], load_values[i])
             overall_state = max(overall_state, state)
-            perfdata_list.append(
-                format_perfdata(total_labels[i], load_values[i], config.th_load[i])
-            )
+            perfdata_list.append(format_perfdata(total_labels[i], load_values[i], config["th_load"][i]))
         else:
             perfdata_list.append(format_perfdata(total_labels[i], load_values[i], None))
         subcheck_details.append(f"  {periods[i]}: {load_values[i]:.2f}")
 
     # Optional top CPU-consuming processes
-    if config.n_procs_to_show > 0:
-        success, top_procs = get_top_consuming_processes(config.n_procs_to_show)
-        subcheck_details.append(
-            f"Top {config.n_procs_to_show} CPU time consuming processes:"
-        )
+    if config["n_procs_to_show"] > 0:
+        success, top_procs = get_top_consuming_processes(config["n_procs_to_show"])
+        subcheck_details.append(f"Top {config['n_procs_to_show']} CPU time consuming processes:")
         if success:
             subcheck_details.extend(top_procs)
 
@@ -307,7 +234,7 @@ def main() -> None:
     first_line = f"{state_names[overall_state]} - {summary} | {perfdata_str}"
 
     print(first_line)
-    if config.output_format == "multi-line" or config.n_procs_to_show > 0:
+    if config["output_format"] == "multi-line" or config["n_procs_to_show"] > 0:
         print("\n".join(subcheck_details))
 
     sys.exit(overall_state)
