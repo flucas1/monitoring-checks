@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+
+import argparse
+import shlex
+import subprocess
+import sys
+
+DEFAULT_TIMEOUT = 11
+
+STATE_OK = 0
+STATE_WARNING = 1
+STATE_CRITICAL = 2
+STATE_UNKNOWN = 3
+STATE_DEPENDENT = 4
+
+STATE_TEXT = {
+    STATE_OK: "OK",
+    STATE_WARNING: "WARNING",
+    STATE_CRITICAL: "CRITICAL",
+    STATE_UNKNOWN: "UNKNOWN",
+    STATE_DEPENDENT: "DEPENDENT",
+}
+
+STATE_ALIASES = {
+    "OK": STATE_OK,
+    "0": STATE_OK,
+    "WARNING": STATE_WARNING,
+    "1": STATE_WARNING,
+    "CRITICAL": STATE_CRITICAL,
+    "2": STATE_CRITICAL,
+    "UNKNOWN": STATE_UNKNOWN,
+    "3": STATE_UNKNOWN,
+}
+
+
+def die(state, message):
+    """Print message and exit with the specified Nagios/Monitoring state."""
+    print(message, end="" if message.endswith("\n") else "\n")
+    sys.exit(state)
+
+
+def max_state_alt(a, b):
+    """Replicates Monitoring Plugins max_state_alt: CRITICAL > WARNING > UNKNOWN > DEPENDENT > OK"""
+    severity = {
+        STATE_OK: 0,
+        STATE_DEPENDENT: 1,
+        STATE_UNKNOWN: 2,
+        STATE_WARNING: 3,
+        STATE_CRITICAL: 4,
+    }
+    return a if severity.get(a, 2) >= severity.get(b, 2) else b
+
+
+def translate_state(value):
+    """Translate state name ('OK', 'WARNING', etc.) or integer ('0'-'3') to state code."""
+    return STATE_ALIASES.get(value.strip().upper())
+
+
+def print_usage():
+    print("Usage:")
+    print("negate [-t timeout] [-Towcu STATE] [-s] <definition of wrapped plugin>")
+
+
+def print_help(timeout_interval=DEFAULT_TIMEOUT):
+
+    print_usage()
+
+    print("\nOptions:")
+    print(" -h, --help")
+    print("    Print detailed help screen")
+    print(" -t, --timeout=INTEGER")
+    print(f"    Seconds before plugin times out (default: {timeout_interval})")
+    print("    Keep timeout longer than the plugin timeout to retain CRITICAL status.")
+    print(" -T, --timeout-result=STATUS")
+    print("    Custom result on Negate timeouts; see below for STATUS definition\n")
+    print(" -o, --ok=STATUS")
+    print(" -w, --warning=STATUS")
+    print(" -c, --critical=STATUS")
+    print(" -u, --unknown=STATUS")
+    print("    STATUS can be 'OK', 'WARNING', 'CRITICAL' or 'UNKNOWN' without single")
+    print("    quotes. Numeric values are accepted. If nothing is specified, permutes")
+    print("    OK and CRITICAL.")
+    print(" -s, --substitute")
+    print("    Substitute output text as well. Will only substitute text in CAPITALS\n")
+    print("\t  - which state becomes what")
+    print("\t  - changing the plugin output text to match the return code\n\n")
+
+    print("Examples:")
+    print(" negate /usr/local/nagios/libexec/check_ping -H host")
+    print("    Run check_ping and invert result. Must use full path to plugin")
+    print(" negate -w OK -c UNKNOWN /usr/local/nagios/libexec/check_procs -a 'vi negate.c'")
+    print("    This will return OK instead of WARNING and UNKNOWN instead of CRITICAL\n")
+
+
+def usage_error(message):
+    print(f"negate: {message}", file=sys.stderr)
+    print_usage()
+    sys.exit(STATE_UNKNOWN)
+
+
+def process_arguments(argv):
+    """Parses CLI arguments using POSIX-style stop-at-first-positional behavior (equivalent to getopt_long with leading '+' in C)."""
+    config = {
+        "timeout_interval": DEFAULT_TIMEOUT,
+        "timeout_state": STATE_CRITICAL,
+        "subst_text": False,
+        "state_map": {
+            STATE_OK: STATE_OK,
+            STATE_WARNING: STATE_WARNING,
+            STATE_CRITICAL: STATE_CRITICAL,
+            STATE_UNKNOWN: STATE_UNKNOWN,
+            STATE_DEPENDENT: STATE_DEPENDENT,
+        },
+        "command_line": [],
+    }
+    permute = True
+
+    negate_args = []
+    cmd_args = []
+    i = 0
+    options_with_values = {"-t", "--timeout", "-T", "--timeout-result", "-o", "--ok", "-w", "--warning", "-c", "--critical", "-u", "--unknown"}
+
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            cmd_args = argv[i + 1 :]
+            break
+        if not arg.startswith("-") or arg == "-":
+            cmd_args = argv[i:]
+            break
+
+        negate_args.append(arg)
+        if any(arg == opt for opt in options_with_values):
+            if i + 1 < len(argv):
+                negate_args.append(argv[i + 1])
+                i += 1
+        i += 1
+
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("-t", "--timeout", type=str)
+    parser.add_argument("-T", "--timeout-result", type=str)
+    parser.add_argument("-o", "--ok", type=str)
+    parser.add_argument("-w", "--warning", type=str)
+    parser.add_argument("-c", "--critical", type=str)
+    parser.add_argument("-u", "--unknown", type=str)
+    parser.add_argument("-s", "--substitute", action="store_true")
+
+    try:
+        args, unknown = parser.parse_known_args(negate_args)
+    except SystemExit:
+        usage_error("Failed to parse input")
+
+    if unknown:
+        usage_error(f"Unknown option: {unknown[0]}")
+
+    if args.help:
+        print_help(config["timeout_interval"])
+        sys.exit(STATE_UNKNOWN)
+
+    if args.timeout is not None:
+        if not args.timeout.isdigit() or int(args.timeout) <= 0:
+            usage_error(f"Timeout interval must be a positive integer: {args.timeout}")
+        config["timeout_interval"] = int(args.timeout)
+
+    if args.timeout_result is not None:
+        state = translate_state(args.timeout_result)
+        if state is None:
+            usage_error("Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
+        config["timeout_state"] = state
+
+    state_flags = [
+        ("ok", args.ok, STATE_OK, "Ok"),
+        ("warning", args.warning, STATE_WARNING, "Warning"),
+        ("critical", args.critical, STATE_CRITICAL, "Critical"),
+        ("unknown", args.unknown, STATE_UNKNOWN, "Unknown"),
+    ]
+
+    for _, raw_val, target_state, label in state_flags:
+        if raw_val is not None:
+            mapped = translate_state(raw_val)
+            if mapped is None:
+                usage_error(f"{label} must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
+            config["state_map"][target_state] = mapped
+            permute = False
+
+    if args.substitute:
+        config["subst_text"] = True
+
+    if permute:
+        config["state_map"][STATE_OK] = STATE_CRITICAL
+        config["state_map"][STATE_CRITICAL] = STATE_OK
+
+    config["command_line"] = cmd_args
+    return validate_arguments(config)
+
+
+def validate_arguments(config):
+    if not config["command_line"]:
+        usage_error("Could not parse arguments")
+
+    cmd_path = config["command_line"][0]
+    if not (cmd_path.startswith("/") or cmd_path.startswith("./")):
+        usage_error("Require path to command")
+
+    return config
+
+
+def main():
+    config = process_arguments(sys.argv[1:])
+    command_line = config["command_line"]
+
+    # Catch when the entire command is passed as a single quoted string
+    if len(command_line) == 1:
+        cmd_to_run = shlex.split(command_line[0])
+    else:
+        cmd_to_run = command_line
+
+    try:
+        proc = subprocess.run(cmd_to_run, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=config["timeout_interval"])
+        result = proc.returncode
+        stdout_lines = proc.stdout.splitlines()
+        stderr_lines = proc.stderr.splitlines()
+    except subprocess.TimeoutExpired:
+        die(config["timeout_state"], f"CRITICAL - Plugin timed out after {config['timeout_interval']} seconds\n")
+    except OSError as exc:
+        die(STATE_UNKNOWN, f"UNKNOWN - Could not execute command: {exc}\n")
+
+    if stderr_lines:
+        for line in stderr_lines:
+            print(line, file=sys.stderr)
+
+    # Return UNKNOWN or worse if no output is returned
+    if not stdout_lines:
+        die(max_state_alt(result, STATE_UNKNOWN), "No data returned from command\n")
+
+    for line in stdout_lines:
+        if config["subst_text"] and 0 <= result <= 4 and result != config["state_map"][result]:
+            old_text = STATE_TEXT[result]
+            new_text = STATE_TEXT[config["state_map"][result]]
+            line = line.replace(old_text, new_text)
+        print(line)
+
+    if 0 <= result <= 4:
+        sys.exit(config["state_map"][result])
+    else:
+        sys.exit(result)
+
+
+if __name__ == "__main__":
+    main()
