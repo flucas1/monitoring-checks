@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import re
 import shlex
 import subprocess
 import sys
@@ -82,8 +83,6 @@ def print_help(timeout_interval=DEFAULT_TIMEOUT):
     print("    OK and CRITICAL.")
     print(" -s, --substitute")
     print("    Substitute output text as well. Will only substitute text in CAPITALS\n")
-    print("\t  - which state becomes what")
-    print("\t  - changing the plugin output text to match the return code\n\n")
 
     print("Examples:")
     print(" negate /usr/local/nagios/libexec/check_ping -H host")
@@ -99,7 +98,6 @@ def usage_error(message):
 
 
 def process_arguments(argv):
-    """Parses CLI arguments using POSIX-style stop-at-first-positional behavior (equivalent to getopt_long with leading '+' in C)."""
     config = {
         "timeout_interval": DEFAULT_TIMEOUT,
         "timeout_state": STATE_CRITICAL,
@@ -115,27 +113,6 @@ def process_arguments(argv):
     }
     permute = True
 
-    negate_args = []
-    cmd_args = []
-    i = 0
-    options_with_values = {"-t", "--timeout", "-T", "--timeout-result", "-o", "--ok", "-w", "--warning", "-c", "--critical", "-u", "--unknown"}
-
-    while i < len(argv):
-        arg = argv[i]
-        if arg == "--":
-            cmd_args = argv[i + 1 :]
-            break
-        if not arg.startswith("-") or arg == "-":
-            cmd_args = argv[i:]
-            break
-
-        negate_args.append(arg)
-        if any(arg == opt for opt in options_with_values):
-            if i + 1 < len(argv):
-                negate_args.append(argv[i + 1])
-                i += 1
-        i += 1
-
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("-t", "--timeout", type=str)
@@ -145,14 +122,12 @@ def process_arguments(argv):
     parser.add_argument("-c", "--critical", type=str)
     parser.add_argument("-u", "--unknown", type=str)
     parser.add_argument("-s", "--substitute", action="store_true")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
 
     try:
-        args, unknown = parser.parse_known_args(negate_args)
+        args = parser.parse_args(argv)
     except SystemExit:
         usage_error("Failed to parse input")
-
-    if unknown:
-        usage_error(f"Unknown option: {unknown[0]}")
 
     if args.help:
         print_help(config["timeout_interval"])
@@ -170,13 +145,13 @@ def process_arguments(argv):
         config["timeout_state"] = state
 
     state_flags = [
-        ("ok", args.ok, STATE_OK, "Ok"),
-        ("warning", args.warning, STATE_WARNING, "Warning"),
-        ("critical", args.critical, STATE_CRITICAL, "Critical"),
-        ("unknown", args.unknown, STATE_UNKNOWN, "Unknown"),
+        (args.ok, STATE_OK, "Ok"),
+        (args.warning, STATE_WARNING, "Warning"),
+        (args.critical, STATE_CRITICAL, "Critical"),
+        (args.unknown, STATE_UNKNOWN, "Unknown"),
     ]
 
-    for _, raw_val, target_state, label in state_flags:
+    for raw_val, target_state, label in state_flags:
         if raw_val is not None:
             mapped = translate_state(raw_val)
             if mapped is None:
@@ -190,6 +165,17 @@ def process_arguments(argv):
     if permute:
         config["state_map"][STATE_OK] = STATE_CRITICAL
         config["state_map"][STATE_CRITICAL] = STATE_OK
+
+    cmd_args = args.command
+    if cmd_args and cmd_args[0] == "--":
+        cmd_args = cmd_args[1:]
+
+    # Catch when the entire command is passed as a single quoted string
+    if len(cmd_args) == 1:
+        try:
+            cmd_args = shlex.split(cmd_args[0])
+        except ValueError as exc:
+            usage_error(f"Could not parse command string: {exc}")
 
     config["command_line"] = cmd_args
     return validate_arguments(config)
@@ -208,21 +194,16 @@ def validate_arguments(config):
 
 def main():
     config = process_arguments(sys.argv[1:])
-    command_line = config["command_line"]
-
-    # Catch when the entire command is passed as a single quoted string
-    if len(command_line) == 1:
-        cmd_to_run = shlex.split(command_line[0])
-    else:
-        cmd_to_run = command_line
+    cmd_to_run = config["command_line"]
 
     try:
-        proc = subprocess.run(cmd_to_run, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=config["timeout_interval"])
+        proc = subprocess.run(cmd_to_run, capture_output=True, text=True, errors="replace", timeout=config["timeout_interval"])
         result = proc.returncode
         stdout_lines = proc.stdout.splitlines()
         stderr_lines = proc.stderr.splitlines()
     except subprocess.TimeoutExpired:
-        die(config["timeout_state"], f"CRITICAL - Plugin timed out after {config['timeout_interval']} seconds\n")
+        timeout_prefix = STATE_TEXT.get(config["timeout_state"], "CRITICAL")
+        die(config["timeout_state"], f"{timeout_prefix} - Plugin timed out after {config['timeout_interval']} seconds\n")
     except OSError as exc:
         die(STATE_UNKNOWN, f"UNKNOWN - Could not execute command: {exc}\n")
 
@@ -238,7 +219,7 @@ def main():
         if config["subst_text"] and 0 <= result <= 4 and result != config["state_map"][result]:
             old_text = STATE_TEXT[result]
             new_text = STATE_TEXT[config["state_map"][result]]
-            line = line.replace(old_text, new_text)
+            line = re.sub(rf"\b{re.escape(old_text)}\b", new_text, line)
         print(line)
 
     if 0 <= result <= 4:
