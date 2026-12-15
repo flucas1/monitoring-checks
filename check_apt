@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+
+import argparse
+import json
+import re
+import shlex
+import signal
+import subprocess
+import sys
+
+STATE_OK = 0
+STATE_WARNING = 1
+STATE_CRITICAL = 2
+STATE_UNKNOWN = 3
+
+STATE_NAMES = {
+    STATE_OK: "OK",
+    STATE_WARNING: "WARNING",
+    STATE_CRITICAL: "CRITICAL",
+    STATE_UNKNOWN: "UNKNOWN",
+}
+
+UPGRADE_DEFAULT_OPTS = "-o 'Debug::NoLocking=true' -s -qq"
+UPDATE_DEFAULT_OPTS = "-q"
+PATH_TO_APTGET = "/usr/bin/apt-get"
+
+PKGINST_PREFIX = "Inst "
+SECURITY_RE = r"^[^\(]*\(.* (Debian-Security:|Ubuntu:[^/]*/[^-]*-security)"
+
+UPGRADE = "upgrade"
+DIST_UPGRADE = "dist-upgrade"
+NO_UPGRADE = "no-upgrade"
+
+verbose = 0
+stderr_warning = False
+exec_warning = False
+timeout_interval = 10
+
+
+def die(state, message):
+    print(f"{STATE_NAMES.get(state, 'UNKNOWN')}: {message}")
+    sys.exit(state)
+
+
+def timeout_alarm_handler(signum, frame):
+    die(STATE_UNKNOWN, f"Plugin timed out after {timeout_interval} seconds")
+
+
+def add_to_regexp(expr, next_expr):
+    if expr is None:
+        return f"({next_expr})"
+    return f"{expr[:-1]}|{next_expr})"
+
+
+def pkg_name(line):
+    start = line[len(PKGINST_PREFIX):]
+    space_idx = start.find(" ")
+    if space_idx != -1:
+        return start[:space_idx]
+    return start
+
+
+def construct_cmdline(upgrade_mode, opts):
+    if upgrade_mode == UPGRADE:
+        opts_str = UPGRADE_DEFAULT_OPTS if opts is None else opts
+        aptcmd = "upgrade"
+    elif upgrade_mode == DIST_UPGRADE:
+        opts_str = UPGRADE_DEFAULT_OPTS if opts is None else opts
+        aptcmd = "dist-upgrade"
+    else:
+        opts_str = UPDATE_DEFAULT_OPTS if opts is None else opts
+        aptcmd = "update"
+
+    return [PATH_TO_APTGET] + shlex.split(opts_str) + [aptcmd]
+
+
+def run_command(cmd_args):
+    try:
+        proc = subprocess.run(cmd_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+        out_lines = proc.stdout.splitlines()
+        err_lines = proc.stderr.splitlines()
+        return proc.returncode, out_lines, err_lines, len(proc.stderr)
+    except OSError as exc:
+        return 1, [], [str(exc)], len(str(exc))
+
+
+def run_update(update_opts):
+    global exec_warning, stderr_warning
+
+    cmd_args = construct_cmdline(NO_UPGRADE, update_opts)
+    cmd_str = " ".join(shlex.quote(arg) for arg in cmd_args)
+
+    sc_state = STATE_OK
+    sc_output = f"executing '{cmd_str}' first"
+
+    cmd_error, chld_out, chld_err, err_len = run_command(cmd_args)
+
+    if cmd_error != 0:
+        exec_warning = True
+        sc_state = STATE_CRITICAL
+        sc_output = f"'{cmd_str}' exited with non-zero status.\n"
+
+    if verbose:
+        for line in chld_out:
+            print(line)
+
+    if err_len > 0:
+        stderr_warning = True
+        sc_state = max(sc_state, STATE_WARNING)
+        if verbose:
+            for line in chld_err:
+                print(line, file=sys.stderr)
+
+    return {
+        "sc": {
+            "state": sc_state,
+            "output": sc_output,
+            "perfdata": [],
+        },
+        "stderr_warning": stderr_warning,
+        "exec_warning": exec_warning,
+    }
+
+
+def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename):
+    global stderr_warning
+
+    result = {
+        "errorcode": STATE_OK,
+        "package_count": 0,
+        "security_package_count": 0,
+        "packages_list": [],
+        "secpackages_list": [],
+        "exec_warning": False,
+    }
+
+    if upgrade_mode == NO_UPGRADE:
+        return result
+
+    try:
+        include_regex = re.compile(do_include) if do_include is not None else None
+        exclude_regex = re.compile(do_exclude) if do_exclude is not None else None
+        crit_pattern = do_critical if do_critical is not None else SECURITY_RE
+        sreg = re.compile(crit_pattern)
+    except re.error as exc:
+        die(STATE_UNKNOWN, f"check_apt: Error compiling regexp: {exc}")
+
+    cmd_args = construct_cmdline(upgrade_mode, upgrade_opts)
+
+    if input_filename is not None:
+        try:
+            with open(input_filename, "r", encoding="utf-8", errors="replace") as f:
+                chld_out = f.read().splitlines()
+            chld_err = []
+            err_len = 0
+            cmd_rc = 0
+        except OSError as exc:
+            die(STATE_UNKNOWN, f"Failed to read input file '{input_filename}': {exc}")
+    else:
+        cmd_rc, chld_out, chld_err, err_len = run_command(cmd_args)
+
+    if cmd_rc != 0:
+        result["exec_warning"] = True
+        result["errorcode"] = STATE_CRITICAL
+
+    pkglist = []
+    secpkglist = []
+    package_counter = 0
+    security_package_counter = 0
+
+    for line in chld_out:
+        if verbose:
+            print(line)
+
+        if line.startswith(PKGINST_PREFIX) and (include_regex is None or include_regex.search(line) is not None):
+            if exclude_regex is None or exclude_regex.search(line) is None:
+                package_counter += 1
+                if sreg.search(line) is not None:
+                    security_package_counter += 1
+                    if verbose:
+                        print("*", end="")
+                    secpkglist.append(pkg_name(line))
+                else:
+                    pkglist.append(pkg_name(line))
+
+                if verbose:
+                    print(f"*{line}")
+
+    result["package_count"] = package_counter
+    result["security_package_count"] = security_package_counter
+    result["packages_list"] = pkglist
+    result["secpackages_list"] = secpkglist
+
+    if input_filename is None and err_len > 0:
+        stderr_warning = True
+        result["errorcode"] = STATE_CRITICAL
+        if verbose:
+            for line in chld_err:
+                print(line, file=sys.stderr)
+
+    return result
+
+
+def print_help():
+    print(" -h, --help\n    Print detailed help screen")
+    print(" -V, --version\n    Print version information")
+    print(" -v, --verbose\n    Show details for command-line debugging")
+    print(f" -t, --timeout=INTEGER\n    Seconds before plugin times out (default: {timeout_interval})")
+    print(" -n, --no-upgrade\n    Do not run the upgrade.  Probably not useful (without -u at least).")
+    print(" -l, --list\n    List packages available for upgrade.  Packages are printed sorted by\n    name with security packages listed first.")
+    print(" -i, --include=REGEXP\n    Include only packages matching REGEXP.  Can be specified multiple times\n    the values will be combined together.  Any packages matching this list\n    cause the plugin to return WARNING status.  Others will be ignored.\n    Default is to include all packages.")
+    print(" -e, --exclude=REGEXP\n    Exclude packages matching REGEXP from the list of packages that would\n    otherwise be included.  Can be specified multiple times; the values\n    will be combined together.  Default is to exclude no packages.")
+    print(f" -c, --critical=REGEXP\n    If the full package information of any of the upgradable packages match\n    this REGEXP, the plugin will return CRITICAL status.  Can be specified\n    multiple times like above.  Default is a regexp matching security\n    upgrades for Debian and Ubuntu:\n    \t{SECURITY_RE}\n    Note that the package must first match the include list before its\n    information is compared against the critical list.")
+    print(" -o, --only-critical\n    Only warn about upgrades matching the critical list.  The total number\n    of upgrades will be printed, but any non-critical upgrades will not cause\n    the plugin to return WARNING status.")
+    print(" -w, --packages-warning\n    Minimum number of packages available for upgrade to return WARNING status.\n    Default is 1 package.\n")
+    print(" --output-format=FORMAT\n    Select output format (mp-test-json or default)\n")
+    print("The following options require root privileges and should be used with care:\n")
+    print(" -u, --update=OPTS\n    First perform an 'apt-get update'.  An optional OPTS parameter overrides\n    the default options.  Note: you may also need to adjust the global\n    timeout (with -t) to prevent the plugin from timing out if apt-get\n    upgrade is expected to take longer than the default timeout.")
+    print(f" -U, --upgrade=OPTS\n    Perform an upgrade. If an optional OPTS argument is provided,\n    apt-get will be run with these command line options instead of the\n    default ({UPGRADE_DEFAULT_OPTS}).\n    Note that you may be required to have root privileges if you do not use\n    the default options, which will only run a simulation and NOT perform the upgrade")
+    print(" -d, --dist-upgrade=OPTS\n    Perform a dist-upgrade instead of normal upgrade. Like with -U OPTS\n    can be provided to override the default options.")
+
+
+def process_arguments(argv):
+    global verbose, timeout_interval
+
+    parser = argparse.ArgumentParser(prog="check_apt", add_help=False)
+    parser.add_argument("-V", "--version", action="store_true")
+    parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("-v", "--verbose", action="count", default=0)
+    parser.add_argument("-t", "--timeout", type=int)
+    parser.add_argument("-u", "--update", nargs="?", const="", default=None)
+    parser.add_argument("-U", "--upgrade", nargs="?", const="", default=None)
+    parser.add_argument("-n", "--no-upgrade", action="store_true")
+    parser.add_argument("-d", "--dist-upgrade", nargs="?", const="", default=None)
+    parser.add_argument("-l", "--list", action="store_true")
+    parser.add_argument("-i", "--include", action="append", default=[])
+    parser.add_argument("-e", "--exclude", action="append", default=[])
+    parser.add_argument("-c", "--critical", action="append", default=[])
+    parser.add_argument("-o", "--only-critical", action="store_true")
+    parser.add_argument("--input-file", dest="input_file", default=None)
+    parser.add_argument("-w", "--packages-warning", type=int, default=1)
+    parser.add_argument("--output-format", dest="output_format", default=None)
+
+    try:
+        args, unknown = parser.parse_known_args(argv)
+        if unknown:
+            print_usage()
+            sys.exit(STATE_UNKNOWN)
+    except SystemExit:
+        print_usage()
+        sys.exit(STATE_UNKNOWN)
+
+    if args.help:
+        print_help()
+        sys.exit(STATE_UNKNOWN)
+
+    if args.version:
+        print("check_apt v2.4.0")
+        sys.exit(STATE_UNKNOWN)
+
+    verbose = args.verbose
+
+    if args.timeout is not None:
+        timeout_interval = args.timeout
+
+    config = {
+        "upgrade": UPGRADE,
+        "upgrade_opts": None,
+        "do_update": False,
+        "update_opts": None,
+        "list": args.list,
+        "do_include": None,
+        "do_exclude": None,
+        "do_critical": None,
+        "only_critical": args.only_critical,
+        "input_filename": args.input_file,
+        "packages_warning": args.packages_warning,
+        "output_format_is_set": False,
+        "output_format": "default",
+    }
+
+    if args.dist_upgrade is not None:
+        config["upgrade"] = DIST_UPGRADE
+        if args.dist_upgrade != "":
+            config["upgrade_opts"] = args.dist_upgrade
+
+    if args.upgrade is not None:
+        config["upgrade"] = UPGRADE
+        if args.upgrade != "":
+            config["upgrade_opts"] = args.upgrade
+
+    if args.no_upgrade:
+        config["upgrade"] = NO_UPGRADE
+
+    if args.update is not None:
+        config["do_update"] = True
+        if args.update != "":
+            config["update_opts"] = args.update
+
+    for pattern in args.include:
+        config["do_include"] = add_to_regexp(config["do_include"], pattern)
+
+    for pattern in args.exclude:
+        config["do_exclude"] = add_to_regexp(config["do_exclude"], pattern)
+
+    for pattern in args.critical:
+        config["do_critical"] = add_to_regexp(config["do_critical"], pattern)
+
+    if args.output_format is not None:
+        if args.output_format not in ("default", "mp-test-json"):
+            print(f"Invalid output format: {args.output_format}")
+            sys.exit(STATE_UNKNOWN)
+        config["output_format_is_set"] = True
+        config["output_format"] = args.output_format
+
+    return config
+
+
+def mp_exit(overall):
+    subchecks = overall["subchecks"]
+    overall_state = STATE_OK
+    for sc in subchecks:
+        overall_state = max(overall_state, sc["state"])
+
+    if overall["output_format"] == "mp-test-json":
+        payload = {
+            "state": STATE_NAMES[overall_state],
+            "summary": overall["ok_summary"] if overall_state == STATE_OK else None,
+            "subchecks": subchecks,
+        }
+        print(json.dumps(payload, indent=2))
+        sys.exit(overall_state)
+
+    perf_items = []
+    details = []
+    for sc in subchecks:
+        for pd in sc["perfdata"]:
+            perf_items.append(f"{pd['label']}={pd['value']}")
+        if sc["output"]:
+            details.append(sc["output"])
+
+    summary_line = overall["ok_summary"] if overall_state == STATE_OK else "; ".join(line.splitlines()[0] for line in details if line)
+    perf_suffix = f" | {' '.join(perf_items)}" if perf_items else ""
+
+    print(f"APT {STATE_NAMES[overall_state]}: {summary_line}{perf_suffix}")
+    for sc in subchecks:
+        extra_lines = sc["output"].splitlines()[1:]
+        for line in extra_lines:
+            print(line)
+
+    sys.exit(overall_state)
+
+
+def main():
+    config = process_arguments(sys.argv[1:])
+
+    try:
+        signal.signal(signal.SIGALRM, timeout_alarm_handler)
+    except (ValueError, OSError):
+        die(STATE_UNKNOWN, "Cannot catch SIGALRM")
+
+    signal.alarm(timeout_interval)
+
+    overall = {
+        "subchecks": [],
+        "ok_summary": "",
+        "output_format": config["output_format"] if config["output_format_is_set"] else "default",
+    }
+
+    if config["do_update"]:
+        update_result = run_update(config["update_opts"])
+        overall["subchecks"].append(update_result["sc"])
+
+    upgrad_res = run_upgrade(
+        config["upgrade"],
+        config["do_include"],
+        config["do_exclude"],
+        config["do_critical"],
+        config["upgrade_opts"],
+        config["input_filename"],
+    )
+
+    sc_run_upgrade = {
+        "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,
+        "output": "Executed apt upgrade (dry run)",
+        "perfdata": [],
+    }
+    overall["subchecks"].append(sc_run_upgrade)
+
+    packages_available = upgrad_res["package_count"]
+    number_of_security_updates = upgrad_res["security_package_count"]
+    packages_list = upgrad_res["packages_list"]
+    secpackages_list = upgrad_res["secpackages_list"]
+
+    pd_security_updates = {
+        "label": "critical_updates",
+        "value": number_of_security_updates,
+    }
+    sc_security_updates = {
+        "state": STATE_CRITICAL if number_of_security_updates > 0 else STATE_OK,
+        "output": f"Security updates available: {number_of_security_updates}",
+        "perfdata": [pd_security_updates],
+    }
+
+    pd_other_updates = {
+        "label": "available_upgrades",
+        "value": packages_available,
+    }
+    sc_other_updates = {
+        "state": STATE_WARNING if (packages_available >= config["packages_warning"] and not config["only_critical"]) else STATE_OK,
+        "output": f"Updates available: {packages_available}",
+        "perfdata": [pd_other_updates],
+    }
+
+    if config["list"]:
+        secpackages_list.sort()
+        packages_list.sort()
+
+        for pkg in secpackages_list:
+            sc_security_updates["output"] += f"\n{pkg} (security)"
+
+        if not config["only_critical"]:
+            for pkg in packages_list:
+                sc_other_updates["output"] += f"\n{pkg}"
+
+    overall["subchecks"].append(sc_security_updates)
+    overall["subchecks"].append(sc_other_updates)
+
+    if packages_available == 0:
+        overall["ok_summary"] = "No pending updates"
+    else:
+        overall["ok_summary"] = f"{packages_available} pending updates"
+
+    mp_exit(overall)
+
+
+if __name__ == "__main__":
+    main()
