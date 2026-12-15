@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+# Nagios / Monitoring Plugin Exit States
+STATE_OK = 0
+STATE_WARNING = 1
+STATE_CRITICAL = 2
+STATE_UNKNOWN = 3
+
+
+def parse_range_string(range_str):
+    """Parses a Nagios threshold range expression (e.g., '5', '1:5', '~:10', '@10:20'). Raises ValueError if the format is invalid."""
+    s = range_str.strip()
+    if not s:
+        raise ValueError("Empty range string")
+
+    alert_on_inside = False
+    if s.startswith("@"):
+        alert_on_inside = True
+        s = s[1:]
+
+    if ":" in s:
+        parts = s.split(":")
+        if len(parts) != 2:
+            raise ValueError(f"Invalid range format: {range_str}")
+        start_str, end_str = parts
+
+        if start_str == "~":
+            start = float("-inf")
+            start_inf = True
+        elif start_str == "":
+            start = 0.0
+            start_inf = False
+        else:
+            start = float(start_str)
+            start_inf = False
+
+        if end_str == "":
+            end = float("inf")
+            end_inf = True
+        else:
+            end = float(end_str)
+            end_inf = False
+    else:
+        start = 0.0
+        start_inf = False
+        end = float(s)
+        end_inf = False
+
+    if not start_inf and not end_inf and start > end:
+        raise ValueError(f"Start value cannot exceed end value: {range_str}")
+
+    return (start, end, start_inf, end_inf, alert_on_inside)
+
+
+def check_violation(value, threshold_range):
+    """Evaluate Nagios threshold range syntax: [@][start:][end]. Standard alerts if value < start or value > end; inverted ('@') alerts if start <= value <= end."""
+    start, end, start_infinity, end_infinity, alert_on_inside = threshold_range
+    outside = False
+    if not start_infinity and value < start:
+        outside = True
+    if not end_infinity and value > end:
+        outside = True
+
+    return (not outside) if alert_on_inside else outside
+
+
+def get_num_of_users():
+    """Retrieves the count of currently logged-in users across platforms, mirroring the C implementation's systemd / utmp / who / Windows fallbacks."""
+    if os.name == "nt":
+        try:
+            proc = subprocess.run(["query", "user"], capture_output=True, text=True, check=False)
+            lines = [line for line in proc.stdout.splitlines() if line.strip()]
+            return len(lines) - 1 if len(lines) > 1 else 0
+        except FileNotFoundError as exc:
+            raise RuntimeError("Unable to query Windows user sessions") from exc
+
+    if os.path.isdir("/run/systemd/seats"):
+        try:
+            proc = subprocess.run(["loginctl", "list-sessions", "--no-legend"], capture_output=True, text=True, check=True)
+            sessions = [line for line in proc.stdout.splitlines() if line.strip()]
+            return len(sessions)
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            pass
+
+    try:
+        proc = subprocess.run(["who"], capture_output=True, text=True, check=True)
+        users = [line for line in proc.stdout.splitlines() if line.strip()]
+        return len(users)
+    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+        raise RuntimeError("Failed to execute 'who' command") from exc
+
+
+def print_help():
+    print("\nOptions:")
+    print(" -h, --help")
+    print("    Print detailed help screen")
+    print(" -V, --version")
+    print("    Print version information")
+    print(" -w, --warning=RANGE_EXPRESSION")
+    print("    Set WARNING status if number of logged in users violates RANGE_EXPRESSION")
+    print(" -c, --critical=RANGE_EXPRESSION")
+    print("    Set CRITICAL status if number of logged in users violates RANGE_EXPRESSION")
+    print(" --output-format=FORMAT")
+    print("    Select output format (e.g., mp-test-json, multi-line)")
+
+
+def process_arguments(argv):
+    if len(argv) < 2:
+        print_usage()
+        sys.exit(STATE_UNKNOWN)
+
+    parser = argparse.ArgumentParser(prog="check_users", add_help=False)
+    parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("-V", "--version", action="store_true")
+    parser.add_argument("-w", "--warning", dest="warning", default=None)
+    parser.add_argument("-c", "--critical", dest="critical", default=None)
+    parser.add_argument("--output-format", dest="output_format", default=None)
+    parser.add_argument("positional", nargs="*")
+
+    try:
+        args, unknown = parser.parse_known_args(argv[1:])
+        if unknown:
+            print_usage()
+            sys.exit(STATE_UNKNOWN)
+    except SystemExit:
+        sys.exit(STATE_UNKNOWN)
+
+    if args.help:
+        print_help()
+        sys.exit(STATE_UNKNOWN)
+
+    if args.version:
+        print("check_users v1.0.0")
+        sys.exit(STATE_UNKNOWN)
+
+    if args.output_format and args.output_format not in ("multi-line", "mp-test-json"):
+        print(f"Invalid output format: {args.output_format}")
+        sys.exit(STATE_UNKNOWN)
+
+    pos_idx = 0
+    warning_raw = args.warning
+    critical_raw = args.critical
+
+    if warning_raw is None and pos_idx < len(args.positional):
+        warning_raw = args.positional[pos_idx]
+        pos_idx += 1
+
+    if critical_raw is None and pos_idx < len(args.positional):
+        critical_raw = args.positional[pos_idx]
+        pos_idx += 1
+
+    if not warning_raw:
+        print("Warning threshold missing")
+        print_usage()
+        sys.exit(STATE_UNKNOWN)
+
+    try:
+        warn_range = parse_range_string(warning_raw)
+    except ValueError:
+        print(f"Failed to parse warning range: {warning_raw}")
+        sys.exit(STATE_UNKNOWN)
+
+    if not critical_raw:
+        print("Critical threshold missing")
+        print_usage()
+        sys.exit(STATE_UNKNOWN)
+
+    try:
+        crit_range = parse_range_string(critical_raw)
+    except ValueError:
+        print(f"Failed to parse critical range: {critical_raw}")
+        sys.exit(STATE_UNKNOWN)
+
+    return warning_raw, critical_raw, warn_range, crit_range, args.output_format
+
+
+def main():
+    warn_raw, crit_raw, warn_range, crit_range, output_format = process_arguments(sys.argv)
+
+    try:
+        num_users = get_num_of_users()
+    except Exception:
+        print("USERS UNKNOWN - Failed to retrieve number of users")
+        sys.exit(STATE_UNKNOWN)
+
+    if check_violation(num_users, crit_range):
+        status = STATE_CRITICAL
+        state_str = "CRITICAL"
+        detail = f"{num_users} users currently logged in. This violates the critical threshold"
+    elif check_violation(num_users, warn_range):
+        status = STATE_WARNING
+        state_str = "WARNING"
+        detail = f"{num_users} users currently logged in. This violates the warning threshold"
+    else:
+        status = STATE_OK
+        state_str = "OK"
+        detail = f"{num_users} users currently logged in"
+
+    perfdata = f"users={num_users};{warn_raw};{crit_raw};0"
+
+    if output_format == "mp-test-json":
+        payload = {
+            "state": status,
+            "state_text": state_str,
+            "summary": f"Users on the system: {num_users}" if status == STATE_OK else detail,
+            "subchecks": [{"state": status, "output": detail, "perfdata": {"users": num_users, "warning": warn_raw, "critical": crit_raw}}],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"USERS {state_str} - {detail} | {perfdata}")
+
+    sys.exit(status)
+
+
+if __name__ == "__main__":
+    main()
