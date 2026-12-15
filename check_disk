@@ -273,17 +273,17 @@ def create_subcheck(output="", state=STATE_UNKNOWN, perfdata=None, subchecks=Non
 
 
 def get_subcheck_effective_state(sc):
-    st = sc["state"]
+    if not sc["subchecks"]:
+        return sc["state"]
+    st = STATE_OK
     for sub in sc["subchecks"]:
         sc_st = get_subcheck_effective_state(sub)
-        if sc_st == STATE_CRITICAL or st == STATE_CRITICAL:
+        if sc_st == STATE_CRITICAL:
             st = STATE_CRITICAL
-        elif sc_st == STATE_WARNING or st == STATE_WARNING:
+        elif sc_st == STATE_WARNING and st != STATE_CRITICAL:
             st = STATE_WARNING
-        elif sc_st == STATE_UNKNOWN or st == STATE_UNKNOWN:
+        elif sc_st == STATE_UNKNOWN and st not in (STATE_CRITICAL, STATE_WARNING):
             st = STATE_UNKNOWN
-        elif sc_st == STATE_OK and st == STATE_OK:
-            st = STATE_OK
     return st
 
 
