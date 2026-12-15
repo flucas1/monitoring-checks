@@ -97,7 +97,6 @@ def get_num_of_users():
 
 
 def print_help():
-    print("\nOptions:")
     print(" -h, --help")
     print("    Print detailed help screen")
     print(" -V, --version")
