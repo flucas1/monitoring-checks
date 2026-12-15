@@ -244,10 +244,8 @@ def process_arguments(argv):
     try:
         args, unknown = parser.parse_known_args(argv)
         if unknown:
-            print_usage()
             sys.exit(STATE_UNKNOWN)
     except SystemExit:
-        print_usage()
         sys.exit(STATE_UNKNOWN)
 
     if args.help:

@@ -110,10 +110,6 @@ def print_help():
 
 
 def process_arguments(argv):
-    if len(argv) < 2:
-        print_usage()
-        sys.exit(STATE_UNKNOWN)
-
     parser = argparse.ArgumentParser(prog="check_users", add_help=False)
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("-V", "--version", action="store_true")
@@ -125,7 +121,6 @@ def process_arguments(argv):
     try:
         args, unknown = parser.parse_known_args(argv[1:])
         if unknown:
-            print_usage()
             sys.exit(STATE_UNKNOWN)
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
@@ -156,7 +151,6 @@ def process_arguments(argv):
 
     if not warning_raw:
         print("Warning threshold missing")
-        print_usage()
         sys.exit(STATE_UNKNOWN)
 
     try:
@@ -167,7 +161,6 @@ def process_arguments(argv):
 
     if not critical_raw:
         print("Critical threshold missing")
-        print_usage()
         sys.exit(STATE_UNKNOWN)
 
     try:

@@ -204,7 +204,6 @@ def print_help():
 
 def usage_error(msg):
     print(f"PROCS UNKNOWN: {msg}")
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
@@ -239,7 +238,6 @@ def process_arguments(argv):
 
     parsed, unknown = parser.parse_known_args(normalized_argv)
     if unknown:
-        print_usage()
         sys.exit(STATE_UNKNOWN)
 
     if parsed.help:

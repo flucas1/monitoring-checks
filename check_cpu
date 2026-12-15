@@ -341,7 +341,6 @@ def main() -> int:
         warn_threshold = parse_threshold(args.warning)
         crit_threshold = parse_threshold(args.critical)
     except ValueError:
-        parser.print_usage(sys.stderr)
         return STATE_UNKNOWN
 
     delay = DELAY_DEFAULT
@@ -366,7 +365,6 @@ def main() -> int:
             plugin_error(STATE_UNKNOWN, f"too large count value (greater than {COUNT_MAX})")
 
     if len(args.positional) > 2:
-        parser.print_usage(sys.stderr)
         return STATE_UNKNOWN
 
     ncpus = (os.cpu_count() or 1) + 1 if args.per_cpu_stats else 1

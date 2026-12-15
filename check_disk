@@ -86,19 +86,16 @@ def die(state, fmt, *args):
 
 def usage(msg):
     sys.stdout.write(f"{msg}\n")
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
 def usage2(msg, arg):
     sys.stdout.write(f"{msg}: {arg}\n")
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
 def usage4(msg):
     sys.stdout.write(f"{msg}\n")
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 

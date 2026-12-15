@@ -63,24 +63,20 @@ def die(state, message):
 
 def usage(message):
     print(message)
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
 def usage2(message, arg):
     print(f"{message}: {arg}")
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
 def usage4(message):
     print(message)
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
 def usage5():
-    print_usage()
     sys.exit(STATE_UNKNOWN)
 
 
