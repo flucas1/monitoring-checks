@@ -90,7 +90,13 @@ def parse_range_string(range_str):
     if ":" not in s:
         try:
             end = float(s)
-            return {"start": 0.0, "end": end, "start_infinity": False, "end_infinity": False, "alert_inside": alert_inside}
+            return {
+                "start": float("-inf"),
+                "end": end,
+                "start_infinity": True,
+                "end_infinity": False,
+                "alert_inside": alert_inside,
+            }
         except ValueError:
             return None
 
@@ -125,7 +131,13 @@ def parse_range_string(range_str):
     if not start_infinity and not end_infinity and start > end:
         return None
 
-    return {"start": start, "end": end, "start_infinity": start_infinity, "end_infinity": end_infinity, "alert_inside": alert_inside}
+    return {
+        "start": start,
+        "end": end,
+        "start_infinity": start_infinity,
+        "end_infinity": end_infinity,
+        "alert_inside": alert_inside,
+    }
 
 
 def check_range(value, rng):
@@ -138,7 +150,7 @@ def check_range(value, rng):
     if not rng["end_infinity"] and value > rng["end"]:
         outside = True
 
-    return outside if rng["alert_inside"] else not outside
+    return (not outside) if rng["alert_inside"] else outside
 
 
 def evaluate_thresholds(value, warn_rng, crit_rng):
