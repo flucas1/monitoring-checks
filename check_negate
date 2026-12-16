@@ -10,6 +10,48 @@ import time
 
 # -------------------------------------------------------------------------------
 
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 DEFAULT_TIMEOUT = 11
 
 STATE_OK = 0
@@ -36,25 +78,6 @@ STATE_ALIASES = {
     "UNKNOWN": STATE_UNKNOWN,
     "3": STATE_UNKNOWN,
 }
-
-DEBUG = False
-
-
-def infomsg(message):
-    """Print an informational message to stdout."""
-    print(message, end="" if message.endswith("\n") else "\n")
-
-
-def exitnagios(state, message):
-    """Print message and exit with the specified Nagios/Monitoring state."""
-    if message:
-        print(message, end="" if message.endswith("\n") else "\n")
-    sys.exit(state)
-
-
-def setcandebug(value):
-    global DEBUG
-    DEBUG = value
 
 
 def max_state_alt(a, b):
