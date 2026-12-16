@@ -288,26 +288,10 @@ def plugin_error(status: int, message: str) -> None:
 
 
 def main() -> int:
-    program_name = os.path.basename(sys.argv[0])
-    if program_name.endswith(".py"):
-        program_name_short = program_name[:-3]
-    else:
-        program_name_short = program_name
 
     parser = argparse.ArgumentParser(
-        prog=program_name,
         description=f"{program_name}\nThis plugin checks the CPU (user mode) utilization",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            f"  delay is the delay between updates in seconds (default: {DELAY_DEFAULT}sec)\n"
-            f"  count is the number of updates (default: {COUNT_DEFAULT})\n"
-            "\t1 means the percentages of total CPU time from boottime.\n\n"
-            "Examples:\n"
-            f"  {program_name} -m -p -w 85% -c 95%\n"
-            f"  {program_name} -w 85% -c 95% 1 2\n"
-            f"  {program_name} --cpuinfo"
-        ),
-        add_help=False,
     )
 
     parser.add_argument("-m", "--no-cpu-model", action="store_false", dest="cpu_model", default=True, help="do not display the CPU model in the output message")
@@ -316,15 +300,10 @@ def main() -> int:
     parser.add_argument("-c", "--critical", metavar="PERCENT", help="critical threshold")
     parser.add_argument("-v", "--verbose", action="store_true", default=False, help="show details for command-line debugging (Nagios may truncate output)")
     parser.add_argument("-i", "--cpuinfo", action="store_true", default=False, help="show the CPU characteristics (for debugging)")
-    parser.add_argument("-h", "--help", action="store_true", help="display this help and exit")
     parser.add_argument("-V", "--version", action="store_true", help="output version information and exit")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
     args = parser.parse_args()
-
-    if args.help:
-        parser.print_help()
-        return STATE_OK
 
     if args.version:
         print(program_name)

@@ -777,78 +777,6 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
     return result
 
 
-def print_help():
-    print(" -w, --warning=INTEGER")
-    print("    Exit with WARNING status if less than INTEGER units of disk are free")
-    print(" -w, --warning=PERCENT%")
-    print("    Exit with WARNING status if less than PERCENT of disk space is free")
-    print(" -c, --critical=INTEGER")
-    print("    Exit with CRITICAL status if less than INTEGER units of disk are free")
-    print(" -c, --critical=PERCENT%")
-    print("    Exit with CRITICAL status if less than PERCENT of disk space is free")
-    print(" -W, --iwarning=PERCENT%")
-    print("    Exit with WARNING status if less than PERCENT of inode space is free")
-    print(" -K, --icritical=PERCENT%")
-    print("    Exit with CRITICAL status if less than PERCENT of inode space is free")
-    print(" -p, --path=PATH, --partition=PARTITION")
-    print("    Mount point or block device as emitted by the mount(8) command (may be repeated)")
-    print(" -x, --exclude_device=PATH <STRING>")
-    print("    Ignore device (only works if -p unspecified)")
-    print(" -C, --clear")
-    print("    Clear thresholds")
-    print(" -E, --exact-match")
-    print("    For paths or partitions specified with -p, only check for exact paths")
-    print(" -e, --errors-only")
-    print("    Display only devices/mountpoints with errors")
-    print(" -f, --freespace-ignore-reserved")
-    print("    Don't account root-reserved blocks into freespace in perfdata")
-    print(" -P, --iperfdata")
-    print("    Display inode usage in perfdata")
-    print(" -g, --group=NAME")
-    print("    Group paths. Thresholds apply to (free-)space of all partitions together")
-    print(" -l, --local")
-    print("    Only check local filesystems")
-    print(" -L, --stat-remote-fs")
-    print("    Only check local filesystems against thresholds. Yet call stat on remote filesystems")
-    print("    to test if they are accessible (e.g. to detect Stale NFS Handles)")
-    print(" -M, --mountpoint")
-    print("    Display the (block) device instead of the mount point")
-    print(" -A, --all")
-    print("    Explicitly select all paths. This is equivalent to -R '.*'")
-    print(" -R, --eregi-path=PATH, --eregi-partition=PARTITION")
-    print("    Case insensitive regular expression for path/partition (may be repeated)")
-    print(" -r, --ereg-path=PATH, --ereg-partition=PARTITION")
-    print("    Regular expression for path or partition (may be repeated)")
-    print(" -I, --ignore-eregi-path=PATH, --ignore-eregi-partition=PARTITION")
-    print("    Regular expression to ignore selected path/partition (case insensitive) (may be repeated)")
-    print(" -i, --ignore-ereg-path=PATH, --ignore-ereg-partition=PARTITION")
-    print("    Regular expression to ignore selected path or partition (may be repeated)")
-    print(" -n, --ignore-missing")
-    print("    Return OK if no filesystem matches, filesystem does not exist or is inaccessible.")
-    print("    (Provide this option before -p / -r / --ereg-path if used)")
-    print(f" -t, --timeout=INTEGER\n    Seconds before connection times out (default: {DEFAULT_SOCKET_TIMEOUT})")
-    print(" -u, --units=STRING")
-    print("    Select the unit used for the absolute value thresholds")
-    print("    Choose one of \"bytes\", \"KiB\", \"kB\", \"MiB\", \"MB\", \"GiB\", \"GB\", \"TiB\", \"TB\", \"PiB\", \"PB\" (default: MiB)")
-    print(" -k, --kilobytes")
-    print("    Same as '--units kB'")
-    print(" --display-unit")
-    print("    Select the unit used for in the output")
-    print("    Choose one of \"bytes\", \"KiB\", \"kB\", \"MiB\", \"MB\", \"GiB\", \"GB\", \"TiB\", \"TB\", \"PiB\", \"PB\" (default: MiB)")
-    print(" -m, --megabytes")
-    print("    Same as '--units MB'")
-    print(" -v, --verbose")
-    print("    Show details for command-line debugging (Nagios may truncate output)")
-    print(" -X, --exclude-type=TYPE_REGEX")
-    print("    Ignore all filesystems of types matching given regex(7) (may be repeated)")
-    print(" -N, --include-type=TYPE_REGEX")
-    print("    Check only filesystems where the type matches this given regex(7) (may be repeated)")
-    print(" -V, --version")
-    print("    Print version information")
-    print(" -h, --help")
-    print("    Print detailed help screen")
-
-
 def process_arguments(argv):
     global verbose
 
@@ -914,7 +842,6 @@ def process_arguments(argv):
         "--quiet": "q",
         "--clear": "C",
         "--version": "V",
-        "--help": "h",
     }
 
     tokens = []
@@ -1152,12 +1079,6 @@ def process_arguments(argv):
             crit_freeinodes_percent = None
             path_selected = False
             group = None
-        elif opt == "V":
-            print("check_disk v2.4.0")
-            sys.exit(STATE_UNKNOWN)
-        elif opt == "h":
-            print_help()
-            sys.exit(STATE_UNKNOWN)
         elif opt == "output-format":
             if optarg not in ("mp-test-result", "multi-line", "json"):
                 print(f"Invalid output format: {optarg}")

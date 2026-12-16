@@ -164,44 +164,6 @@ def convert_to_seconds(etime, metric):
     return total
 
 
-def print_help():
-    print(" -h, --help\n    Print detailed help screen")
-    print(" -V, --version\n    Print version information")
-    print(" -w, --warning=RANGE\n   Generate warning state if metric is outside this range")
-    print(" -c, --critical=RANGE\n   Generate critical state if metric is outside this range")
-    print(" -m, --metric=TYPE\n  Check thresholds against metric. Valid types:")
-    print("  PROCS   - number of processes (default)")
-    print("  VSZ     - virtual memory size")
-    print("  RSS     - resident set memory size")
-    print("  CPU     - percentage CPU")
-    if sys.platform.startswith("linux"):
-        print("  ELAPSED - time elapsed in seconds")
-    print(" -t, --timeout=INTEGER\n    Seconds before connection times out (default: 10)")
-    print(" -v, --verbose\n    Extra information. Up to 3 verbosity levels")
-    print(" -T, --traditional\n   Filter own process the traditional way by PID instead of /proc/pid/exe\n")
-    print("Filters:")
-    print(" -s, --state=STATUSFLAGS\n   Only scan for processes that have, in the output of `ps`, one or\n   more of the status flags you specify (for example R, Z, S, RS,\n   RSZDT, plus others based on the output of your 'ps' command).")
-    print(" -p, --ppid=PPID\n   Only scan for children of the parent process ID indicated.")
-    print(" -z, --vsz=VSZ\n   Only scan for processes with VSZ higher than indicated.")
-    print(" -r, --rss=RSS\n   Only scan for processes with RSS higher than indicated.")
-    print(" -P, --pcpu=PCPU\n   Only scan for processes with PCPU higher than indicated.")
-    print(" -u, --user=USER\n   Only scan for processes with user name or ID indicated.")
-    print(" -a, --argument-array=STRING\n   Only scan for processes with args that contain STRING.")
-    print(" --ereg-argument-array=STRING\n   Only scan for processes with args that contain the regex STRING.")
-    print(" -C, --command=COMMAND\n   Only scan for exact matches of COMMAND (without path).")
-    print(" -X, --exclude-process\n   Exclude processes which match this comma separated list")
-    print(" -k, --no-kthreads\n   Only scan for non kernel threads (works on Linux only).\n")
-    print("RANGEs are specified 'min:max' or 'min:' or ':max' (or 'max'). If\nspecified 'max:min', a warning status will be generated if the\ncount is inside the specified range\n")
-    print("This plugin checks the number of currently running processes and\ngenerates WARNING or CRITICAL states if the process count is outside\nthe specified threshold ranges. The process count can be filtered by\nprocess owner, parent process PID, current state (e.g., 'Z'), or may\nbe the total number of running processes\n")
-    print("Examples:")
-    print(" check_procs -w 2:2 -c 2:1024 -C portsentry\n  Warning if not two processes with command name portsentry.\n  Critical if < 2 or > 1024 processes\n")
-    print(" check_procs -c 1: -C sshd\n  Critical if not at least 1 process with command sshd")
-    print(" check_procs -w 1024 -c 1: -C sshd\n  Warning if > 1024 processes with command name sshd.\n  Critical if < 1 processes with command name sshd.\n")
-    print(" check_procs -w 10 -a '/usr/local/bin/perl' -u root\n  Warning alert if > 10 processes with command arguments containing\n  '/usr/local/bin/perl' and owned by root\n")
-    print(" check_procs -w 50000 -c 100000 --metric=VSZ\n  Alert if VSZ of any processes over 50K or 100K\n")
-    print(" check_procs -w 10 -c 20 --metric=CPU\n  Alert if CPU of any processes over 10% or 20%")
-
-
 def usage_error(msg):
     print(f"PROCS UNKNOWN: {msg}")
     sys.exit(STATE_UNKNOWN)
@@ -212,7 +174,7 @@ def process_arguments(argv):
 
     normalized_argv = ["-t" if arg == "-to" else arg for arg in argv]
 
-    parser = argparse.ArgumentParser(add_help=False)
+    parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", dest="warning_range", default=None)
     parser.add_argument("-c", "--critical", dest="critical_range", default=None)
     parser.add_argument("-m", "--metric", dest="metric_name", default="PROCS")
@@ -226,7 +188,6 @@ def process_arguments(argv):
     parser.add_argument("-P", "--pcpu", dest="pcpu", default=None)
     parser.add_argument("-e", "--elapsed", dest="elapsed", default=None)
     parser.add_argument("-a", "--argument-array", dest="args", default=None)
-    parser.add_argument("-h", "--help", action="store_true", dest="help")
     parser.add_argument("-V", "--version", action="store_true", dest="version")
     parser.add_argument("-v", "--verbose", action="count", default=0, dest="verbose")
     parser.add_argument("--ereg-argument-array", dest="ereg_args", default=None)
@@ -238,14 +199,6 @@ def process_arguments(argv):
 
     parsed, unknown = parser.parse_known_args(normalized_argv)
     if unknown:
-        sys.exit(STATE_UNKNOWN)
-
-    if parsed.help:
-        print_help()
-        sys.exit(STATE_UNKNOWN)
-
-    if parsed.version:
-        print("check_procs v2.4.0 (monitoring-plugins)")
         sys.exit(STATE_UNKNOWN)
 
     verbose = parsed.verbose

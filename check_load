@@ -91,12 +91,7 @@ def format_perfdata(label: str, value: float, threshold: typing.Optional[typing.
 
 
 def process_arguments(argv: typing.List[str]) -> typing.Dict[str, typing.Any]:
-    parser = argparse.ArgumentParser(
-        prog="check_load",
-        description="This plugin tests the current system load average.",
-        usage="check_load [-r] -w WLOAD1,WLOAD5,WLOAD15 -c CLOAD1,CLOAD5,CLOAD15 [-n NUMBER_OF_PROCS]",
-        add_help=False,
-    )
+    parser = argparse.ArgumentParser(description="This plugin tests the current system load average.")
 
     parser.add_argument("-w", "--warning", dest="warning", help="Exit with WARNING status if load average exceeds WLOADn")
     parser.add_argument("-c", "--critical", dest="critical", help='Exit with CRITICAL status if load average exceeds CLOADn (same format as "uptime" and "w")')
@@ -107,10 +102,6 @@ def process_arguments(argv: typing.List[str]) -> typing.Dict[str, typing.Any]:
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)
-
-    if args.version:
-        print("check_load v (monitoring-plugins)")
-        sys.exit(STATE_UNKNOWN)
 
     config: typing.Dict[str, typing.Any] = {
         "th_load": [

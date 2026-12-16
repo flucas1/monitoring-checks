@@ -201,31 +201,11 @@ def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts,
     return result
 
 
-def print_help():
-    print(" -h, --help\n    Print detailed help screen")
-    print(" -V, --version\n    Print version information")
-    print(" -v, --verbose\n    Show details for command-line debugging")
-    print(f" -t, --timeout=INTEGER\n    Seconds before plugin times out (default: {timeout_interval})")
-    print(" -n, --no-upgrade\n    Do not run the upgrade.  Probably not useful (without -u at least).")
-    print(" -l, --list\n    List packages available for upgrade.  Packages are printed sorted by\n    name with security packages listed first.")
-    print(" -i, --include=REGEXP\n    Include only packages matching REGEXP.  Can be specified multiple times\n    the values will be combined together.  Any packages matching this list\n    cause the plugin to return WARNING status.  Others will be ignored.\n    Default is to include all packages.")
-    print(" -e, --exclude=REGEXP\n    Exclude packages matching REGEXP from the list of packages that would\n    otherwise be included.  Can be specified multiple times; the values\n    will be combined together.  Default is to exclude no packages.")
-    print(f" -c, --critical=REGEXP\n    If the full package information of any of the upgradable packages match\n    this REGEXP, the plugin will return CRITICAL status.  Can be specified\n    multiple times like above.  Default is a regexp matching security\n    upgrades for Debian and Ubuntu:\n    \t{SECURITY_RE}\n    Note that the package must first match the include list before its\n    information is compared against the critical list.")
-    print(" -o, --only-critical\n    Only warn about upgrades matching the critical list.  The total number\n    of upgrades will be printed, but any non-critical upgrades will not cause\n    the plugin to return WARNING status.")
-    print(" -w, --packages-warning\n    Minimum number of packages available for upgrade to return WARNING status.\n    Default is 1 package.\n")
-    print(" --output-format=FORMAT\n    Select output format (mp-test-json or default)\n")
-    print("The following options require root privileges and should be used with care:\n")
-    print(" -u, --update=OPTS\n    First perform an 'apt-get update'.  An optional OPTS parameter overrides\n    the default options.  Note: you may also need to adjust the global\n    timeout (with -t) to prevent the plugin from timing out if apt-get\n    upgrade is expected to take longer than the default timeout.")
-    print(f" -U, --upgrade=OPTS\n    Perform an upgrade. If an optional OPTS argument is provided,\n    apt-get will be run with these command line options instead of the\n    default ({UPGRADE_DEFAULT_OPTS}).\n    Note that you may be required to have root privileges if you do not use\n    the default options, which will only run a simulation and NOT perform the upgrade")
-    print(" -d, --dist-upgrade=OPTS\n    Perform a dist-upgrade instead of normal upgrade. Like with -U OPTS\n    can be provided to override the default options.")
-
-
 def process_arguments(argv):
     global verbose, timeout_interval
 
-    parser = argparse.ArgumentParser(prog="check_apt", add_help=False)
+    parser = argparse.ArgumentParser()
     parser.add_argument("-V", "--version", action="store_true")
-    parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("-v", "--verbose", action="count", default=0)
     parser.add_argument("-t", "--timeout", type=int)
     parser.add_argument("-u", "--update", nargs="?", const="", default=None)
@@ -246,14 +226,6 @@ def process_arguments(argv):
         if unknown:
             sys.exit(STATE_UNKNOWN)
     except SystemExit:
-        sys.exit(STATE_UNKNOWN)
-
-    if args.help:
-        print_help()
-        sys.exit(STATE_UNKNOWN)
-
-    if args.version:
-        print("check_apt v2.4.0")
         sys.exit(STATE_UNKNOWN)
 
     verbose = args.verbose

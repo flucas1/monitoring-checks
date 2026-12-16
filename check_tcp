@@ -280,35 +280,6 @@ def check_cert_lifetime(ssl_sock, warn_days, crit_days):
         return STATE_UNKNOWN
 
 
-def print_help(service):
-    print(" -h, --help\n    Print detailed help screen")
-    print(" -V, --version\n    Print version information")
-    print(" -H, --hostname=ADDRESS\n    Host name, IP Address, or unix socket (must be an absolute path)")
-    print(" -p, --port=INTEGER\n    Port number (default: none)")
-    print(" -4, --use-ipv4\n    Use IPv4 connection")
-    print(" -6, --use-ipv6\n    Use IPv6 connection")
-    print(" -E, --escape\n    Can use \\n, \\r, \\t or \\\\ in send or quit string. Must come before send or quit option")
-    print("    Default: nothing added to send, \\r\\n added to end of quit")
-    print(" -s, --send=STRING\n    String to send to the server")
-    print(" -e, --expect=STRING\n    String to expect in server response (may be repeated)")
-    print(" -A, --all\n    All expect strings need to occur in server response. Default is any")
-    print(" -q, --quit=STRING\n    String to send server to initiate a clean close of the connection")
-    print(" -r, --refuse=ok|warn|crit\n    Accept TCP refusals with states ok, warn, crit (default: crit)")
-    print(" -M, --mismatch=ok|warn|crit\n    Accept expected string mismatches with states ok, warn, crit (default: warn)")
-    print(" -j, --jail\n    Hide output from TCP socket")
-    print(" -m, --maxbytes=INTEGER\n    Close connection once more than this number of bytes are received")
-    print(" -d, --delay=INTEGER\n    Seconds to wait between sending string and polling for response")
-    print(" -D, --certificate=INTEGER[,INTEGER]\n    Minimum number of days a certificate has to be valid.")
-    print("    1st is #days for warning, 2nd is critical (if not specified - 0).")
-    print(" -S, --ssl\n    Use SSL for the connection.")
-    print(" --sni=STRING\n    SSL server_name")
-    print(" -w, --warning=DOUBLE\n    Response time to result in warning status (seconds)")
-    print(" -c, --critical=DOUBLE\n    Response time to result in critical status (seconds)")
-    print(f" -t, --timeout=INTEGER\n    Seconds before connection times out (default: {DEFAULT_SOCKET_TIMEOUT})")
-    print(" --output-format=FORMAT\n    Select output format")
-    print(" -v, --verbose\n    Show details for command-line debugging (Nagios may truncate output)")
-
-
 def process_arguments(argv, config):
     global verbosity, socket_timeout, address_family
 
@@ -367,10 +338,7 @@ def process_arguments(argv, config):
     expect_overridden = False
 
     for opt, optarg in opts:
-        if opt in ("-h", "--help"):
-            print_help(config["service"])
-            sys.exit(STATE_UNKNOWN)
-        elif opt in ("-V", "--version"):
+        if opt in ("-V", "--version"):
             print_revision(PROGNAME, NP_VERSION)
             sys.exit(STATE_UNKNOWN)
         elif opt in ("-v", "--verbose"):
