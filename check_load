@@ -190,7 +190,7 @@ async def main(forcedargs=None):
 
     if is_using_scaled_load_values and numcpus is not None:
         scaled_la = [val / numcpus for val in load_values]
-        summary = "Scaled Load (" + str(numcpus) + " CPUs): 1m: " + "%.2f" % load_values[0] + " - 5m: " + "%.2f" % load_values[1] + " - 15m: " + "%.2f" % load_values[2]
+        summary = "Scaled Load (" + str(numcpus) + " CPUs): 1m: " + "%.2f" % scaled_la[0] + " - 5m: " + "%.2f" % scaled_la[1] + " - 15m: " + "%.2f" % scaled_la[2]
 
         labels = ["scaled_load1", "scaled_load5", "scaled_load15"]
         periods = ["1 Minute", "5 Minutes", "15 Minutes"]

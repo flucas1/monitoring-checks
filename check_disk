@@ -254,7 +254,7 @@ def get_perfdata_status(pd):
 
 def format_perfdata(pd):
     label = pd["label"]
-    lbl = "'" + label + "'" if any(c in label for c in " =;\"'") else label
+    lbl = "\"" + label + "\"" if any(c in label for c in " =;\"'") else label
     val_str = ("%g" % pd["value"]) + pd["uom"]
     th = pd["thresholds"]
     warn_str = range_to_string(th["warning"]) if th["warning_is_set"] else ""

@@ -53,7 +53,6 @@ def exitnagios(state, message):
 
 
 def setcandebug(value):
-    """Set the global debug flag."""
     global DEBUG
     DEBUG = value
 
@@ -106,7 +105,6 @@ def parse_args(forcedargs=None):
             STATE_DEPENDENT: STATE_DEPENDENT,
         },
         "command_line": [],
-        "debug": False,
     }
     permute = True
 
@@ -168,11 +166,11 @@ def parse_args(forcedargs=None):
 
 
 async def main(forcedargs=None):
-    config = parse_args(forcedargs)
-    setcandebug(config["debug"])
-    cmdline = config["command_line"]
+    args = parse_args(forcedargs)
+    setcandebug(args["debug"])
+    cmdline = args["command_line"]
 
-    start_time = time.monotonic()
+    process = None
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -180,7 +178,7 @@ async def main(forcedargs=None):
             stderr=asyncio.subprocess.PIPE,
         )
         stdout_data, stderr_data = await asyncio.wait_for(
-            process.communicate(), timeout=config["timeout_interval"]
+            process.communicate(), timeout=args["timeout_interval"]
         )
         result = process.returncode
         stdout_lines = stdout_data.decode(errors="replace").splitlines()
@@ -192,8 +190,8 @@ async def main(forcedargs=None):
             except ProcessLookupError:
                 pass
             await process.wait()
-        timeout_prefix = STATE_TEXT.get(config["timeout_state"], "CRITICAL")
-        exitnagios(config["timeout_state"], timeout_prefix + " - Plugin timed out after " + str(config["timeout_interval"]) + " seconds\n")
+        timeout_prefix = STATE_TEXT.get(args["timeout_state"], "CRITICAL")
+        exitnagios(args["timeout_state"], timeout_prefix + " - Plugin timed out after " + str(args["timeout_interval"]) + " seconds\n")
     except OSError as exc:
         exitnagios(STATE_UNKNOWN, "UNKNOWN - Could not execute command: " + str(exc) + "\n")
 
@@ -206,14 +204,14 @@ async def main(forcedargs=None):
         exitnagios(max_state_alt(result, STATE_UNKNOWN), "No data returned from command\n")
 
     for line in stdout_lines:
-        if config["subst_text"] and 0 <= result <= 4 and result != config["state_map"][result]:
+        if args["subst_text"] and 0 <= result <= 4 and result != args["state_map"][result]:
             old_text = STATE_TEXT[result]
-            new_text = STATE_TEXT[config["state_map"][result]]
+            new_text = STATE_TEXT[args["state_map"][result]]
             line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
         infomsg(line)
 
     if 0 <= result <= 4:
-        exitnagios(config["state_map"][result], "")
+        exitnagios(args["state_map"][result], "")
     else:
         exitnagios(result, "")
 
