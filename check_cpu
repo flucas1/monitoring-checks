@@ -289,10 +289,7 @@ def plugin_error(status: int, message: str) -> None:
 
 def main() -> int:
 
-    parser = argparse.ArgumentParser(
-        description=f"{program_name}\nThis plugin checks the CPU (user mode) utilization",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
+    parser = argparse.ArgumentParser(description="This plugin checks the CPU (user mode) utilization")
 
     parser.add_argument("-m", "--no-cpu-model", action="store_false", dest="cpu_model", default=True, help="do not display the CPU model in the output message")
     parser.add_argument("-p", "--per-cpu", action="store_true", dest="per_cpu_stats", default=False, help="display the utilization of each CPU")
