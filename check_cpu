@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import sys
+import time
 import typing
 
 # -------------------------------------------------------------------------------
@@ -430,8 +431,10 @@ async def main(forcedargs=None):
             ratio[c] = 1
             didle[c] = 1
 
+    start_time = time.monotonic()
     for _ in range(1, count):
         await asyncio.sleep(delay)
+        elapsed = time.monotonic() - start_time
         cpuv_curr = await cpu_stats_get_time(ncpus)
 
         for c in range(ncpus):
@@ -458,6 +461,9 @@ async def main(forcedargs=None):
             infomsg(cpuname + "_user=" + str(round(100.0 * duser[c] / ratio[c], 1)) + "%, " + cpuname + "_system=" + str(round(100.0 * dsystem[c] / ratio[c], 1)) + "%, " + cpuname + "_idle=" + str(round(100.0 * didle[c] / ratio[c], 1)) + "%, " + cpuname + "_iowait=" + str(round(100.0 * diowait[c] / ratio[c], 1)) + "%, " + cpuname + "_steal=" + str(round(100.0 * dsteal[c] / ratio[c], 1)) + "%")
 
         cpuv_prev = cpuv_curr
+
+    total_elapsed = time.monotonic() - start_time
+    infomsg("measurement elapsed: " + str(round(total_elapsed, 3)) + " s")
 
     status = STATE_OK
     cpu_perc = 100.0 * duser[0] / ratio[0] if ncpus > 0 else 0.0
