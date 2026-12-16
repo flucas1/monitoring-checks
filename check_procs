@@ -12,11 +12,6 @@ import time
 
 # -------------------------------------------------------------------------------
 
-STATE_OK = "OK"
-STATE_WARNING = "WARNING"
-STATE_CRITICAL = "CRITICAL"
-STATE_UNKNOWN = "UNKNOWN"
-
 _candebug = False
 
 
@@ -58,6 +53,11 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
+STATE_OK = "OK"
+STATE_WARNING = "WARNING"
+STATE_CRITICAL = "CRITICAL"
+STATE_UNKNOWN = "UNKNOWN"
+
 ALL = 1
 STAT = 2
 PPID = 4
@@ -78,6 +78,14 @@ METRIC_VSZ = 1
 METRIC_RSS = 2
 METRIC_CPU = 3
 METRIC_ELAPSED = 4
+
+METRIC_MAP = {
+    "PROCS": METRIC_PROCS,
+    "VSZ": METRIC_VSZ,
+    "RSS": METRIC_RSS,
+    "CPU": METRIC_CPU,
+    "ELAPSED": METRIC_ELAPSED,
+}
 
 timeout_interval = 10
 
@@ -202,27 +210,59 @@ def convert_to_seconds(etime, metric):
         pass
 
     total = (days * 86400) + (hours * 3600) + (minutes * 60) + seconds
-    infomsg("seconds: " + str(total))
+    if candebug() and metric == METRIC_ELAPSED:
+        infomsg("seconds: " + str(total))
     return total
 
 
-def validate_arguments(config):
-    if config["options"] == 0:
-        config["options"] = ALL
-    if config["statopts"] is None:
-        config["statopts"] = ""
-    if config["prog"] is None:
-        config["prog"] = ""
-    if config["args"] is None:
-        config["args"] = ""
-    if config["fmt"] is None:
-        config["fmt"] = ""
-    if config["fails"] is None:
-        config["fails"] = ""
-    return config
-
-
 # -------------------------------------------------------------------------------
+
+
+def parse_int_arg(value, error_message):
+    try:
+        return int(value)
+    except ValueError:
+        exitnagios(STATE_UNKNOWN, error_message)
+
+
+def parse_float_arg(value, error_message):
+    try:
+        return float(value)
+    except ValueError:
+        exitnagios(STATE_UNKNOWN, error_message)
+
+
+def parse_positive_int_arg(value):
+    if not value.isdigit() or int(value) <= 0:
+        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Timeout interval must be a positive integer: " + value)
+    return int(value)
+
+
+def parse_user_arg(value):
+    try:
+        if value.isdigit():
+            uid = int(value)
+            pw = pwd.getpwuid(uid)
+        else:
+            pw = pwd.getpwnam(value)
+            uid = pw.pw_uid
+    except KeyError:
+        msg = "UID was not found" if value.isdigit() else "User name was not found"
+        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: " + msg + ": " + value)
+    return uid, pw.pw_name
+
+
+def parse_regex_arg(value):
+    try:
+        return re.compile(value)
+    except re.error as err:
+        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not compile regular expression - " + str(err))
+
+
+def parse_metric_arg(value):
+    if value not in METRIC_MAP:
+        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!")
+    return METRIC_MAP[value]
 
 
 def parse_args(forcedargs=None):
@@ -231,213 +271,162 @@ def parse_args(forcedargs=None):
 
     normalized_argv = ["-t" if arg == "-to" else arg for arg in forcedargs]
 
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-w", "--warning", dest="warning_range", default=None)
     parser.add_argument("-c", "--critical", dest="critical_range", default=None)
-    parser.add_argument("-m", "--metric", dest="metric_name", default="PROCS")
-    parser.add_argument("-t", "--timeout", dest="timeout", default=None)
+    parser.add_argument("-m", "--metric", dest="metric_name", type=parse_metric_arg, default=METRIC_PROCS)
+    parser.add_argument("-t", "--timeout", dest="timeout", type=parse_positive_int_arg, default=None)
     parser.add_argument("-s", "--state", dest="statopts", default=None)
-    parser.add_argument("-p", "--ppid", dest="ppid", default=None)
-    parser.add_argument("-u", "--user", dest="user", default=None)
+    parser.add_argument("-p", "--ppid", dest="ppid", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: Parent Process ID must be an integer!"), default=None)
+    parser.add_argument("-u", "--user", dest="user", type=parse_user_arg, default=None)
     parser.add_argument("-C", "--command", dest="prog", default=None)
-    parser.add_argument("-z", "--vsz", dest="vsz", default=None)
-    parser.add_argument("-r", "--rss", dest="rss", default=None)
-    parser.add_argument("-P", "--pcpu", dest="pcpu", default=None)
-    parser.add_argument("-e", "--elapsed", dest="elapsed", default=None)
+    parser.add_argument("-z", "--vsz", dest="vsz", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: VSZ must be an integer!"), default=None)
+    parser.add_argument("-r", "--rss", dest="rss", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: RSS must be an integer!"), default=None)
+    parser.add_argument("-P", "--pcpu", dest="pcpu", type=lambda v: parse_float_arg(v, "PROCS UNKNOWN: PCPU must be a float!"), default=None)
+    parser.add_argument("-e", "--elapsed", dest="elapsed", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: Elapsed time must be an integer!"), default=None)
     parser.add_argument("-a", "--argument-array", dest="args", default=None)
-    parser.add_argument("-E", "--ereg-argument-array", dest="ereg_args", default=None)
+    parser.add_argument("-E", "--ereg-argument-array", dest="ereg_args", type=parse_regex_arg, default=None)
     parser.add_argument("-i", "--input-file", dest="input_filename", default=None)
     parser.add_argument("-k", "--no-kthreads", action="store_true", dest="kthread_filter")
     parser.add_argument("-T", "--traditional-filter", "--traditional", action="store_true", dest="usepid")
     parser.add_argument("-X", "--exclude-process", dest="exclude_progs", default=None)
     parser.add_argument("-d", "--debug", action="store_true", dest="debug")
+    parser.add_argument("-h", "--help", action="store_true", dest="help")
     parser.add_argument("positional", nargs="*")
 
     parsed, unknown = parser.parse_known_args(normalized_argv)
+    if parsed.help:
+        parser.print_help()
+        sys.exit(0)
     if unknown:
         exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: unrecognized arguments: " + " ".join(unknown))
 
+    return parsed
+
+
+def process_arguments(args):
     global timeout_interval
-    if parsed.timeout is not None:
-        if not parsed.timeout.isdigit() or int(parsed.timeout) <= 0:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Timeout interval must be a positive integer: " + parsed.timeout)
-        timeout_interval = int(parsed.timeout)
+    if args.timeout is not None:
+        timeout_interval = args.timeout
 
-    config = {
-        "options": 0,
-        "warning_range": parsed.warning_range,
-        "critical_range": parsed.critical_range,
-        "metric_name": parsed.metric_name,
-        "metric": METRIC_PROCS,
-        "timeout_interval": timeout_interval,
-        "statopts": None,
-        "ppid": 0,
-        "uid": 0,
-        "prog": None,
-        "exclude_progs": None,
-        "exclude_progs_arr": [],
-        "args": None,
-        "re_args": None,
-        "rss": 0,
-        "vsz": 0,
-        "pcpu": 0.0,
-        "elapsed": 0,
-        "kthread_filter": parsed.kthread_filter,
-        "usepid": parsed.usepid,
-        "input_filename": parsed.input_filename,
-        "debug": parsed.debug,
-        "fmt": "",
-        "fails": "",
-        "procs_thresholds": {},
-    }
+    options = 0
+    fmt_parts = []
 
-    if parsed.ppid is not None:
-        try:
-            config["ppid"] = int(parsed.ppid)
-        except ValueError:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Parent Process ID must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + "PPID = " + str(config["ppid"])
-        config["options"] |= PPID
+    if args.ppid is not None:
+        fmt_parts.append("PPID = " + str(args.ppid))
+        options |= PPID
+    else:
+        args.ppid = 0
 
-    if parsed.statopts is not None:
-        config["statopts"] = parsed.statopts
-        config["fmt"] += (", " if config["options"] else "") + "STATE = " + config["statopts"]
-        config["options"] |= STAT
+    if args.statopts is not None:
+        fmt_parts.append("STATE = " + args.statopts)
+        options |= STAT
 
-    if parsed.user is not None:
-        try:
-            if parsed.user.isdigit():
-                config["uid"] = int(parsed.user)
-                pw = pwd.getpwuid(config["uid"])
-            else:
-                pw = pwd.getpwnam(parsed.user)
-                config["uid"] = pw.pw_uid
-        except KeyError:
-            msg = "UID was not found" if parsed.user.isdigit() else "User name was not found"
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: " + msg + ": " + parsed.user)
-        config["fmt"] += (", " if config["options"] else "") + "UID = " + str(config["uid"]) + " (" + pw.pw_name + ")"
-        config["options"] |= USER
+    if args.user is not None:
+        args.uid, pw_name = args.user
+        fmt_parts.append("UID = " + str(args.uid) + " (" + pw_name + ")")
+        options |= USER
+    else:
+        args.uid = 0
 
-    if parsed.prog is not None:
-        config["prog"] = parsed.prog
-        config["fmt"] += (", " if config["options"] else "") + "command name '" + config["prog"] + "'"
-        config["options"] |= PROG
+    if args.prog is not None:
+        fmt_parts.append("command name '" + args.prog + "'")
+        options |= PROG
+    else:
+        args.prog = ""
 
-    if parsed.exclude_progs is not None:
-        config["exclude_progs"] = parsed.exclude_progs
-        config["fmt"] += (", " if config["options"] else "") + "exclude progs '" + config["exclude_progs"] + "'"
-        config["exclude_progs_arr"] = [p for p in parsed.exclude_progs.split(",") if p]
-        config["options"] |= EXCLUDE_PROGS
+    if args.exclude_progs is not None:
+        fmt_parts.append("exclude progs '" + args.exclude_progs + "'")
+        args.exclude_progs_arr = [p for p in args.exclude_progs.split(",") if p]
+        options |= EXCLUDE_PROGS
+    else:
+        args.exclude_progs_arr = []
 
-    if parsed.args is not None:
-        config["args"] = parsed.args
-        config["fmt"] += (", " if config["options"] else "") + "args '" + config["args"] + "'"
-        config["options"] |= ARGS
+    if args.args is not None:
+        fmt_parts.append("args '" + args.args + "'")
+        options |= ARGS
+    else:
+        args.args = ""
 
-    if parsed.ereg_args is not None:
-        try:
-            config["re_args"] = re.compile(parsed.ereg_args)
-        except re.error as err:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not compile regular expression - " + str(err))
-        temp_string = parsed.ereg_args.replace("|", ",")
-        config["fmt"] += (", " if config["options"] else "") + "regex args '" + temp_string + "'"
-        config["options"] |= EREG_ARGS
+    if args.ereg_args is not None:
+        fmt_parts.append("regex args '" + args.ereg_args.pattern.replace("|", ",") + "'")
+        options |= EREG_ARGS
 
-    if parsed.rss is not None:
-        try:
-            config["rss"] = int(parsed.rss)
-        except ValueError:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: RSS must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + "RSS >= " + str(config["rss"])
-        config["options"] |= RSS
+    if args.rss is not None:
+        fmt_parts.append("RSS >= " + str(args.rss))
+        options |= RSS
+    else:
+        args.rss = 0
 
-    if parsed.vsz is not None:
-        try:
-            config["vsz"] = int(parsed.vsz)
-        except ValueError:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: VSZ must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + "VSZ >= " + str(config["vsz"])
-        config["options"] |= VSZ
+    if args.vsz is not None:
+        fmt_parts.append("VSZ >= " + str(args.vsz))
+        options |= VSZ
+    else:
+        args.vsz = 0
 
-    if parsed.pcpu is not None:
-        try:
-            config["pcpu"] = float(parsed.pcpu)
-        except ValueError:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: PCPU must be a float!")
-        config["fmt"] += (", " if config["options"] else "") + "PCPU >= " + "{:.2f}".format(config["pcpu"])
-        config["options"] |= PCPU
+    if args.pcpu is not None:
+        fmt_parts.append("PCPU >= " + "{:.2f}".format(args.pcpu))
+        options |= PCPU
+    else:
+        args.pcpu = 0.0
 
-    if parsed.elapsed is not None:
-        try:
-            config["elapsed"] = int(parsed.elapsed)
-        except ValueError:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Elapsed time must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + "ELAPSED >= " + str(config["elapsed"])
-        config["options"] |= ELAPSED
+    if args.elapsed is not None:
+        fmt_parts.append("ELAPSED >= " + str(args.elapsed))
+        options |= ELAPSED
+    else:
+        args.elapsed = 0
 
-    metric_map = {
-        "PROCS": METRIC_PROCS,
-        "VSZ": METRIC_VSZ,
-        "RSS": METRIC_RSS,
-        "CPU": METRIC_CPU,
-        "ELAPSED": METRIC_ELAPSED,
-    }
-    if config["metric_name"] not in metric_map:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!")
-    config["metric"] = metric_map[config["metric_name"]]
+    args.metric = args.metric_name
+    args.metric_name = next(name for name, value in METRIC_MAP.items() if value == args.metric)
 
-    pos_idx = 0
-    if not config["warning_range"] and pos_idx < len(parsed.positional):
-        config["warning_range"] = parsed.positional[pos_idx]
-        pos_idx += 1
-    if not config["critical_range"] and pos_idx < len(parsed.positional):
-        config["critical_range"] = parsed.positional[pos_idx]
-        pos_idx += 1
-    if config["statopts"] is None and pos_idx < len(parsed.positional):
-        config["statopts"] = parsed.positional[pos_idx]
-        pos_idx += 1
-        config["fmt"] += (", " if config["options"] else "") + "STATE = " + config["statopts"]
-        config["options"] |= STAT
+    positional = iter(args.positional)
+    args.warning_range = args.warning_range or next(positional, None)
+    args.critical_range = args.critical_range or next(positional, None)
+    if args.statopts is None:
+        pos_stat = next(positional, None)
+        if pos_stat is not None:
+            args.statopts = pos_stat
+            fmt_parts.append("STATE = " + args.statopts)
+            options |= STAT
+        else:
+            args.statopts = ""
 
     try:
-        config["procs_thresholds"] = {
-            "warning": parse_range(config["warning_range"]),
-            "critical": parse_range(config["critical_range"]),
+        args.procs_thresholds = {
+            "warning": parse_range(args.warning_range),
+            "critical": parse_range(args.critical_range),
         }
     except ValueError:
         exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Invalid threshold range specified")
 
-    return validate_arguments(config)
+    args.options = options or ALL
+    args.fmt = ", ".join(fmt_parts)
 
 
-async def main(forcedargs=None):
-    config = parse_args(forcedargs)
-    setcandebug(config["debug"])
-
+def get_self_identity(args):
     mypid = os.getpid()
     myppid = os.getppid()
     mydev = 0
     myino = 0
     mystat = stat_exe(mypid)
-    if config["usepid"] or config["input_filename"] is not None or mystat is None:
-        config["usepid"] = True
+    if args.usepid or args.input_filename is not None or mystat is None:
+        args.usepid = True
     else:
-        config["usepid"] = False
+        args.usepid = False
         mydev = mystat.st_dev
         myino = mystat.st_ino
+    return mypid, myppid, mydev, myino
 
+
+async def read_process_lines(args):
     PS_COMMAND = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
     infomsg("CMD: " + " ".join(PS_COMMAND))
 
-    result = STATE_UNKNOWN
-    lines = []
-
-    if config["input_filename"] is None:
-        cmdline = PS_COMMAND
+    if args.input_filename is None:
         process = None
         try:
-            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            stdout_data, stderr_data = await asyncio.wait_for(process.communicate(), timeout=config["timeout_interval"])
+            process = await asyncio.create_subprocess_exec(*PS_COMMAND, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout_data, stderr_data = await asyncio.wait_for(process.communicate(), timeout=timeout_interval)
         except asyncio.TimeoutError:
             if process is not None and process.returncode is None:
                 try:
@@ -445,7 +434,7 @@ async def main(forcedargs=None):
                 except ProcessLookupError:
                     pass
                 await process.wait()
-            exitnagios(STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds")
+            exitnagios(STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(timeout_interval) + " seconds")
         except OSError as exc:
             exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Failed to execute ps command: " + str(exc))
 
@@ -456,19 +445,21 @@ async def main(forcedargs=None):
             first_err = err_lines[0] if err_lines else ""
             infomsg("System call sent warnings to stderr: " + first_err)
             exitnagios(STATE_WARNING, "PROCS WARNING: " + first_err)
-        lines = stdout_data.decode(errors="replace").splitlines()
-    else:
-        start_time = time.monotonic()
-        try:
-            async with aiofiles.open(config["input_filename"], "r", encoding="utf-8", errors="replace") as f:
-                content = await f.read()
-        except OSError as exc:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not open input file: " + str(exc))
-        elapsed = time.monotonic() - start_time
-        if elapsed > config["timeout_interval"]:
-            exitnagios(STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds")
-        lines = content.splitlines()
+        return stdout_data.decode(errors="replace").splitlines()
 
+    start_time = time.monotonic()
+    try:
+        async with aiofiles.open(args.input_filename, "r", encoding="utf-8", errors="replace") as f:
+            content = await f.read()
+    except OSError as exc:
+        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not open input file: " + str(exc))
+    elapsed = time.monotonic() - start_time
+    if elapsed > timeout_interval:
+        exitnagios(STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(timeout_interval) + " seconds")
+    return content.splitlines()
+
+
+def parse_process_lines(lines):
     parsed_procs = []
     kthread_ppid = 0
 
@@ -498,102 +489,123 @@ async def main(forcedargs=None):
         if kthread_ppid == 0 and procprog == KTHREAD_PARENT:
             kthread_ppid = procpid
 
-        parsed_procs.append(
-            (procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs)
-        )
+        parsed_procs.append((procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs))
 
+    return parsed_procs, kthread_ppid
+
+
+def should_skip_process(args, self_identity, kthread_ppid, procppid, procpid, procprog, procargs):
+    mypid, myppid, mydev, myino = self_identity
+
+    # Ignore self
+    if args.usepid:
+        if mypid == procpid:
+            infomsg("not considering - is myself or gone")
+            return True
+    else:
+        pstat = stat_exe(procpid)
+        if pstat is None or (pstat.st_dev == mydev and pstat.st_ino == myino):
+            infomsg("not considering - is myself or gone")
+            return True
+
+    # Ignore parent
+    if myppid == procpid:
+        infomsg("not considering - is parent")
+        return True
+
+    # Ignore our own children
+    if procppid == mypid:
+        infomsg("not considering - is our child")
+        return True
+
+    # Ignore excluded processes by name
+    if (args.options & EXCLUDE_PROGS) and procprog in args.exclude_progs_arr:
+        infomsg("excluding - by ignorelist")
+        return True
+
+    # Filter kernel threads (children of KTHREAD_PARENT)
+    if args.kthread_filter and kthread_ppid != 0 and kthread_ppid == procppid:
+        infomsg("Ignore kernel thread: pid=" + str(procpid) + " ppid=" + str(procppid) + " prog=" + procprog + " args=" + procargs)
+        return True
+
+    return False
+
+
+def match_process_filters(args, proc, procseconds):
+    procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs = proc
+    resultsum = EXCLUDE_PROGS if (args.options & EXCLUDE_PROGS) else 0
+
+    if (args.options & STAT) and any(ch in procstat for ch in args.statopts):
+        resultsum |= STAT
+    if (args.options & ARGS) and procargs and (args.args in procargs):
+        resultsum |= ARGS
+    if (args.options & EREG_ARGS) and procargs and args.ereg_args.search(procargs):
+        resultsum |= EREG_ARGS
+    if (args.options & PROG) and procprog and (args.prog == procprog):
+        resultsum |= PROG
+    if (args.options & PPID) and (procppid == args.ppid):
+        resultsum |= PPID
+    if (args.options & USER) and (procuid == args.uid):
+        resultsum |= USER
+    if (args.options & VSZ) and (procvsz >= args.vsz):
+        resultsum |= VSZ
+    if (args.options & RSS) and (procrss >= args.rss):
+        resultsum |= RSS
+    if (args.options & PCPU) and (procpcpu >= args.pcpu):
+        resultsum |= PCPU
+    if (args.options & ELAPSED) and (procseconds >= args.elapsed):
+        resultsum |= ELAPSED
+
+    return args.options == resultsum or args.options == ALL
+
+
+def evaluate_metric_status(args, procvsz, procrss, procpcpu, procseconds):
+    if args.metric == METRIC_VSZ:
+        return get_status(float(procvsz), args.procs_thresholds)
+    if args.metric == METRIC_RSS:
+        return get_status(float(procrss), args.procs_thresholds)
+    if args.metric == METRIC_CPU:
+        return get_status(procpcpu, args.procs_thresholds)
+    if args.metric == METRIC_ELAPSED:
+        return get_status(float(procseconds), args.procs_thresholds)
+    return STATE_OK
+
+
+def evaluate_processes(args, parsed_procs, kthread_ppid, self_identity):
+    result = STATE_UNKNOWN
     warn = 0
     crit = 0
     found = 0
     procs = 0
+    fails = ""
 
-    for procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs in parsed_procs:
-        resultsum = 0
-        procseconds = convert_to_seconds(procetime, config["metric"])
+    for proc in parsed_procs:
+        procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs = proc
+        procseconds = convert_to_seconds(procetime, args.metric)
 
         infomsg("proc#=" + str(procs) + " uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + "{:.2f}".format(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
 
-        # Ignore self
-        if config["usepid"]:
-            if mypid == procpid:
-                infomsg("not considering - is myself or gone")
-                continue
-        else:
-            pstat = stat_exe(procpid)
-            if pstat is None or (pstat.st_dev == mydev and pstat.st_ino == myino):
-                infomsg("not considering - is myself or gone")
-                continue
-
-        # Ignore parent
-        if myppid == procpid:
-            infomsg("not considering - is parent")
+        if should_skip_process(args, self_identity, kthread_ppid, procppid, procpid, procprog, procargs):
             continue
-
-        # Ignore our own children
-        if procppid == mypid:
-            infomsg("not considering - is our child")
-            continue
-
-        # Ignore excluded processes by name
-        if config["options"] & EXCLUDE_PROGS:
-            if procprog in config["exclude_progs_arr"]:
-                infomsg("excluding - by ignorelist")
-                continue
-            resultsum |= EXCLUDE_PROGS
-
-        # Filter kernel threads (children of KTHREAD_PARENT)
-        if config["kthread_filter"]:
-            if kthread_ppid != 0 and kthread_ppid == procppid:
-                infomsg("Ignore kernel thread: pid=" + str(procpid) + " ppid=" + str(procppid) + " prog=" + procprog + " args=" + procargs)
-                continue
-
-        if (config["options"] & STAT) and any(ch in procstat for ch in config["statopts"]):
-            resultsum |= STAT
-        if (config["options"] & ARGS) and procargs and (config["args"] in procargs):
-            resultsum |= ARGS
-        if (config["options"] & EREG_ARGS) and procargs and config["re_args"].search(procargs):
-            resultsum |= EREG_ARGS
-        if (config["options"] & PROG) and procprog and (config["prog"] == procprog):
-            resultsum |= PROG
-        if (config["options"] & PPID) and (procppid == config["ppid"]):
-            resultsum |= PPID
-        if (config["options"] & USER) and (procuid == config["uid"]):
-            resultsum |= USER
-        if (config["options"] & VSZ) and (procvsz >= config["vsz"]):
-            resultsum |= VSZ
-        if (config["options"] & RSS) and (procrss >= config["rss"]):
-            resultsum |= RSS
-        if (config["options"] & PCPU) and (procpcpu >= config["pcpu"]):
-            resultsum |= PCPU
-        if (config["options"] & ELAPSED) and (procseconds >= config["elapsed"]):
-            resultsum |= ELAPSED
 
         found += 1
 
-        if not (config["options"] == resultsum or config["options"] == ALL):
+        if not match_process_filters(args, proc, procseconds):
             continue
 
         procs += 1
         infomsg("Matched: uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + "{:.2f}".format(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
 
-        temporary_result = STATE_OK
-        if config["metric"] == METRIC_VSZ:
-            temporary_result = get_status(float(procvsz), config["procs_thresholds"])
-        elif config["metric"] == METRIC_RSS:
-            temporary_result = get_status(float(procrss), config["procs_thresholds"])
-        elif config["metric"] == METRIC_CPU:
-            temporary_result = get_status(procpcpu, config["procs_thresholds"])
-        elif config["metric"] == METRIC_ELAPSED:
-            temporary_result = get_status(float(procseconds), config["procs_thresholds"])
+        temporary_result = evaluate_metric_status(args, procvsz, procrss, procpcpu, procseconds)
 
-        if config["metric"] != METRIC_PROCS:
+        if args.metric != METRIC_PROCS:
             if temporary_result == STATE_WARNING:
                 warn += 1
-                config["fails"] += (", " if config["fails"] else "") + procprog
+                fails += (", " if fails else "") + procprog
                 result = max_state(result, temporary_result)
             elif temporary_result == STATE_CRITICAL:
                 crit += 1
-                config["fails"] += (", " if config["fails"] else "") + procprog
+                fails += (", " if fails else "") + procprog
                 result = max_state(result, temporary_result)
 
     if found == 0:
@@ -602,38 +614,56 @@ async def main(forcedargs=None):
     if result == STATE_UNKNOWN:
         result = STATE_OK
 
-    if config["metric"] == METRIC_PROCS:
-        result = max_state(result, get_status(float(procs), config["procs_thresholds"]))
+    if args.metric == METRIC_PROCS:
+        result = max_state(result, get_status(float(procs), args.procs_thresholds))
 
+    return result, procs, warn, crit, fails
+
+
+def format_output(args, fails, result, procs, warn, crit):
     out = []
     if result == STATE_OK:
-        out.append(config["metric_name"] + " OK: ")
+        out.append(args.metric_name + " OK: ")
     elif result == STATE_WARNING:
-        out.append(config["metric_name"] + " WARNING: ")
-        if config["metric"] != METRIC_PROCS:
+        out.append(args.metric_name + " WARNING: ")
+        if args.metric != METRIC_PROCS:
             out.append(str(warn) + " warn out of ")
     elif result == STATE_CRITICAL:
-        out.append(config["metric_name"] + " CRITICAL: ")
-        if config["metric"] != METRIC_PROCS:
+        out.append(args.metric_name + " CRITICAL: ")
+        if args.metric != METRIC_PROCS:
             out.append(str(crit) + " crit, " + str(warn) + " warn out of ")
 
     proc_word = "process" if procs == 1 else "processes"
     out.append(str(procs) + " " + proc_word)
 
-    if config["fmt"] != "":
-        out.append(" with " + config["fmt"])
+    if args.fmt != "":
+        out.append(" with " + args.fmt)
 
-    if candebug() and config["fails"] != "":
-        out.append(" [" + config["fails"] + "]")
+    if candebug() and fails != "":
+        out.append(" [" + fails + "]")
 
-    if config["metric"] == METRIC_PROCS:
-        w_str = config["warning_range"] if config["warning_range"] else ""
-        c_str = config["critical_range"] if config["critical_range"] else ""
+    if args.metric == METRIC_PROCS:
+        w_str = args.warning_range if args.warning_range else ""
+        c_str = args.critical_range if args.critical_range else ""
         out.append(" | procs=" + str(procs) + ";" + w_str + ";" + c_str + ";0;")
     else:
         out.append(" | procs=" + str(procs) + ";;;0; procs_warn=" + str(warn) + ";;;0; procs_crit=" + str(crit) + ";;;0;")
 
-    exitnagios(result, "".join(out))
+    return "".join(out)
+
+
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    process_arguments(args)
+    self_identity = get_self_identity(args)
+    lines = await read_process_lines(args)
+    parsed_procs, kthread_ppid = parse_process_lines(lines)
+    result, procs, warn, crit, fails = evaluate_processes(args, parsed_procs, kthread_ppid, self_identity)
+    message = format_output(args, fails, result, procs, warn, crit)
+
+    exitnagios(result, message)
 
 
 # -------------------------------------------------------------------------------
