@@ -84,7 +84,7 @@ start_time = 0
 
 
 def timeout_alarm_handler(signum, frame):
-    exitnagios(STATE_UNKNOWN, "Plugin timed out after " + str(timeout_interval) + " seconds")
+    exitnagios("UNKNOWN", "Plugin timed out after " + str(timeout_interval) + " seconds")
 
 
 def add_to_regexp(expr, next_expr):
@@ -187,7 +187,7 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
         crit_pattern = do_critical if do_critical is not None else SECURITY_RE
         sreg = re.compile(crit_pattern)
     except re.error as exc:
-        exitnagios(STATE_UNKNOWN, "check_apt: Error compiling regexp: " + str(exc))
+        exitnagios("UNKNOWN", "check_apt: Error compiling regexp: " + str(exc))
 
     cmdline = construct_cmdline(upgrade_mode, upgrade_opts)
 
@@ -200,7 +200,7 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
             err_len = 0
             cmd_rc = 0
         except OSError as exc:
-            exitnagios(STATE_UNKNOWN, "Failed to read input file '" + input_filename + "': " + str(exc))
+            exitnagios("UNKNOWN", "Failed to read input file '" + input_filename + "': " + str(exc))
     else:
         cmd_rc, chld_out, chld_err, err_len = await run_command(cmdline)
 
@@ -254,7 +254,7 @@ def mp_exit(overall):
             "summary": overall["ok_summary"] if overall_state == STATE_OK else None,
             "subchecks": subchecks,
         }
-        exitnagios(overall_state, json.dumps(payload, indent=2))
+        exitnagios(STATE_NAMES[overall_state], json.dumps(payload, indent=2))
 
     perf_items = []
     details = []
@@ -276,7 +276,7 @@ def mp_exit(overall):
         for line in extra_lines:
             msg += "\n" + line
 
-    exitnagios(overall_state, msg)
+    exitnagios(STATE_NAMES[overall_state], msg)
 
 
 # -------------------------------------------------------------------------------
@@ -302,9 +302,9 @@ def parse_args(forcedargs=None):
     try:
         args, unknown = parser.parse_known_args(forcedargs)
         if unknown:
-            exitnagios(STATE_UNKNOWN, "Unknown arguments: " + " ".join(unknown))
+            exitnagios("UNKNOWN", "Unknown arguments: " + " ".join(unknown))
     except SystemExit:
-        exitnagios(STATE_UNKNOWN, "Error parsing command line arguments")
+        exitnagios("UNKNOWN", "Error parsing command line arguments")
 
     return args
 
@@ -323,7 +323,7 @@ async def main(forcedargs=None):
     try:
         signal.signal(signal.SIGALRM, timeout_alarm_handler)
     except (ValueError, OSError):
-        exitnagios(STATE_UNKNOWN, "Cannot catch SIGALRM")
+        exitnagios("UNKNOWN", "Cannot catch SIGALRM")
 
     signal.alarm(timeout_interval)
 
@@ -373,7 +373,7 @@ async def main(forcedargs=None):
     if args.output_format is not None:
         if args.output_format not in ("default", "mp-test-json"):
             infomsg("Invalid output format: " + args.output_format)
-            exitnagios(STATE_UNKNOWN, "Invalid output format: " + args.output_format)
+            exitnagios("UNKNOWN", "Invalid output format: " + args.output_format)
         config["output_format_is_set"] = True
         config["output_format"] = args.output_format
 
