@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
 import aiofiles
 import argparse
@@ -8,6 +9,8 @@ import pwd
 import re
 import sys
 import time
+
+# -------------------------------------------------------------------------------
 
 STATE_OK = 0
 STATE_WARNING = 1
@@ -35,7 +38,6 @@ METRIC_RSS = 2
 METRIC_CPU = 3
 METRIC_ELAPSED = 4
 
-PS_COMMAND = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
 
 verbose = 0
 timeout_interval = 10
@@ -74,6 +76,9 @@ def parse_range(range_str):
         alert_on_inside = True
         range_str = range_str[1:]
 
+    if not range_str or range_str == "~":
+        raise ValueError("Invalid range")
+
     start = 0.0
     end = float("inf")
     start_infinity = False
@@ -94,6 +99,9 @@ def parse_range(range_str):
             end = float(parts[1])
     else:
         end = float(range_str)
+
+    if not start_infinity and not end_infinity and start > end:
+        raise ValueError("Invalid range: start > end")
 
     return {
         "start": start,
@@ -191,6 +199,9 @@ def validate_arguments(config):
     return config
 
 
+# -------------------------------------------------------------------------------
+
+
 def parse_args(forcedargs=None):
     if forcedargs is None:
         forcedargs = sys.argv[1:]
@@ -250,6 +261,7 @@ def parse_args(forcedargs=None):
         "rss": 0,
         "vsz": 0,
         "pcpu": 0.0,
+        "elapsed": 0,
         "kthread_filter": parsed.kthread_filter,
         "usepid": parsed.usepid,
         "input_filename": parsed.input_filename,
@@ -334,6 +346,14 @@ def parse_args(forcedargs=None):
         config["fmt"] += (", " if config["options"] else "") + "PCPU >= " + "{:.2f}".format(config["pcpu"])
         config["options"] |= PCPU
 
+    if parsed.elapsed is not None:
+        try:
+            config["elapsed"] = int(parsed.elapsed)
+        except ValueError:
+            exitnagios("PROCS UNKNOWN: Elapsed time must be an integer!", STATE_UNKNOWN)
+        config["fmt"] += (", " if config["options"] else "") + "ELAPSED >= " + str(config["elapsed"])
+        config["options"] |= ELAPSED
+
     metric_map = {
         "PROCS": METRIC_PROCS,
         "VSZ": METRIC_VSZ,
@@ -387,41 +407,51 @@ async def main(forcedargs=None):
         mydev = mystat.st_dev
         myino = mystat.st_ino
 
-    if verbose >= 2:
-        infomsg("CMD: " + " ".join(PS_COMMAND))
+    PS_COMMAND = [/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
+    infomsg("CMD: " + " ".join(PS_COMMAND))
 
     result = STATE_UNKNOWN
     lines = []
 
     if config["input_filename"] is None:
-        start_time = time.monotonic()
         cmdline = PS_COMMAND
-        process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        stdout_data, stderr_data = await process.communicate()
-        elapsed = time.monotonic() - start_time
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout_data, stderr_data = await asyncio.wait_for(process.communicate(), timeout=config["timeout_interval"])
+        except asyncio.TimeoutError:
+            if process is not None and process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                await process.wait()
+            exitnagios("CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds", STATE_CRITICAL)
+        except OSError as exc:
+            exitnagios("PROCS UNKNOWN: Failed to execute ps command: " + str(exc), STATE_UNKNOWN)
+
         if process.returncode != 0:
             exitnagios("PROCS UNKNOWN: ps command failed with return code " + str(process.returncode), STATE_UNKNOWN)
-        if elapsed > config["timeout_interval"]:
-            exitnagios("CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds", STATE_CRITICAL)
         if stderr_data:
-            first_err = stderr_data.decode().splitlines()[0]
+            err_lines = stderr_data.decode(errors="replace").splitlines()
+            first_err = err_lines[0] if err_lines else ""
             infomsg("System call sent warnings to stderr: " + first_err)
             exitnagios("PROCS WARNING: " + first_err, STATE_WARNING)
-        lines = stdout_data.decode().splitlines()
+        lines = stdout_data.decode(errors="replace").splitlines()
     else:
         start_time = time.monotonic()
-        async with aiofiles.open(config["input_filename"], "r", encoding="utf-8", errors="replace") as f:
-            content = await f.read()
+        try:
+            async with aiofiles.open(config["input_filename"], "r", encoding="utf-8", errors="replace") as f:
+                content = await f.read()
+        except OSError as exc:
+            exitnagios("PROCS UNKNOWN: Could not open input file: " + str(exc), STATE_UNKNOWN)
         elapsed = time.monotonic() - start_time
         if elapsed > config["timeout_interval"]:
             exitnagios("CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds", STATE_CRITICAL)
         lines = content.splitlines()
 
+    parsed_procs = []
     kthread_ppid = 0
-    warn = 0
-    crit = 0
-    found = 0
-    procs = 0
 
     for input_line in lines[1:]:
         if verbose >= 3:
@@ -449,6 +479,19 @@ async def main(forcedargs=None):
                 infomsg("Not parseable: " + input_line)
             continue
 
+        if kthread_ppid == 0 and procprog == KTHREAD_PARENT:
+            kthread_ppid = procpid
+
+        parsed_procs.append(
+            (procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs)
+        )
+
+    warn = 0
+    crit = 0
+    found = 0
+    procs = 0
+
+    for procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs in parsed_procs:
         resultsum = 0
         procseconds = convert_to_seconds(procetime, config["metric"])
 
@@ -482,23 +525,20 @@ async def main(forcedargs=None):
 
         # Ignore excluded processes by name
         if config["options"] & EXCLUDE_PROGS:
-            if procprog not in config["exclude_progs_arr"]:
-                resultsum |= EXCLUDE_PROGS
-            else:
+            if procprog in config["exclude_progs_arr"]:
                 if verbose >= 3:
                     infomsg("excluding - by ignorelist")
+                continue
+            resultsum |= EXCLUDE_PROGS
 
         # Filter kernel threads (children of KTHREAD_PARENT)
         if config["kthread_filter"]:
-            if kthread_ppid == 0 and procprog == KTHREAD_PARENT:
-                kthread_ppid = procpid
-
-            if kthread_ppid == procppid:
+            if kthread_ppid != 0 and kthread_ppid == procppid:
                 if verbose >= 2:
                     infomsg("Ignore kernel thread: pid=" + str(procpid) + " ppid=" + str(procppid) + " prog=" + procprog + " args=" + procargs)
                 continue
 
-        if (config["options"] & STAT) and (config["statopts"] in procstat):
+        if (config["options"] & STAT) and any(ch in procstat for ch in config["statopts"]):
             resultsum |= STAT
         if (config["options"] & ARGS) and procargs and (config["args"] in procargs):
             resultsum |= ARGS
@@ -516,6 +556,8 @@ async def main(forcedargs=None):
             resultsum |= RSS
         if (config["options"] & PCPU) and (procpcpu >= config["pcpu"]):
             resultsum |= PCPU
+        if (config["options"] & ELAPSED) and (procseconds >= config["elapsed"]):
+            resultsum |= ELAPSED
 
         found += 1
 
@@ -586,5 +628,9 @@ async def main(forcedargs=None):
     exitnagios("".join(out), result)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     asyncio.run(main())
+
+# -------------------------------------------------------------------------------
