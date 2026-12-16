@@ -200,8 +200,6 @@ def check_tcp_config_init():
         "econn_refuse_state": STATE_CRITICAL,
         "expect_mismatch_state": STATE_WARNING,
         "hide_output": False,
-        "output_format_set": False,
-        "output_format": "default",
     }
 
 
@@ -486,10 +484,6 @@ async def main(forcedargs=None):
         config["sni_specified"] = True
         config["sni"] = args.sni
 
-    if args.output_format is not None:
-        config["output_format_set"] = True
-        config["output_format"] = args.output_format
-
     infomsg("Using service " + config["service"])
     infomsg("Port: " + str(config["server_port"]))
 
@@ -498,8 +492,6 @@ async def main(forcedargs=None):
 
     overall = mp_check_init()
     overall["service"] = config["service"]
-    if config["output_format_set"]:
-        overall["format"] = config["output_format"]
 
     start_time = time.monotonic()
 

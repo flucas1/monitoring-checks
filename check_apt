@@ -269,7 +269,7 @@ def build_other_updates_subcheck(packages_available, packages_list, packages_war
     return sc_other_updates
 
 
-def mp_exit(subchecks, ok_summary, output_format):
+def mp_exit(subchecks, ok_summary):
     overall_state = STATE_OK
     for sc in subchecks:
         overall_state = max(overall_state, sc["state"])
@@ -314,7 +314,6 @@ def parse_args(forcedargs=None):
     parser.add_argument("-o", "--only-critical", action="store_true")
     parser.add_argument("-f", "--input-file", dest="input_file", default=None)
     parser.add_argument("-w", "--packages-warning", type=int, default=1)
-    parser.add_argument("-O", "--output-format", dest="output_format", default=None)
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     try:
@@ -352,7 +351,6 @@ async def main(forcedargs=None):
     only_critical = args.only_critical
     input_filename = args.input_file
     packages_warning = args.packages_warning
-    output_format = "default"
 
     if args.dist_upgrade is not None:
         upgrade_mode = "dist-upgrade"
@@ -380,12 +378,6 @@ async def main(forcedargs=None):
 
     for pattern in args.critical:
         do_critical = add_to_regexp(do_critical, pattern)
-
-    if args.output_format is not None:
-        if args.output_format not in ("default", "mp-test-json"):
-            infomsg("Invalid output format: " + args.output_format)
-            exitnagios("UNKNOWN", "Invalid output format: " + args.output_format)
-        output_format = args.output_format
 
     subchecks = []
 
@@ -415,7 +407,7 @@ async def main(forcedargs=None):
     else:
         ok_summary = str(packages_available) + " pending updates"
 
-    mp_exit(subchecks, ok_summary, output_format)
+    mp_exit(subchecks, ok_summary)
 
 
 # -------------------------------------------------------------------------------

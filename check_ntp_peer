@@ -555,7 +555,6 @@ def parse_args(forcedargs=None):
     parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT)
     parser.add_argument("-H", "--hostname", dest="hostname")
     parser.add_argument("-p", "--port", type=int, default=123)
-    parser.add_argument("-o", "--output-format", dest="output_format")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     if forcedargs is not None:
@@ -587,7 +586,6 @@ async def main(forcedargs=None):
         "timeout": args.timeout,
         "address_family": address_family,
         "quiet": args.quiet,
-        "output_format": args.output_format,
         "offset_warn": None,
         "offset_crit": None,
         "do_stratum": False,

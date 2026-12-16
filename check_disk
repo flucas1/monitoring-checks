@@ -123,7 +123,6 @@ REMOTE_FS_TYPES = {
     "nfs", "nfs4", "cifs", "smbfs", "ncpfs", "afs", "coda", "ftpfs", "mfs", "sshfs", "fuse.sshfs"
 }
 
-output_format = "mp-test-result"
 level_of_detail = MP_DETAIL_ALL
 
 
@@ -368,15 +367,7 @@ def mp_exit(overall):
     detail_text = "; ".join(summaries) if summaries else overall["ok_summary"]
     perf_text = " ".join(format_perfdata(pd) for pd in all_perfdata)
 
-    if output_format == "json":
-        payload = {
-            "state": state,
-            "state_text": state_str,
-            "summary": detail_text,
-            "perfdata": [format_perfdata(pd) for pd in all_perfdata],
-        }
-        exitnagios(state_str, json.dumps(payload))
-    elif output_format == "multi-line":
+    if output_format == "multi-line":
         header = "DISK " + state_str + " - " + (summaries[0] if summaries else overall["ok_summary"])
         lines = [header] + summaries[1:]
         body = "\n".join(lines)
@@ -453,8 +444,6 @@ def create_check_disk_config():
         "erronly": False,
         "ignore_missing": False,
         "path_ignored": False,
-        "output_format_is_set": False,
-        "output_format": "mp-test-result",
         "display_unit": None,
     }
 
@@ -1051,12 +1040,6 @@ def build_config(args, mount_list=None):
         path_selected = False
         group = None
 
-    if args.output_format:
-        if args.output_format not in ("mp-test-result", "multi-line", "json"):
-            exitnagios("UNKNOWN", "Invalid output format: " + args.output_format)
-        config["output_format_is_set"] = True
-        config["output_format"] = args.output_format
-
     # Handle positional-style arguments passed via options
     if args.warn_percent is not None:
         infomsg("Got a positional warn threshold: " + str(args.warn_percent))
@@ -1168,7 +1151,7 @@ def parse_args(forcedargs=None):
 
 
 async def main(forcedargs=None):
-    global output_format, level_of_detail
+    global level_of_detail
 
     args = parse_args(forcedargs)
     setcandebug(args.debug)
@@ -1179,9 +1162,6 @@ async def main(forcedargs=None):
 
     mount_list = await read_file_system_list()
     config = build_config(args, mount_list)
-
-    if config["output_format_is_set"]:
-        output_format = config["output_format"]
 
     if config["erronly"]:
         level_of_detail = MP_DETAIL_NON_OK_ONLY

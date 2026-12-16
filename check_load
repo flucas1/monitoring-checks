@@ -148,7 +148,6 @@ def parse_args(forcedargs=None):
     parser.add_argument("-c", "--critical", dest="critical", help="Exit with CRITICAL status if load average exceeds CLOADn (same format as \"uptime\" and \"w\")")
     parser.add_argument("-r", "--percpu", action="store_true", dest="percpu", help="Divide the load averages by the number of CPUs (when possible)")
     parser.add_argument("-n", "--procs-to-show", type=int, default=0, dest="n_procs", help="Number of processes to show when printing the top consuming processes. 0 disables this feature (default: 0)")
-    parser.add_argument("-o", "--output-format", dest="output_format", default=None, help="Output format (e.g., mp-text, multi-line)")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
@@ -171,13 +170,7 @@ async def main(forcedargs=None):
         ],
         "take_into_account_cpus": args.percpu,
         "n_procs_to_show": max(0, args.n_procs),
-        "output_format": "mp-text",
-        "output_format_set": False,
     }
-
-    if args.output_format is not None:
-        config["output_format_set"] = True
-        config["output_format"] = args.output_format
 
     if args.warning:
         w_ranges = get_threshold(args.warning)
@@ -265,8 +258,7 @@ async def main(forcedargs=None):
     perfdata_str = " ".join(perfdata_list)
     first_line = state_names[overall_state] + " - " + summary + " | " + perfdata_str
 
-    if config["output_format"] == "multi-line" or config["n_procs_to_show"] > 0:
-        infomsg("\n".join(subcheck_details))
+    infomsg("\n".join(subcheck_details))
 
     exitnagios(state_names[overall_state], first_line)
 
