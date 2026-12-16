@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
 import argparse
 import asyncio
@@ -9,6 +10,50 @@ import socket
 import ssl
 import sys
 import time
+
+# -------------------------------------------------------------------------------
+
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
 
 STATE_OK = 0
 STATE_WARNING = 1
@@ -49,24 +94,8 @@ DEFAULT_NNTP_PORT = 119
 DEFAULT_NNTPS_PORT = 563
 DEFAULT_CLAMD_PORT = 3310
 
-verbosity = 0
 socket_timeout = DEFAULT_SOCKET_TIMEOUT
 address_family = socket.AF_UNSPEC
-
-
-def infomsg(msg):
-    print(msg)
-
-
-def exitnagios(state, message):
-    print(message)
-    sys.exit(state)
-
-
-def setcandebug(debug):
-    global verbosity
-    if debug:
-        verbosity = 1
 
 
 def is_intpos(val):
@@ -240,6 +269,9 @@ def check_cert_lifetime(ssl_object, warn_days, crit_days):
         return STATE_OK
     except Exception:
         return STATE_UNKNOWN
+
+
+# -------------------------------------------------------------------------------
 
 
 def parse_args(forcedargs=None):
@@ -469,9 +501,8 @@ async def main(forcedargs=None):
         config["output_format_set"] = True
         config["output_format"] = args.output_format
 
-    if verbosity > 0:
-        infomsg("Using service " + config["service"])
-        infomsg("Port: " + str(config["server_port"]))
+    infomsg("Using service " + config["service"])
+    infomsg("Port: " + str(config["server_port"]))
 
     if config["protocol"] == socket.IPPROTO_UDP and not (config["server_expect"] and config["send"]):
         exitnagios(STATE_UNKNOWN, "With UDP checks, a send/expect string must be specified.")
@@ -660,5 +691,9 @@ async def main(forcedargs=None):
     mp_exit(overall)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     asyncio.run(main())
+
+# -------------------------------------------------------------------------------
