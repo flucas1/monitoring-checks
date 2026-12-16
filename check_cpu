@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 
 import argparse
+import asyncio
 import os
 import platform
 import re
 import sys
-import time
-from typing import Any, Dict, List, Optional, Tuple
+import typing
 
 # Nagios exit states
 STATE_OK = 0
@@ -26,8 +26,23 @@ DELAY_MAX = 3600
 COUNT_DEFAULT = 1
 COUNT_MAX = 3600
 
+program_name = "check_cpu"
 
-def parse_threshold(spec: Optional[str]) -> Optional[Dict[str, Any]]:
+
+def infomsg(msg: str) -> None:
+    print(msg)
+
+
+def exitnagios(status: int, message: str) -> None:
+    print(STATE_TEXT.get(status, "UNKNOWN") + ": " + message)
+    sys.exit(status)
+
+
+def setcandebug(debug: bool) -> None:
+    pass
+
+
+def parse_threshold(spec: typing.Optional[str]) -> typing.Optional[typing.Dict[str, typing.Any]]:
     """Parses Nagios threshold syntax (e.g., '85%', '10:85%', '@10:20%', '~:85%')."""
     if spec is None:
         return None
@@ -37,7 +52,7 @@ def parse_threshold(spec: Optional[str]) -> Optional[Dict[str, Any]]:
         raise ValueError("Threshold must be expressed as a percentage")
     cleaned = cleaned[:-1]
 
-    tr: Dict[str, Any] = {
+    tr: typing.Dict[str, typing.Any] = {
         "start": 0.0,
         "end": float("inf"),
         "start_infinity": False,
@@ -72,7 +87,7 @@ def parse_threshold(spec: Optional[str]) -> Optional[Dict[str, Any]]:
     return tr
 
 
-def check_threshold(tr: Dict[str, Any], value: float) -> bool:
+def check_threshold(tr: typing.Dict[str, typing.Any], value: float) -> bool:
     """Returns True if the value violates the threshold (triggers alert)."""
     no = False
     yes = True
@@ -94,7 +109,7 @@ def check_threshold(tr: Dict[str, Any], value: float) -> bool:
     return no
 
 
-def get_status(value: float, warning: Optional[Dict[str, Any]], critical: Optional[Dict[str, Any]]) -> int:
+def get_status(value: float, warning: typing.Optional[typing.Dict[str, typing.Any]], critical: typing.Optional[typing.Dict[str, typing.Any]]) -> int:
     if critical and check_threshold(critical, value):
         return STATE_CRITICAL
     if warning and check_threshold(warning, value):
@@ -102,45 +117,46 @@ def get_status(value: float, warning: Optional[Dict[str, Any]], critical: Option
     return STATE_OK
 
 
-def read_sysfs_file(path: str) -> Optional[str]:
+async def read_sysfs_file(path: str) -> typing.Optional[str]:
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return f.read().strip()
+        async with await asyncio.open(path, "r", encoding="utf-8") as f:
+            return (await f.read()).strip()
     except OSError:
         return None
 
 
 def freq_to_string(khz: int) -> str:
     if khz >= 1_000_000:
-        return f"{khz / 1_000_000:.2f} GHz"
+        return str(round(khz / 1_000_000, 2)) + " GHz"
     if khz >= 1_000:
-        return f"{khz / 1_000:.2f} MHz"
-    return f"{khz} kHz"
+        return str(round(khz / 1_000, 2)) + " MHz"
+    return str(khz) + " kHz"
 
 
 def duration_to_string(ns: int) -> str:
     if ns >= 1_000_000:
-        return f"{ns / 1_000_000:.2f} ms"
+        return str(round(ns / 1_000_000, 2)) + " ms"
     if ns >= 1_000:
-        return f"{ns / 1_000:.2f} us"
-    return f"{ns} ns"
+        return str(round(ns / 1_000, 2)) + " us"
+    return str(ns) + " ns"
 
 
-def parse_cpuinfo() -> Dict[str, str]:
-    info: Dict[str, str] = {}
+async def parse_cpuinfo() -> typing.Dict[str, str]:
+    info: typing.Dict[str, str] = {}
     try:
-        with open("/proc/cpuinfo", "r", encoding="utf-8") as f:
-            for line in f:
-                if ":" in line:
-                    k, v = [part.strip() for part in line.split(":", 1)]
-                    if k not in info:
-                        info[k] = v
+        async with await asyncio.open("/proc/cpuinfo", "r", encoding="utf-8") as f:
+            content = await f.read()
+        for line in content.splitlines():
+            if ":" in line:
+                k, v = [part.strip() for part in line.split(":", 1)]
+                if k not in info:
+                    info[k] = v
     except OSError:
         pass
     return info
 
 
-def get_cpu_topology() -> Tuple[int, int, int]:
+async def get_cpu_topology() -> typing.Tuple[int, int, int]:
     """Returns (sockets, cores_per_socket, threads_per_core)."""
     cpu_base = "/sys/devices/system/cpu"
     sockets = set()
@@ -152,8 +168,8 @@ def get_cpu_topology() -> Tuple[int, int, int]:
             if re.match(r"^cpu\d+$", entry):
                 logical_cpus += 1
                 topo_dir = os.path.join(cpu_base, entry, "topology")
-                pkg_id = read_sysfs_file(os.path.join(topo_dir, "physical_package_id"))
-                core_id = read_sysfs_file(os.path.join(topo_dir, "core_id"))
+                pkg_id = await read_sysfs_file(os.path.join(topo_dir, "physical_package_id"))
+                core_id = await read_sysfs_file(os.path.join(topo_dir, "core_id"))
                 if pkg_id is not None:
                     sockets.add(pkg_id)
                 if pkg_id is not None and core_id is not None:
@@ -166,15 +182,15 @@ def get_cpu_topology() -> Tuple[int, int, int]:
     return nsockets, ncores_per_socket, nthreads_per_core
 
 
-def cpu_desc_summary() -> None:
+async def cpu_desc_summary() -> None:
     def print_kv(key: str, val: object) -> None:
-        print(f"{key:<30}{val}")
+        infomsg(key.ljust(30) + str(val))
 
-    print("-= CPU Characteristics =-")
+    infomsg("-= CPU Characteristics =-")
     arch = platform.machine() or "unknown"
     print_kv("Architecture:", arch)
 
-    info = parse_cpuinfo()
+    info = await parse_cpuinfo()
     flags = info.get("flags", "").split()
     modes = []
     if arch in ("i386", "i486", "i586", "i686", "x86_64") or "lm" in flags:
@@ -190,7 +206,7 @@ def cpu_desc_summary() -> None:
     ncpus = os.cpu_count() or 1
     print_kv("CPU(s):", ncpus)
 
-    nsockets, ncores, nthreads = get_cpu_topology()
+    nsockets, ncores, nthreads = await get_cpu_topology()
     print_kv("Thread(s) per core:", nthreads)
     print_kv("Core(s) per socket:", ncores)
     print_kv("Socket(s):", nsockets)
@@ -201,45 +217,45 @@ def cpu_desc_summary() -> None:
     print_kv("Model name:", info.get("model name", "unknown"))
 
     for cpu in range(ncpus):
-        print(f"-CPU{cpu}-")
-        cpu_dir = f"/sys/devices/system/cpu/cpu{cpu}"
+        infomsg("-CPU" + str(cpu) + "-")
+        cpu_dir = "/sys/devices/system/cpu/cpu" + str(cpu)
         online_path = os.path.join(cpu_dir, "online")
         hot_pluggable = os.path.exists(online_path)
         if hot_pluggable:
-            online_val = read_sysfs_file(online_path)
+            online_val = await read_sysfs_file(online_path)
             status_str = "yes (online)" if online_val == "1" else "yes (offline)"
         else:
             status_str = "no"
         print_kv("CPU is Hot Pluggable:", status_str)
 
         cpufreq_dir = os.path.join(cpu_dir, "cpufreq")
-        latency = read_sysfs_file(os.path.join(cpufreq_dir, "cpuinfo_transition_latency"))
+        latency = await read_sysfs_file(os.path.join(cpufreq_dir, "cpuinfo_transition_latency"))
         if latency and latency.isdigit() and int(latency) > 0:
             print_kv("Maximum Transition Latency:", duration_to_string(int(latency)))
 
-        cur_freq = read_sysfs_file(os.path.join(cpufreq_dir, "scaling_cur_freq"))
+        cur_freq = await read_sysfs_file(os.path.join(cpufreq_dir, "scaling_cur_freq"))
         if cur_freq and cur_freq.isdigit() and int(cur_freq) > 0:
             print_kv("Current CPU Frequency:", freq_to_string(int(cur_freq)))
 
-        avail_freqs = read_sysfs_file(os.path.join(cpufreq_dir, "scaling_available_frequencies"))
+        avail_freqs = await read_sysfs_file(os.path.join(cpufreq_dir, "scaling_available_frequencies"))
         if avail_freqs:
             formatted_freqs = " ".join(freq_to_string(int(f)) for f in avail_freqs.split() if f.isdigit())
-            print_kv("Available CPU Frequencies:", f"{formatted_freqs} ")
+            print_kv("Available CPU Frequencies:", formatted_freqs + " ")
 
-        min_freq = read_sysfs_file(os.path.join(cpufreq_dir, "cpuinfo_min_freq"))
-        max_freq = read_sysfs_file(os.path.join(cpufreq_dir, "cpuinfo_max_freq"))
+        min_freq = await read_sysfs_file(os.path.join(cpufreq_dir, "cpuinfo_min_freq"))
+        max_freq = await read_sysfs_file(os.path.join(cpufreq_dir, "cpuinfo_max_freq"))
         if min_freq and max_freq and min_freq.isdigit() and max_freq.isdigit():
-            print_kv("Hardware Limits:", f"{freq_to_string(int(min_freq))} - {freq_to_string(int(max_freq))}")
+            print_kv("Hardware Limits:", freq_to_string(int(min_freq)) + " - " + freq_to_string(int(max_freq)))
 
-        gov = read_sysfs_file(os.path.join(cpufreq_dir, "scaling_governor"))
+        gov = await read_sysfs_file(os.path.join(cpufreq_dir, "scaling_governor"))
         if gov:
             print_kv("CPU Freq Current Governor:", gov)
 
-        avail_govs = read_sysfs_file(os.path.join(cpufreq_dir, "scaling_available_governors"))
+        avail_govs = await read_sysfs_file(os.path.join(cpufreq_dir, "scaling_available_governors"))
         if avail_govs:
             print_kv("CPU Freq Available Governors:", avail_govs)
 
-        driver = read_sysfs_file(os.path.join(cpufreq_dir, "scaling_driver"))
+        driver = await read_sysfs_file(os.path.join(cpufreq_dir, "scaling_driver"))
         if driver:
             print_kv("CPU Freq Driver:", driver)
 
@@ -249,46 +265,40 @@ def cpu_desc_summary() -> None:
         print_kv("Virtualization:", "AMD-V")
 
 
-def cpu_stats_get_time(ncpus: int) -> List[Dict[str, Any]]:
-    stats: List[Dict[str, Any]] = []
+async def cpu_stats_get_time(ncpus: int) -> typing.List[typing.Dict[str, typing.Any]]:
+    stats: typing.List[typing.Dict[str, typing.Any]] = []
     try:
-        with open("/proc/stat", "r", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("cpu"):
-                    parts = line.split()
-                    name = parts[0]
-                    vals = [int(x) for x in parts[1:9]]
-                    while len(vals) < 8:
-                        vals.append(0)
-                    stats.append(
-                        {
-                            "cpuname": name,
-                            "user": vals[0],
-                            "nice": vals[1],
-                            "system": vals[2],
-                            "idle": vals[3],
-                            "iowait": vals[4],
-                            "irq": vals[5],
-                            "softirq": vals[6],
-                            "steal": vals[7],
-                        }
-                    )
-                    if len(stats) >= ncpus:
-                        break
+        async with await asyncio.open("/proc/stat", "r", encoding="utf-8") as f:
+            content = await f.read()
+        for line in content.splitlines():
+            if line.startswith("cpu"):
+                parts = line.split()
+                name = parts[0]
+                vals = [int(x) for x in parts[1:9]]
+                while len(vals) < 8:
+                    vals.append(0)
+                stats.append(
+                    {
+                        "cpuname": name,
+                        "user": vals[0],
+                        "nice": vals[1],
+                        "system": vals[2],
+                        "idle": vals[3],
+                        "iowait": vals[4],
+                        "irq": vals[5],
+                        "softirq": vals[6],
+                        "steal": vals[7],
+                    }
+                )
+                if len(stats) >= ncpus:
+                    break
     except OSError as exc:
-        print(f"UNKNOWN: failed to read /proc/stat: {exc}", file=sys.stderr)
-        sys.exit(STATE_UNKNOWN)
+        exitnagios(STATE_UNKNOWN, "failed to read /proc/stat: " + str(exc))
 
     return stats
 
 
-def plugin_error(status: int, message: str) -> None:
-    print(f"{STATE_TEXT.get(status, 'UNKNOWN')}: {message}", file=sys.stderr)
-    sys.exit(status)
-
-
-def main() -> int:
-
+def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="This plugin checks the CPU (user mode) utilization")
 
     parser.add_argument("-m", "--no-cpu-model", action="store_false", dest="cpu_model", default=True, help="do not display the CPU model in the output message")
@@ -298,19 +308,29 @@ def main() -> int:
     parser.add_argument("-v", "--verbose", action="store_true", default=False, help="show details for command-line debugging (Nagios may truncate output)")
     parser.add_argument("-i", "--cpuinfo", action="store_true", default=False, help="show the CPU characteristics (for debugging)")
     parser.add_argument("-V", "--version", action="store_true", help="output version information and exit")
+    parser.add_argument("-d", "--debug", action="store_true", default=False, help="enable debug mode")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
-    args = parser.parse_args()
+    if forcedargs is not None:
+        args = parser.parse_args(forcedargs)
+    else:
+        args = parser.parse_args()
+    return args
+
+
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
     if args.version:
-        print(program_name)
+        infomsg(program_name)
         return STATE_OK
 
     if not os.path.isdir("/sys"):
-        plugin_error(STATE_UNKNOWN, "/sys filesystem is not mounted")
+        exitnagios(STATE_UNKNOWN, "/sys filesystem is not mounted")
 
     if args.cpuinfo:
-        cpu_desc_summary()
+        await cpu_desc_summary()
         return STATE_UNKNOWN
 
     try:
@@ -326,19 +346,19 @@ def main() -> int:
         try:
             delay = int(args.positional[0])
         except ValueError:
-            plugin_error(STATE_UNKNOWN, "failed to parse argument")
+            exitnagios(STATE_UNKNOWN, "failed to parse argument")
         if delay < 1:
-            plugin_error(STATE_UNKNOWN, "delay must be positive integer")
+            exitnagios(STATE_UNKNOWN, "delay must be positive integer")
         elif delay > DELAY_MAX:
-            plugin_error(STATE_UNKNOWN, f"too large delay value (greater than {DELAY_MAX})")
+            exitnagios(STATE_UNKNOWN, "too large delay value (greater than " + str(DELAY_MAX) + ")")
 
     if len(args.positional) >= 2:
         try:
             count = int(args.positional[1])
         except ValueError:
-            plugin_error(STATE_UNKNOWN, "failed to parse argument")
+            exitnagios(STATE_UNKNOWN, "failed to parse argument")
         if count > COUNT_MAX:
-            plugin_error(STATE_UNKNOWN, f"too large count value (greater than {COUNT_MAX})")
+            exitnagios(STATE_UNKNOWN, "too large count value (greater than " + str(COUNT_MAX) + ")")
 
     if len(args.positional) > 2:
         return STATE_UNKNOWN
@@ -353,7 +373,7 @@ def main() -> int:
     ratio = [1] * ncpus
     debt = [0] * ncpus  # handle idle ticks running backwards
 
-    cpuv_prev = cpu_stats_get_time(ncpus)
+    cpuv_prev = await cpu_stats_get_time(ncpus)
     ncpus = len(cpuv_prev)
 
     for c in range(ncpus):
@@ -369,8 +389,8 @@ def main() -> int:
             didle[c] = 1
 
     for _ in range(1, count):
-        time.sleep(delay)
-        cpuv_curr = cpu_stats_get_time(ncpus)
+        await asyncio.sleep(delay)
+        cpuv_curr = await cpu_stats_get_time(ncpus)
 
         for c in range(ncpus):
             duser[c] = (cpuv_curr[c]["user"] - cpuv_prev[c]["user"]) + (cpuv_curr[c]["nice"] - cpuv_prev[c]["nice"])
@@ -394,7 +414,7 @@ def main() -> int:
 
             cpuname = cpuv_curr[c]["cpuname"] or "n/a"
             if args.verbose:
-                print(f"{cpuname}_user={100.0 * duser[c] / ratio[c]:.1f}%, {cpuname}_system={100.0 * dsystem[c] / ratio[c]:.1f}%, {cpuname}_idle={100.0 * didle[c] / ratio[c]:.1f}%, {cpuname}_iowait={100.0 * diowait[c] / ratio[c]:.1f}%, {cpuname}_steal={100.0 * dsteal[c] / ratio[c]:.1f}%")
+                infomsg(cpuname + "_user=" + str(round(100.0 * duser[c] / ratio[c], 1)) + "%, " + cpuname + "_system=" + str(round(100.0 * dsystem[c] / ratio[c], 1)) + "%, " + cpuname + "_idle=" + str(round(100.0 * didle[c] / ratio[c], 1)) + "%, " + cpuname + "_iowait=" + str(round(100.0 * diowait[c] / ratio[c], 1)) + "%, " + cpuname + "_steal=" + str(round(100.0 * dsteal[c] / ratio[c], 1)) + "%")
 
         cpuv_prev = cpuv_curr
 
@@ -408,19 +428,19 @@ def main() -> int:
 
     cpu_model_str = ""
     if args.cpu_model:
-        model_name = parse_cpuinfo().get("model name", "unknown")
-        cpu_model_str = f"({model_name}) "
+        model_name = (await parse_cpuinfo()).get("model name", "unknown")
+        cpu_model_str = "(" + model_name + ") "
 
     perfdata = []
     for c in range(ncpus):
         cpuname = cpuv_prev[c]["cpuname"]
         if cpuname:
-            perfdata.append(f" {cpuname}_user={100.0 * duser[c] / ratio[c]:.1f}% {cpuname}_system={100.0 * dsystem[c] / ratio[c]:.1f}% {cpuname}_idle={100.0 * didle[c] / ratio[c]:.1f}% {cpuname}_iowait={100.0 * diowait[c] / ratio[c]:.1f}% {cpuname}_steal={100.0 * dsteal[c] / ratio[c]:.1f}%")
+            perfdata.append(" " + cpuname + "_user=" + str(round(100.0 * duser[c] / ratio[c], 1)) + "% " + cpuname + "_system=" + str(round(100.0 * dsystem[c] / ratio[c], 1)) + "% " + cpuname + "_idle=" + str(round(100.0 * didle[c] / ratio[c], 1)) + "% " + cpuname + "_iowait=" + str(round(100.0 * diowait[c] / ratio[c], 1)) + "% " + cpuname + "_steal=" + str(round(100.0 * dsteal[c] / ratio[c], 1)) + "%")
 
-    print(f"{cpu_model_str}{STATE_TEXT[status]} - cpu user {cpu_perc:.1f}% |{''.join(perfdata)}")
+    infomsg(cpu_model_str + STATE_TEXT[status] + " - cpu user " + str(round(cpu_perc, 1)) + "% |" + "".join(perfdata))
 
     return status
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(asyncio.run(main()))
