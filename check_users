@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+from collections import Counter
 import os
 import subprocess
 import sys
@@ -174,22 +175,21 @@ def main():
         sys.exit(STATE_UNKNOWN)
 
     num_users = len(logged_in_users)
-    unique_users = sorted(set(logged_in_users))
-    users_csv = ", ".join(unique_users) if unique_users else "none"
+    user_counts = Counter(logged_in_users)
+    formatted_users = [f"{user} ({count})" if count > 1 else user for user, count in sorted(user_counts.items())]
+    users_csv = ", ".join(formatted_users) if formatted_users else "none"
 
     if crit_range is not None and check_violation(num_users, crit_range):
         status = STATE_CRITICAL
         state_str = "CRITICAL"
-        detail = f"{num_users} users currently logged in: {users_csv}. This violates the critical threshold"
     elif warn_range is not None and check_violation(num_users, warn_range):
         status = STATE_WARNING
         state_str = "WARNING"
-        detail = f"{num_users} users currently logged in: {users_csv}. This violates the warning threshold"
     else:
         status = STATE_OK
         state_str = "OK"
-        detail = f"{num_users} users currently logged in: {users_csv}"
 
+    detail = f"{num_users} users currently logged in: {users_csv}"
     perfdata = f"users={num_users};{warn_raw};{crit_raw};0"
     print(f"USERS {state_str} - {detail} | {perfdata}")
 
