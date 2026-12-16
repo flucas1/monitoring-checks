@@ -269,34 +269,6 @@ def build_other_updates_subcheck(packages_available, packages_list, packages_war
     return sc_other_updates
 
 
-def mp_exit(subchecks, ok_summary):
-    overall_state = STATE_OK
-    for sc in subchecks:
-        overall_state = max(overall_state, sc["state"])
-
-    perf_items = []
-    details = []
-    for sc in subchecks:
-        for pd in sc["perfdata"]:
-            perf_items.append(pd["label"] + "=" + str(pd["value"]))
-        if sc["output"]:
-            details.append(sc["output"])
-
-    if overall_state == STATE_OK:
-        summary_line = ok_summary
-    else:
-        summary_line = "; ".join(line.splitlines()[0] for line in details if line)
-    perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
-
-    msg = summary_line + perf_suffix
-    for sc in subchecks:
-        extra_lines = sc["output"].splitlines()[1:]
-        for line in extra_lines:
-            msg += "\n" + line
-
-    exitnagios(STATE_NAMES[overall_state], msg)
-
-
 # -------------------------------------------------------------------------------
 
 
@@ -407,7 +379,31 @@ async def main(forcedargs=None):
     else:
         ok_summary = str(packages_available) + " pending updates"
 
-    mp_exit(subchecks, ok_summary)
+    overall_state = STATE_OK
+    for sc in subchecks:
+        overall_state = max(overall_state, sc["state"])
+
+    perf_items = []
+    details = []
+    for sc in subchecks:
+        for pd in sc["perfdata"]:
+            perf_items.append(pd["label"] + "=" + str(pd["value"]))
+        if sc["output"]:
+            details.append(sc["output"])
+
+    if overall_state == STATE_OK:
+        summary_line = ok_summary
+    else:
+        summary_line = "; ".join(line.splitlines()[0] for line in details if line)
+    perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
+
+    msg = summary_line + perf_suffix
+    for sc in subchecks:
+        extra_lines = sc["output"].splitlines()[1:]
+        for line in extra_lines:
+            msg += "\n" + line
+
+    exitnagios(STATE_NAMES[overall_state], msg)
 
 
 # -------------------------------------------------------------------------------
