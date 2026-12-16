@@ -248,7 +248,7 @@ def mp_exit(overall):
         summary = overall["ok_summary"] + " - " + " - ".join(outputs)
 
     perf_output = " | " + " ".join(perfdata_list) if perfdata_list else ""
-    exitnagios(state_str, service_prefix + " " + state_str + " - " + summary + perf_output)
+    exitnagios(state_str, summary + perf_output)
 
 
 def check_cert_lifetime(ssl_object, warn_days, crit_days):
