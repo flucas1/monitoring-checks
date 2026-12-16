@@ -367,7 +367,7 @@ def mp_exit(overall):
     detail_text = "; ".join(summaries) if summaries else overall["ok_summary"]
     perf_text = " ".join(format_perfdata(pd) for pd in all_perfdata)
 
-    header = "DISK " + state_str + " - " + (summaries[0] if summaries else overall["ok_summary"])
+    header = summaries[0] if summaries else overall["ok_summary"]
     lines = [header] + summaries[1:]
     body = "\n".join(lines)
     if perf_text:
