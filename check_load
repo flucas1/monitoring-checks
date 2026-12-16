@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 
 import argparse
+import asyncio
 import os
-import subprocess
 import sys
 import typing
 
@@ -11,6 +11,22 @@ STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
+
+DEBUG = False
+
+
+def infomsg(msg: str) -> None:
+    print(msg)
+
+
+def exitnagios(state: int, msg: str) -> None:
+    print(msg)
+    sys.exit(state)
+
+
+def setcandebug(debug: bool) -> None:
+    global DEBUG
+    DEBUG = debug
 
 
 def is_violated(threshold_end: typing.Optional[float], value: float) -> bool:
@@ -42,8 +58,7 @@ def get_threshold(arg: str) -> typing.List[float]:
             break
 
     if not parsed_values:
-        print("Warning/Critical threshold must be float or float triplet!", file=sys.stderr)
-        sys.exit(STATE_UNKNOWN)
+        exitnagios(STATE_UNKNOWN, "UNKNOWN - Warning/Critical threshold must be float or float triplet!")
 
     # Fill remaining slots with the last parsed value (matches C behavior)
     while len(parsed_values) < 3:
@@ -52,56 +67,73 @@ def get_threshold(arg: str) -> typing.List[float]:
     return parsed_values
 
 
-def get_top_consuming_processes(n_procs_to_show: int) -> typing.Tuple[bool, typing.List[str]]:
+async def get_top_consuming_processes(n_procs_to_show: int) -> typing.Tuple[bool, typing.List[str]]:
     """
     Retrieve the top CPU-consuming processes using `ps`.
     Returns (success, lines_including_header).
     """
     try:
         # Cross-platform POSIX-compatible ps command sorted by %CPU descending
-        cmd = ["ps", "-eo", "pid,user,pcpu,pmem,vsz,rss,stat,time,comm", "--sort=-pcpu"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        cmdline = ["/usr/bin/ps", "-eo", "pid,user,pcpu,pmem,vsz,rss,stat,time,comm", "--sort=-pcpu"]
+        process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, _ = await process.communicate()
 
-        if proc.returncode != 0:
+        if process.returncode != 0:
             # Fallback for BSD/macOS where --sort is unsupported
-            cmd_bsd = ["ps", "-axo", "pid,user,%cpu,%mem,vsz,rss,state,time,comm", "-r"]
-            proc = subprocess.run(cmd_bsd, capture_output=True, text=True, check=False)
+            cmdline = ["/bin/ps", "-axo", "pid,user,%cpu,%mem,vsz,rss,state,time,comm", "-r"]
+            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout, _ = await process.communicate()
 
-        if proc.returncode != 0:
-            print(f"'{' '.join(cmd)}' exited with non-zero status.", file=sys.stderr)
+        if process.returncode != 0:
+            infomsg("'" + " ".join(cmdline) + "' exited with non-zero status.")
             return False, []
 
-        lines = [line for line in proc.stdout.splitlines() if line.strip()]
+        lines = [line for line in stdout.decode().splitlines() if line.strip()]
         if len(lines) < 2:
-            print("Some error occurred getting procs list.", file=sys.stderr)
+            infomsg("Some error occurred getting procs list.")
             return False, []
 
         lines_to_show = min(len(lines), n_procs_to_show + 1)
         return True, lines[:lines_to_show]
 
     except Exception as exc:
-        print(f"Error running ps command: {exc}", file=sys.stderr)
+        infomsg("Error running ps command: " + str(exc))
         return False, []
 
 
 def format_perfdata(label: str, value: float, threshold: typing.Optional[typing.Dict[str, typing.Any]] = None) -> str:
-    warn_str = f"{threshold['warning']:g}" if (threshold and threshold["warning_is_set"] and threshold["warning"] is not None) else ""
-    crit_str = f"{threshold['critical']:g}" if (threshold and threshold["critical_is_set"] and threshold["critical"] is not None) else ""
-    return f"{label}={value:.3f};{warn_str};{crit_str};0;"
+    warn_str = ""
+    crit_str = ""
+    if threshold and threshold["warning_is_set"] and threshold["warning"] is not None:
+        warn_str = "%.g" % threshold["warning"]
+    if threshold and threshold["critical_is_set"] and threshold["critical"] is not None:
+        crit_str = "%.g" % threshold["critical"]
+    return label + "=" + "%.3f" % value + ";" + warn_str + ";" + crit_str + ";0;"
 
 
-def process_arguments(argv: typing.List[str]) -> typing.Dict[str, typing.Any]:
+def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="This plugin tests the current system load average.")
 
     parser.add_argument("-w", "--warning", dest="warning", help="Exit with WARNING status if load average exceeds WLOADn")
-    parser.add_argument("-c", "--critical", dest="critical", help='Exit with CRITICAL status if load average exceeds CLOADn (same format as "uptime" and "w")')
+    parser.add_argument("-c", "--critical", dest="critical", help="Exit with CRITICAL status if load average exceeds CLOADn (same format as \"uptime\" and \"w\")")
     parser.add_argument("-r", "--percpu", action="store_true", dest="percpu", help="Divide the load averages by the number of CPUs (when possible)")
     parser.add_argument("-n", "--procs-to-show", type=int, default=0, dest="n_procs", help="Number of processes to show when printing the top consuming processes. 0 disables this feature (default: 0)")
-    parser.add_argument("--output-format", dest="output_format", default=None, help="Output format (e.g., mp-text, multi-line)")
+    parser.add_argument("-o", "--output-format", dest="output_format", default=None, help="Output format (e.g., mp-text, multi-line)")
     parser.add_argument("-V", "--version", action="store_true", help="Print version information")
+    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug mode")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
-    args = parser.parse_args(argv)
+    if forcedargs is not None:
+        args = parser.parse_args(forcedargs)
+    else:
+        args = parser.parse_args()
+
+    return args
+
+
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
     config: typing.Dict[str, typing.Any] = {
         "th_load": [
@@ -145,17 +177,10 @@ def process_arguments(argv: typing.List[str]) -> typing.Dict[str, typing.Any]:
             config["th_load"][i]["critical"] = c_ranges[i]
             config["th_load"][i]["critical_is_set"] = True
 
-    return config
-
-
-def main() -> None:
-    config = process_arguments(sys.argv[1:])
-
     try:
         load_values = os.getloadavg()
     except (OSError, AttributeError):
-        print("UNKNOWN - Failed to retrieve load values")
-        sys.exit(STATE_UNKNOWN)
+        exitnagios(STATE_UNKNOWN, "UNKNOWN - Failed to retrieve load values")
 
     overall_state = STATE_OK
     perfdata_list: typing.List[str] = []
@@ -166,7 +191,7 @@ def main() -> None:
 
     if is_using_scaled_load_values and numcpus is not None:
         scaled_la = [val / numcpus for val in load_values]
-        summary = f"Scaled Load ({numcpus} CPUs): 1m: {load_values[0]:.2f} - 5m: {load_values[1]:.2f} - 15m: {load_values[2]:.2f}"
+        summary = "Scaled Load (" + str(numcpus) + " CPUs): 1m: " + "%.2f" % load_values[0] + " - 5m: " + "%.2f" % load_values[1] + " - 15m: " + "%.2f" % load_values[2]
 
         labels = ["scaled_load1", "scaled_load5", "scaled_load15"]
         periods = ["1 Minute", "5 Minutes", "15 Minutes"]
@@ -176,9 +201,9 @@ def main() -> None:
             state = evaluate_threshold(config["th_load"][i], scaled_la[i])
             overall_state = max(overall_state, state)
             perfdata_list.append(format_perfdata(labels[i], scaled_la[i], config["th_load"][i]))
-            subcheck_details.append(f"  {periods[i]}: {scaled_la[i]:.2f}")
+            subcheck_details.append("  " + periods[i] + ": " + "%.2f" % scaled_la[i])
     else:
-        summary = f"Load: 1m: {load_values[0]:.2f} - 5m: {load_values[1]:.2f} - 15m: {load_values[2]:.2f}"
+        summary = "Load: 1m: " + "%.2f" % load_values[0] + " - 5m: " + "%.2f" % load_values[1] + " - 15m: " + "%.2f" % load_values[2]
 
     # Always report total load subchecks & perfdata
     total_labels = ["load1", "load5", "load15"]
@@ -192,12 +217,12 @@ def main() -> None:
             perfdata_list.append(format_perfdata(total_labels[i], load_values[i], config["th_load"][i]))
         else:
             perfdata_list.append(format_perfdata(total_labels[i], load_values[i], None))
-        subcheck_details.append(f"  {periods[i]}: {load_values[i]:.2f}")
+        subcheck_details.append("  " + periods[i] + ": " + "%.2f" % load_values[i])
 
     # Optional top CPU-consuming processes
     if config["n_procs_to_show"] > 0:
-        success, top_procs = get_top_consuming_processes(config["n_procs_to_show"])
-        subcheck_details.append(f"Top {config['n_procs_to_show']} CPU time consuming processes:")
+        success, top_procs = await get_top_consuming_processes(config["n_procs_to_show"])
+        subcheck_details.append("Top " + str(config["n_procs_to_show"]) + " CPU time consuming processes:")
         if success:
             subcheck_details.extend(top_procs)
 
@@ -209,14 +234,13 @@ def main() -> None:
     }
 
     perfdata_str = " ".join(perfdata_list)
-    first_line = f"{state_names[overall_state]} - {summary} | {perfdata_str}"
+    first_line = state_names[overall_state] + " - " + summary + " | " + perfdata_str
 
-    print(first_line)
     if config["output_format"] == "multi-line" or config["n_procs_to_show"] > 0:
-        print("\n".join(subcheck_details))
+        infomsg("\n".join(subcheck_details))
 
-    sys.exit(overall_state)
+    exitnagios(overall_state, first_line)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

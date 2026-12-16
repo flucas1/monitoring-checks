@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 
+import aiofiles
 import argparse
+import asyncio
 import os
 import pwd
 import re
-import signal
-import subprocess
 import sys
+import time
 
 STATE_OK = 0
 STATE_WARNING = 1
@@ -34,15 +35,25 @@ METRIC_RSS = 2
 METRIC_CPU = 3
 METRIC_ELAPSED = 4
 
-PS_COMMAND = ["ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
+PS_COMMAND = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
 
 verbose = 0
 timeout_interval = 10
+debug = False
 
 
-def timeout_alarm_handler(signum, frame):
-    print(f"CRITICAL - Plugin timed out after {timeout_interval} seconds")
-    sys.exit(STATE_CRITICAL)
+def infomsg(msg):
+    print(msg)
+
+
+def exitnagios(msg, state):
+    print(msg)
+    sys.exit(state)
+
+
+def setcandebug(val):
+    global debug
+    debug = val
 
 
 def max_state(a, b):
@@ -124,7 +135,7 @@ def get_status(value, thresholds):
 
 def stat_exe(pid):
     try:
-        st = os.stat(f"/proc/{pid}/exe")
+        st = os.stat("/proc/" + str(pid) + "/exe")
         return st
     except OSError:
         return None
@@ -160,19 +171,31 @@ def convert_to_seconds(etime, metric):
 
     total = (days * 86400) + (hours * 3600) + (minutes * 60) + seconds
     if verbose >= 3 and metric == METRIC_ELAPSED:
-        print(f"seconds: {total}")
+        infomsg("seconds: " + str(total))
     return total
 
 
-def usage_error(msg):
-    print(f"PROCS UNKNOWN: {msg}")
-    sys.exit(STATE_UNKNOWN)
+def validate_arguments(config):
+    if config["options"] == 0:
+        config["options"] = ALL
+    if config["statopts"] is None:
+        config["statopts"] = ""
+    if config["prog"] is None:
+        config["prog"] = ""
+    if config["args"] is None:
+        config["args"] = ""
+    if config["fmt"] is None:
+        config["fmt"] = ""
+    if config["fails"] is None:
+        config["fails"] = ""
+    return config
 
 
-def process_arguments(argv):
-    global verbose, timeout_interval
+def parse_args(forcedargs=None):
+    if forcedargs is None:
+        forcedargs = sys.argv[1:]
 
-    normalized_argv = ["-t" if arg == "-to" else arg for arg in argv]
+    normalized_argv = ["-t" if arg == "-to" else arg for arg in forcedargs]
 
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", dest="warning_range", default=None)
@@ -190,21 +213,23 @@ def process_arguments(argv):
     parser.add_argument("-a", "--argument-array", dest="args", default=None)
     parser.add_argument("-V", "--version", action="store_true", dest="version")
     parser.add_argument("-v", "--verbose", action="count", default=0, dest="verbose")
-    parser.add_argument("--ereg-argument-array", dest="ereg_args", default=None)
-    parser.add_argument("--input-file", dest="input_filename", default=None)
+    parser.add_argument("-E", "--ereg-argument-array", dest="ereg_args", default=None)
+    parser.add_argument("-i", "--input-file", dest="input_filename", default=None)
     parser.add_argument("-k", "--no-kthreads", action="store_true", dest="kthread_filter")
     parser.add_argument("-T", "--traditional-filter", "--traditional", action="store_true", dest="usepid")
     parser.add_argument("-X", "--exclude-process", dest="exclude_progs", default=None)
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug")
     parser.add_argument("positional", nargs="*")
 
     parsed, unknown = parser.parse_known_args(normalized_argv)
     if unknown:
-        sys.exit(STATE_UNKNOWN)
+        exitnagios("PROCS UNKNOWN: unrecognized arguments: " + " ".join(unknown), STATE_UNKNOWN)
 
+    global verbose, timeout_interval
     verbose = parsed.verbose
     if parsed.timeout is not None:
         if not parsed.timeout.isdigit() or int(parsed.timeout) <= 0:
-            usage_error(f"Timeout interval must be a positive integer: {parsed.timeout}")
+            exitnagios("PROCS UNKNOWN: Timeout interval must be a positive integer: " + parsed.timeout, STATE_UNKNOWN)
         timeout_interval = int(parsed.timeout)
 
     config = {
@@ -237,13 +262,13 @@ def process_arguments(argv):
         try:
             config["ppid"] = int(parsed.ppid)
         except ValueError:
-            usage_error("Parent Process ID must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + f"PPID = {config['ppid']}"
+            exitnagios("PROCS UNKNOWN: Parent Process ID must be an integer!", STATE_UNKNOWN)
+        config["fmt"] += (", " if config["options"] else "") + "PPID = " + str(config["ppid"])
         config["options"] |= PPID
 
     if parsed.statopts is not None:
         config["statopts"] = parsed.statopts
-        config["fmt"] += (", " if config["options"] else "") + f"STATE = {config['statopts']}"
+        config["fmt"] += (", " if config["options"] else "") + "STATE = " + config["statopts"]
         config["options"] |= STAT
 
     if parsed.user is not None:
@@ -256,58 +281,57 @@ def process_arguments(argv):
                 config["uid"] = pw.pw_uid
         except KeyError:
             msg = "UID was not found" if parsed.user.isdigit() else "User name was not found"
-            usage_error(f"{msg}: {parsed.user}")
-        config["fmt"] += (", " if config["options"] else "") + f"UID = {config['uid']} ({pw.pw_name})"
+            exitnagios("PROCS UNKNOWN: " + msg + ": " + parsed.user, STATE_UNKNOWN)
+        config["fmt"] += (", " if config["options"] else "") + "UID = " + str(config["uid"]) + " (" + pw.pw_name + ")"
         config["options"] |= USER
 
     if parsed.prog is not None:
         config["prog"] = parsed.prog
-        config["fmt"] += (", " if config["options"] else "") + f"command name '{config['prog']}'"
+        config["fmt"] += (", " if config["options"] else "") + "command name '" + config["prog"] + "'"
         config["options"] |= PROG
 
     if parsed.exclude_progs is not None:
         config["exclude_progs"] = parsed.exclude_progs
-        config["fmt"] += (", " if config["options"] else "") + f"exclude progs '{config['exclude_progs']}'"
+        config["fmt"] += (", " if config["options"] else "") + "exclude progs '" + config["exclude_progs"] + "'"
         config["exclude_progs_arr"] = [p for p in parsed.exclude_progs.split(",") if p]
         config["options"] |= EXCLUDE_PROGS
 
     if parsed.args is not None:
         config["args"] = parsed.args
-        config["fmt"] += (", " if config["options"] else "") + f"args '{config['args']}'"
+        config["fmt"] += (", " if config["options"] else "") + "args '" + config["args"] + "'"
         config["options"] |= ARGS
 
     if parsed.ereg_args is not None:
         try:
             config["re_args"] = re.compile(parsed.ereg_args)
         except re.error as err:
-            print(f"PROCS UNKNOWN: Could not compile regular expression - {err}")
-            sys.exit(STATE_UNKNOWN)
+            exitnagios("PROCS UNKNOWN: Could not compile regular expression - " + str(err), STATE_UNKNOWN)
         temp_string = parsed.ereg_args.replace("|", ",")
-        config["fmt"] += (", " if config["options"] else "") + f"regex args '{temp_string}'"
+        config["fmt"] += (", " if config["options"] else "") + "regex args '" + temp_string + "'"
         config["options"] |= EREG_ARGS
 
     if parsed.rss is not None:
         try:
             config["rss"] = int(parsed.rss)
         except ValueError:
-            usage_error("RSS must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + f"RSS >= {config['rss']}"
+            exitnagios("PROCS UNKNOWN: RSS must be an integer!", STATE_UNKNOWN)
+        config["fmt"] += (", " if config["options"] else "") + "RSS >= " + str(config["rss"])
         config["options"] |= RSS
 
     if parsed.vsz is not None:
         try:
             config["vsz"] = int(parsed.vsz)
         except ValueError:
-            usage_error("VSZ must be an integer!")
-        config["fmt"] += (", " if config["options"] else "") + f"VSZ >= {config['vsz']}"
+            exitnagios("PROCS UNKNOWN: VSZ must be an integer!", STATE_UNKNOWN)
+        config["fmt"] += (", " if config["options"] else "") + "VSZ >= " + str(config["vsz"])
         config["options"] |= VSZ
 
     if parsed.pcpu is not None:
         try:
             config["pcpu"] = float(parsed.pcpu)
         except ValueError:
-            usage_error("PCPU must be a float!")
-        config["fmt"] += (", " if config["options"] else "") + f"PCPU >= {config['pcpu']:.2f}"
+            exitnagios("PROCS UNKNOWN: PCPU must be a float!", STATE_UNKNOWN)
+        config["fmt"] += (", " if config["options"] else "") + "PCPU >= " + "{:.2f}".format(config["pcpu"])
         config["options"] |= PCPU
 
     metric_map = {
@@ -318,7 +342,7 @@ def process_arguments(argv):
         "ELAPSED": METRIC_ELAPSED,
     }
     if config["metric_name"] not in metric_map:
-        usage_error("Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!")
+        exitnagios("PROCS UNKNOWN: Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!", STATE_UNKNOWN)
     config["metric"] = metric_map[config["metric_name"]]
 
     pos_idx = 0
@@ -331,7 +355,7 @@ def process_arguments(argv):
     if config["statopts"] is None and pos_idx < len(parsed.positional):
         config["statopts"] = parsed.positional[pos_idx]
         pos_idx += 1
-        config["fmt"] += (", " if config["options"] else "") + f"STATE = {config['statopts']}"
+        config["fmt"] += (", " if config["options"] else "") + "STATE = " + config["statopts"]
         config["options"] |= STAT
 
     try:
@@ -340,32 +364,16 @@ def process_arguments(argv):
             "critical": parse_range(config["critical_range"]),
         }
     except ValueError:
-        usage_error("Invalid threshold range specified")
+        exitnagios("PROCS UNKNOWN: Invalid threshold range specified", STATE_UNKNOWN)
 
     return validate_arguments(config)
 
 
-def validate_arguments(config):
-    if config["options"] == 0:
-        config["options"] = ALL
-    if config["statopts"] is None:
-        config["statopts"] = ""
-    if config["prog"] is None:
-        config["prog"] = ""
-    if config["args"] is None:
-        config["args"] = ""
-    if config["fmt"] is None:
-        config["fmt"] = ""
-    if config["fails"] is None:
-        config["fails"] = ""
-    return config
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
-
-def main(argv=None):
-    if argv is None:
-        argv = sys.argv[1:]
-
-    config = process_arguments(argv)
+    config = args
 
     mypid = os.getpid()
     myppid = os.getppid()
@@ -379,26 +387,35 @@ def main(argv=None):
         mydev = mystat.st_dev
         myino = mystat.st_ino
 
-    signal.signal(signal.SIGALRM, timeout_alarm_handler)
-    signal.alarm(config["timeout_interval"])
-
     if verbose >= 2:
-        print(f"CMD: {' '.join(PS_COMMAND)}")
+        infomsg("CMD: " + " ".join(PS_COMMAND))
 
     result = STATE_UNKNOWN
     lines = []
 
     if config["input_filename"] is None:
-        proc = subprocess.Popen(PS_COMMAND, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        stdout_data, stderr_data = proc.communicate()
+        start_time = time.monotonic()
+        cmdline = PS_COMMAND
+        process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout_data, stderr_data = await process.communicate()
+        elapsed = time.monotonic() - start_time
+        if process.returncode != 0:
+            exitnagios("PROCS UNKNOWN: ps command failed with return code " + str(process.returncode), STATE_UNKNOWN)
+        if elapsed > config["timeout_interval"]:
+            exitnagios("CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds", STATE_CRITICAL)
         if stderr_data:
-            first_err = stderr_data.splitlines()[0]
-            print(f"System call sent warnings to stderr: {first_err}")
-            sys.exit(STATE_WARNING)
-        lines = stdout_data.splitlines()
+            first_err = stderr_data.decode().splitlines()[0]
+            infomsg("System call sent warnings to stderr: " + first_err)
+            exitnagios("PROCS WARNING: " + first_err, STATE_WARNING)
+        lines = stdout_data.decode().splitlines()
     else:
-        with open(config["input_filename"], "r", encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
+        start_time = time.monotonic()
+        async with aiofiles.open(config["input_filename"], "r", encoding="utf-8", errors="replace") as f:
+            content = await f.read()
+        elapsed = time.monotonic() - start_time
+        if elapsed > config["timeout_interval"]:
+            exitnagios("CRITICAL - Plugin timed out after " + str(config["timeout_interval"]) + " seconds", STATE_CRITICAL)
+        lines = content.splitlines()
 
     kthread_ppid = 0
     warn = 0
@@ -408,12 +425,12 @@ def main(argv=None):
 
     for input_line in lines[1:]:
         if verbose >= 3:
-            print(input_line)
+            infomsg(input_line)
 
         parts = input_line.split(None, 9)
         if len(parts) < 9:
             if verbose:
-                print(f"Not parseable: {input_line}")
+                infomsg("Not parseable: " + input_line)
             continue
 
         try:
@@ -429,38 +446,38 @@ def main(argv=None):
             procargs = parts[9].strip() if len(parts) > 9 else ""
         except ValueError:
             if verbose:
-                print(f"Not parseable: {input_line}")
+                infomsg("Not parseable: " + input_line)
             continue
 
         resultsum = 0
         procseconds = convert_to_seconds(procetime, config["metric"])
 
         if verbose >= 3:
-            print(f"proc#={procs} uid={procuid} vsz={procvsz} rss={procrss} pid={procpid} ppid={procppid} pcpu={procpcpu:.2f} stat={procstat} etime={procetime} prog={procprog} args={procargs}")
+            infomsg("proc#=" + str(procs) + " uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + "{:.2f}".format(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
 
         # Ignore self
         if config["usepid"]:
             if mypid == procpid:
                 if verbose >= 3:
-                    print("not considering - is myself or gone")
+                    infomsg("not considering - is myself or gone")
                 continue
         else:
             pstat = stat_exe(procpid)
             if pstat is None or (pstat.st_dev == mydev and pstat.st_ino == myino):
                 if verbose >= 3:
-                    print("not considering - is myself or gone")
+                    infomsg("not considering - is myself or gone")
                 continue
 
         # Ignore parent
         if myppid == procpid:
             if verbose >= 3:
-                print("not considering - is parent")
+                infomsg("not considering - is parent")
             continue
 
         # Ignore our own children
         if procppid == mypid:
             if verbose >= 3:
-                print("not considering - is our child")
+                infomsg("not considering - is our child")
             continue
 
         # Ignore excluded processes by name
@@ -469,7 +486,7 @@ def main(argv=None):
                 resultsum |= EXCLUDE_PROGS
             else:
                 if verbose >= 3:
-                    print("excluding - by ignorelist")
+                    infomsg("excluding - by ignorelist")
 
         # Filter kernel threads (children of KTHREAD_PARENT)
         if config["kthread_filter"]:
@@ -478,7 +495,7 @@ def main(argv=None):
 
             if kthread_ppid == procppid:
                 if verbose >= 2:
-                    print(f"Ignore kernel thread: pid={procpid} ppid={procppid} prog={procprog} args={procargs}")
+                    infomsg("Ignore kernel thread: pid=" + str(procpid) + " ppid=" + str(procppid) + " prog=" + procprog + " args=" + procargs)
                 continue
 
         if (config["options"] & STAT) and (config["statopts"] in procstat):
@@ -507,7 +524,7 @@ def main(argv=None):
 
         procs += 1
         if verbose >= 2:
-            print(f"Matched: uid={procuid} vsz={procvsz} rss={procrss} pid={procpid} ppid={procppid} pcpu={procpcpu:.2f} stat={procstat} etime={procetime} prog={procprog} args={procargs}")
+            infomsg("Matched: uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + "{:.2f}".format(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
 
         temporary_result = STATE_OK
         if config["metric"] == METRIC_VSZ:
@@ -530,8 +547,7 @@ def main(argv=None):
                 result = max_state(result, temporary_result)
 
     if found == 0:
-        print("Unable to read output")
-        return STATE_UNKNOWN
+        exitnagios("PROCS UNKNOWN: Unable to read output", STATE_UNKNOWN)
 
     if result == STATE_UNKNOWN:
         result = STATE_OK
@@ -541,35 +557,34 @@ def main(argv=None):
 
     out = []
     if result == STATE_OK:
-        out.append(f"{config['metric_name']} OK: ")
+        out.append(config["metric_name"] + " OK: ")
     elif result == STATE_WARNING:
-        out.append(f"{config['metric_name']} WARNING: ")
+        out.append(config["metric_name"] + " WARNING: ")
         if config["metric"] != METRIC_PROCS:
-            out.append(f"{warn} warn out of ")
+            out.append(str(warn) + " warn out of ")
     elif result == STATE_CRITICAL:
-        out.append(f"{config['metric_name']} CRITICAL: ")
+        out.append(config["metric_name"] + " CRITICAL: ")
         if config["metric"] != METRIC_PROCS:
-            out.append(f"{crit} crit, {warn} warn out of ")
+            out.append(str(crit) + " crit, " + str(warn) + " warn out of ")
 
     proc_word = "process" if procs == 1 else "processes"
-    out.append(f"{procs} {proc_word}")
+    out.append(str(procs) + " " + proc_word)
 
     if config["fmt"] != "":
-        out.append(f" with {config['fmt']}")
+        out.append(" with " + config["fmt"])
 
     if verbose >= 1 and config["fails"] != "":
-        out.append(f" [{config['fails']}]")
+        out.append(" [" + config["fails"] + "]")
 
     if config["metric"] == METRIC_PROCS:
         w_str = config["warning_range"] if config["warning_range"] else ""
         c_str = config["critical_range"] if config["critical_range"] else ""
-        out.append(f" | procs={procs};{w_str};{c_str};0;")
+        out.append(" | procs=" + str(procs) + ";" + w_str + ";" + c_str + ";0;")
     else:
-        out.append(f" | procs={procs};;;0; procs_warn={warn};;;0; procs_crit={crit};;;0;")
+        out.append(" | procs=" + str(procs) + ";;;0; procs_warn=" + str(warn) + ";;;0; procs_crit=" + str(crit) + ";;;0;")
 
-    print("".join(out))
-    sys.exit(result)
+    exitnagios("".join(out), result)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    asyncio.run(main())
