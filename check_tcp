@@ -33,6 +33,10 @@ def infomsg(msg):
 
 
 def mapstatustoexitcode(status):
+    if isinstance(status, int):
+        if status in STATE_TEXT:
+            return status
+        return 4
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -48,7 +52,8 @@ def mapstatustoexitcode(status):
 
 def exitnagios(status, message):
     exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+    status_str = STATE_TEXT.get(status, str(status)) if isinstance(status, int) else status
+    print(status_str + ": " + message, flush=True)
     sys.exit(exitcode)
 
 
@@ -96,6 +101,7 @@ DEFAULT_CLAMD_PORT = 3310
 
 socket_timeout = DEFAULT_SOCKET_TIMEOUT
 address_family = socket.AF_UNSPEC
+verbosity = 0
 
 
 def is_intpos(val):
@@ -420,7 +426,8 @@ async def main(forcedargs=None):
         exitnagios(STATE_CRITICAL, "CRITICAL - Generic check_tcp called with unknown service\n")
 
     config["server_address"] = args.server_address
-    config["server_port"] = args.port
+    if args.port:
+        config["server_port"] = args.port
     config["hide_output"] = args.jail
     config["maxbytes"] = args.maxbytes
     config["delay"] = args.delay
@@ -534,13 +541,15 @@ async def main(forcedargs=None):
                 timeout=socket_timeout
             )
         else:
+            conn_kwargs = {"family": address_family}
+            if ssl_context is not None:
+                conn_kwargs["ssl"] = ssl_context
+                conn_kwargs["server_hostname"] = ssl_server_hostname
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(
                     config["server_address"],
                     config["server_port"],
-                    family=address_family,
-                    ssl=ssl_context,
-                    ssl_server_hostname=ssl_server_hostname
+                    **conn_kwargs
                 ),
                 timeout=socket_timeout
             )
