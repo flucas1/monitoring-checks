@@ -693,16 +693,19 @@ async def main(forcedargs=None):
         overall_state = max(overall_state, STATE_WARNING)
         messages.append("Server has the LI_ALARM bit set")
 
-    summary = "NTP Server seems to be OK" if overall_state == STATE_OK else ", ".join(messages)
-    if overall_state == STATE_OK and messages:
-        summary = "NTP Server seems to be OK - " + ", ".join(messages)
+    if overall_state == STATE_OK:
+        summary = "NTP Server seems to be OK"
+        if messages:
+            summary += " - " + ", ".join(messages)
+    else:
+        summary = ", ".join(messages) or "NTP Server check failed (no details provided)"
 
-    output = "NTP " + STATE_NAMES[overall_state] + ": " + summary
     if perfdata:
-        output += " | " + " ".join(perfdata)
+        output = summary + " | " + " ".join(perfdata)
+    else:
+        output = summary
 
-    infomsg(output)
-    exitnagios(STATE_NAMES[overall_state], "")
+    exitnagios(STATE_NAMES[overall_state], output)
 
 
 # -------------------------------------------------------------------------------
