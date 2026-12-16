@@ -57,24 +57,6 @@ def translate_state(value):
     return STATE_ALIASES.get(value.strip().upper())
 
 
-def print_help(timeout_interval=DEFAULT_TIMEOUT):
-    print(" -h, --help")
-    print("    Print detailed help screen")
-    print(" -t, --timeout=INTEGER")
-    print(f"    Seconds before plugin times out (default: {timeout_interval})")
-    print("    Keep timeout longer than the plugin timeout to retain CRITICAL status.")
-    print(" -T, --timeout-result=STATUS")
-    print("    Custom result on Negate timeouts; see below for STATUS definition\n")
-    print(" -o, --ok=STATUS")
-    print(" -w, --warning=STATUS")
-    print(" -c, --critical=STATUS")
-    print(" -u, --unknown=STATUS")
-    print("    STATUS can be 'OK', 'WARNING', 'CRITICAL' or 'UNKNOWN' without single")
-    print("    quotes. Numeric values are accepted. If nothing is specified, permutes")
-    print("    OK and CRITICAL.")
-    print(" -s, --substitute")
-    print("    Substitute output text as well. Will only substitute text in CAPITALS\n")
-
 def usage_error(message):
     print(f"negate: {message}", file=sys.stderr)
     sys.exit(STATE_UNKNOWN)
@@ -96,8 +78,7 @@ def process_arguments(argv):
     }
     permute = True
 
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("-h", "--help", action="store_true")
+    parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=str)
     parser.add_argument("-T", "--timeout-result", type=str)
     parser.add_argument("-o", "--ok", type=str)
@@ -111,10 +92,6 @@ def process_arguments(argv):
         args = parser.parse_args(argv)
     except SystemExit:
         usage_error("Failed to parse input")
-
-    if args.help:
-        print_help(config["timeout_interval"])
-        sys.exit(STATE_UNKNOWN)
 
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:

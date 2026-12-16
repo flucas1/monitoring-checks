@@ -220,11 +220,11 @@ async def doctlogscall(mode, proxy, hostname, apikey, validcas, ignorecerts, tim
                     problems.append(item)
                     infomsg(str(item))
         if totalfound == 0:
-            exitnagios("WARNING", "no certificates in ctlogs.dev | found=" + str(totalfound) + " duration=" + str(round(duration,2)))
+            exitnagios("WARNING", "no certificates in ctlogs.dev | found=" + str(totalfound) + " duration=" + str(round(duration, 2)))
         elif valid:
-            exitnagios("OK", "no issues found | found=" + str(totalfound) + " duration=" + str(round(duration,2)))
+            exitnagios("OK", "no issues found | found=" + str(totalfound) + " duration=" + str(round(duration, 2)))
         else:
-            exitnagios("CRITICAL", "found problems --- " + str(problems) + " | found=" + str(totalfound) + " duration=" + str(round(duration,2)))
+            exitnagios("CRITICAL", "found problems --- " + str(problems) + " | found=" + str(totalfound) + " duration=" + str(round(duration, 2)))
 
     # do not fallback here, so several calls can be chained
     # exitnagios("WARNING","ctlogs.dev does not answer properly")
@@ -271,9 +271,9 @@ async def main(forcedargs=None):
     duration = time.monotonic() - start
 
     if too_many:
-        exitnagios(timeout_status, f"too many certificates requests | found=0 duration={round(duration,2)}")
+        exitnagios(timeout_status, f"too many certificates requests | found=0 duration={round(duration, 2)}")
     else:
-        exitnagios(timeout_status, f"cannot get certificates data | found=0 duration={round(duration,2)}")
+        exitnagios(timeout_status, f"cannot get certificates data | found=0 duration={round(duration, 2)}")
 
 
 # -------------------------------------------------------------------------------

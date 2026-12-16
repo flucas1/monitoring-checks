@@ -131,7 +131,7 @@ def np_escaped_string(string):
     i = 0
     while i < len(string):
         if string[i] == "\\" and i + 1 < len(string):
-            pair = string[i : i + 2]
+            pair = string[i: i + 2]
             if pair in escapes:
                 result.append(escapes[pair])
                 i += 2
@@ -497,7 +497,7 @@ def main(argv):
         die(STATE_UNKNOWN, "Weird progname")
 
     if PROGNAME.startswith(prefix):
-        config["service"] = PROGNAME[len(prefix) :].upper()
+        config["service"] = PROGNAME[len(prefix):].upper()
 
     service = config["service"]
     if service.startswith("UDP"):

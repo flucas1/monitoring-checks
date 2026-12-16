@@ -208,7 +208,7 @@ def unpack_control_message(raw_bytes):
     if len(raw_bytes) < 12:
         return None
     flags, op, seq, status, assoc, offset, count = struct.unpack("!BBHHHHH", raw_bytes[:12])
-    data = raw_bytes[12 : 12 + count]
+    data = raw_bytes[12: 12 + count]
     return {
         "flags": flags,
         "op": op,
@@ -240,7 +240,7 @@ def print_ntp_control_message(message):
     numpeers = message["count"] // 4
     if (message["op"] & REM_RESP) and (message["op"] & OP_READSTAT):
         for i in range(numpeers):
-            chunk = message["data"][i * 4 : (i + 1) * 4]
+            chunk = message["data"][i * 4: (i + 1) * 4]
             if len(chunk) < 4:
                 break
             p_assoc, p_status = struct.unpack("!HH", chunk)
@@ -351,7 +351,7 @@ def ntp_request(config):
 
     peers = []
     for i in range(0, len(peers_raw) - (len(peers_raw) % 4), 4):
-        p_assoc, p_status = struct.unpack("!HH", peers_raw[i : i + 4])
+        p_assoc, p_status = struct.unpack("!HH", peers_raw[i: i + 4])
         peers.append({"assoc": p_assoc, "status": p_status})
 
     min_peer_sel = PEER_INCLUDED
