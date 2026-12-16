@@ -168,16 +168,7 @@ async def run_update(update_opts, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, sta
     }
 
 
-async def run_upgrade(
-    upgrade_mode,
-    do_include,
-    do_exclude,
-    do_critical,
-    upgrade_opts,
-    input_filename,
-    timeout_interval=DEFAULT_TIMEOUT_INTERVAL,
-    start_time=None,
-):
+async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_time=None):
     global stderr_warning
 
     result = {
@@ -253,16 +244,51 @@ async def run_upgrade(
     return result
 
 
-def mp_exit(overall):
-    subchecks = overall["subchecks"]
+def build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages):
+    pd_security_updates = {
+        "label": "critical_updates",
+        "value": number_of_security_updates,
+    }
+    sc_security_updates = {
+        "state": STATE_CRITICAL if number_of_security_updates > 0 else STATE_OK,
+        "output": "Security updates available: " + str(number_of_security_updates),
+        "perfdata": [pd_security_updates],
+    }
+
+    if list_packages:
+        for pkg in sorted(secpackages_list):
+            sc_security_updates["output"] += "\n" + pkg + " (security)"
+
+    return sc_security_updates
+
+
+def build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages):
+    pd_other_updates = {
+        "label": "available_upgrades",
+        "value": packages_available,
+    }
+    sc_other_updates = {
+        "state": STATE_WARNING if (packages_available >= packages_warning and not only_critical) else STATE_OK,
+        "output": "Updates available: " + str(packages_available),
+        "perfdata": [pd_other_updates],
+    }
+
+    if list_packages and not only_critical:
+        for pkg in sorted(packages_list):
+            sc_other_updates["output"] += "\n" + pkg
+
+    return sc_other_updates
+
+
+def mp_exit(subchecks, ok_summary, output_format):
     overall_state = STATE_OK
     for sc in subchecks:
         overall_state = max(overall_state, sc["state"])
 
-    if overall["output_format"] == "mp-test-json":
+    if output_format == "mp-test-json":
         payload = {
             "state": STATE_NAMES[overall_state],
-            "summary": overall["ok_summary"] if overall_state == STATE_OK else None,
+            "summary": ok_summary if overall_state == STATE_OK else None,
             "subchecks": subchecks,
         }
         exitnagios(STATE_NAMES[overall_state], json.dumps(payload, indent=2))
@@ -276,7 +302,7 @@ def mp_exit(overall):
             details.append(sc["output"])
 
     if overall_state == STATE_OK:
-        summary_line = overall["ok_summary"]
+        summary_line = ok_summary
     else:
         summary_line = "; ".join(line.splitlines()[0] for line in details if line)
     perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
@@ -334,129 +360,81 @@ async def main(forcedargs=None):
 
     signal.alarm(timeout_interval)
 
-    config = {
-        "upgrade": UPGRADE,
-        "upgrade_opts": None,
-        "do_update": False,
-        "update_opts": None,
-        "list": args.list,
-        "do_include": None,
-        "do_exclude": None,
-        "do_critical": None,
-        "only_critical": args.only_critical,
-        "input_filename": args.input_file,
-        "packages_warning": args.packages_warning,
-        "output_format_is_set": False,
-        "output_format": "default",
-    }
+    upgrade_mode = UPGRADE
+    upgrade_opts = None
+    do_update = False
+    update_opts = None
+    list_packages = args.list
+    do_include = None
+    do_exclude = None
+    do_critical = None
+    only_critical = args.only_critical
+    input_filename = args.input_file
+    packages_warning = args.packages_warning
+    output_format = "default"
 
     if args.dist_upgrade is not None:
-        config["upgrade"] = DIST_UPGRADE
+        upgrade_mode = DIST_UPGRADE
         if args.dist_upgrade != "":
-            config["upgrade_opts"] = args.dist_upgrade
+            upgrade_opts = args.dist_upgrade
 
     if args.upgrade is not None:
-        config["upgrade"] = UPGRADE
+        upgrade_mode = UPGRADE
         if args.upgrade != "":
-            config["upgrade_opts"] = args.upgrade
+            upgrade_opts = args.upgrade
 
     if args.no_upgrade:
-        config["upgrade"] = NO_UPGRADE
+        upgrade_mode = NO_UPGRADE
 
     if args.update is not None:
-        config["do_update"] = True
+        do_update = True
         if args.update != "":
-            config["update_opts"] = args.update
+            update_opts = args.update
 
     for pattern in args.include:
-        config["do_include"] = add_to_regexp(config["do_include"], pattern)
+        do_include = add_to_regexp(do_include, pattern)
 
     for pattern in args.exclude:
-        config["do_exclude"] = add_to_regexp(config["do_exclude"], pattern)
+        do_exclude = add_to_regexp(do_exclude, pattern)
 
     for pattern in args.critical:
-        config["do_critical"] = add_to_regexp(config["do_critical"], pattern)
+        do_critical = add_to_regexp(do_critical, pattern)
 
     if args.output_format is not None:
         if args.output_format not in ("default", "mp-test-json"):
             infomsg("Invalid output format: " + args.output_format)
             exitnagios("UNKNOWN", "Invalid output format: " + args.output_format)
-        config["output_format_is_set"] = True
-        config["output_format"] = args.output_format
+        output_format = args.output_format
 
-    overall = {
-        "subchecks": [],
-        "ok_summary": "",
-        "output_format": config["output_format"] if config["output_format_is_set"] else "default",
-    }
+    subchecks = []
 
-    if config["do_update"]:
-        update_result = await run_update(config["update_opts"], timeout_interval, start_time)
-        overall["subchecks"].append(update_result["sc"])
+    if do_update:
+        update_result = await run_update(update_opts, timeout_interval, start_time)
+        subchecks.append(update_result["sc"])
 
-    upgrad_res = await run_upgrade(
-        config["upgrade"],
-        config["do_include"],
-        config["do_exclude"],
-        config["do_critical"],
-        config["upgrade_opts"],
-        config["input_filename"],
-        timeout_interval,
-        start_time,
-    )
+    upgrad_res = await run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval, start_time)
 
     sc_run_upgrade = {
         "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,
         "output": "Executed apt upgrade (dry run)",
         "perfdata": [],
     }
-    overall["subchecks"].append(sc_run_upgrade)
+    subchecks.append(sc_run_upgrade)
 
     packages_available = upgrad_res["package_count"]
     number_of_security_updates = upgrad_res["security_package_count"]
     packages_list = upgrad_res["packages_list"]
     secpackages_list = upgrad_res["secpackages_list"]
 
-    pd_security_updates = {
-        "label": "critical_updates",
-        "value": number_of_security_updates,
-    }
-    sc_security_updates = {
-        "state": STATE_CRITICAL if number_of_security_updates > 0 else STATE_OK,
-        "output": "Security updates available: " + str(number_of_security_updates),
-        "perfdata": [pd_security_updates],
-    }
-
-    pd_other_updates = {
-        "label": "available_upgrades",
-        "value": packages_available,
-    }
-    sc_other_updates = {
-        "state": STATE_WARNING if (packages_available >= config["packages_warning"] and not config["only_critical"]) else STATE_OK,
-        "output": "Updates available: " + str(packages_available),
-        "perfdata": [pd_other_updates],
-    }
-
-    if config["list"]:
-        secpackages_list.sort()
-        packages_list.sort()
-
-        for pkg in secpackages_list:
-            sc_security_updates["output"] += "\n" + pkg + " (security)"
-
-        if not config["only_critical"]:
-            for pkg in packages_list:
-                sc_other_updates["output"] += "\n" + pkg
-
-    overall["subchecks"].append(sc_security_updates)
-    overall["subchecks"].append(sc_other_updates)
+    subchecks.append(build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages))
+    subchecks.append(build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages))
 
     if packages_available == 0:
-        overall["ok_summary"] = "No pending updates"
+        ok_summary = "No pending updates"
     else:
-        overall["ok_summary"] = str(packages_available) + " pending updates"
+        ok_summary = str(packages_available) + " pending updates"
 
-    mp_exit(overall)
+    mp_exit(subchecks, ok_summary, output_format)
 
 
 # -------------------------------------------------------------------------------
