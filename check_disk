@@ -828,8 +828,6 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
 
 
 def build_config(args, mount_list=None):
-    global verbose
-
     config = create_check_disk_config()
     if mount_list is not None:
         config["mount_list"] = mount_list
@@ -944,9 +942,6 @@ def build_config(args, mount_list=None):
                 config["fs_include_list"].append(re.compile(n))
             except re.error as e:
                 exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
-
-    if args.verbose:
-        verbose += args.verbose
 
     if args.quiet or args.errors_only:
         config["erronly"] = True
@@ -1173,7 +1168,7 @@ def parse_args(forcedargs=None):
 
 
 async def main(forcedargs=None):
-    global output_format, level_of_detail, verbose
+    global output_format, level_of_detail
 
     args = parse_args(forcedargs)
     setcandebug(args.debug)
