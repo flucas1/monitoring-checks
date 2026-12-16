@@ -407,7 +407,7 @@ async def main(forcedargs=None):
         mydev = mystat.st_dev
         myino = mystat.st_ino
 
-    PS_COMMAND = [/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
+    PS_COMMAND = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
     infomsg("CMD: " + " ".join(PS_COMMAND))
 
     result = STATE_UNKNOWN
