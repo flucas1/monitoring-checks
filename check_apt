@@ -146,16 +146,14 @@ async def run_update(update_opts):
         sc_state = STATE_CRITICAL
         sc_output = "'" + cmd_str + "' exited with non-zero status.\n"
 
-    if verbose:
-        for line in chld_out:
-            infomsg(line)
+    for line in chld_out:
+        infomsg(line)
 
     if err_len > 0:
         stderr_warning = True
         sc_state = max(sc_state, STATE_WARNING)
-        if verbose:
-            for line in chld_err:
-                infomsg(line)
+        line in chld_err:
+            infomsg(line)
 
     return {
         "sc": {
@@ -216,22 +214,19 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
     security_package_counter = 0
 
     for line in chld_out:
-        if verbose:
-            infomsg(line)
+        infomsg(line)
 
         if line.startswith(PKGINST_PREFIX) and (include_regex is None or include_regex.search(line) is not None):
             if exclude_regex is None or exclude_regex.search(line) is None:
                 package_counter += 1
                 if sreg.search(line) is not None:
                     security_package_counter += 1
-                    if verbose:
-                        infomsg("*")
+                    infomsg("*")
                     secpkglist.append(pkg_name(line))
                 else:
                     pkglist.append(pkg_name(line))
 
-                if verbose:
-                    infomsg("*" + line)
+                infomsg("*" + line)
 
     result["package_count"] = package_counter
     result["security_package_count"] = security_package_counter
@@ -241,9 +236,8 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
     if input_filename is None and err_len > 0:
         stderr_warning = True
         result["errorcode"] = STATE_CRITICAL
-        if verbose:
-            for line in chld_err:
-                infomsg(line)
+        for line in chld_err:
+            infomsg(line)
 
     return result
 

@@ -483,11 +483,9 @@ async def ntp_request(config):
                     tmp_offset = None
 
             if tmp_offset is None:
-                if debug:
-                    infomsg("error: unable to read server offset response.")
+                infomsg("error: unable to read server offset response.")
             else:
-                if debug:
-                    infomsg(str(tmp_offset))
+                infomsg(str(tmp_offset))
                 if result["offset_result"] == STATE_UNKNOWN or math.fabs(tmp_offset) < math.fabs(result["offset"]):
                     result["offset"] = tmp_offset
                     result["offset_result"] = STATE_OK
@@ -498,8 +496,7 @@ async def ntp_request(config):
             # Parse jitter / dispersion
             if config["do_jitter"]:
                 var_label = "dispersion" if "dispersion" in getvar else "jitter"
-                if debug:
-                    infomsg("parsing " + var_label + " from peer " + format(peer["assoc"], "02x"))
+                infomsg("parsing " + var_label + " from peer " + format(peer["assoc"], "02x"))
                 value = np_extract_ntpvar(data, var_label)
                 parsed_jitter = None
                 if value is not None:

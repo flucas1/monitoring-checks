@@ -617,13 +617,11 @@ def set_all_thresholds(path, warn_freespace_units, crit_freespace_units, warn_fr
 
 
 def stat_path(parameters, ignore_missing):
-    if verbose >= 3:
-        infomsg("calling stat on " + parameters["name"])
+    infomsg("calling stat on " + parameters["name"])
     try:
         os.stat(parameters["name"])
     except OSError as e:
-        if verbose >= 3:
-            infomsg("stat failed on " + parameters["name"])
+        infomsg("stat failed on " + parameters["name"])
         if ignore_missing:
             return False
         exitnagios(STATE_CRITICAL, "DISK CRITICAL - " + parameters["name"] + " is not accessible: " + os.strerror(e.errno))
@@ -801,8 +799,7 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
             thresholds=measurement_unit["freeinodes_percent_thresholds"],
         )
 
-        if verbose > 0:
-            infomsg("free inode percentage computed: " + ("%g" % free_inode_percentage))
+        infomsg("free inode percentage computed: " + ("%g" % free_inode_percentage))
 
         freeinodes_percent_sc["output"] = "Inodes free: " + ("%g" % free_inode_percentage) + "% (" + str(measurement_unit["inodes_free"]) + " of " + str(measurement_unit["inodes_total"]) + ")"
 
@@ -983,8 +980,7 @@ def build_config(args, mount_list=None):
             for me in config["mount_list"]:
                 if regex_match_mount_entry(me, regex):
                     found = True
-                    if verbose >= 3:
-                        infomsg(me["me_devname"] + " " + me["me_mountdir"] + " matching expression " + optarg)
+                    infomsg(me["me_devname"] + " " + me["me_mountdir"] + " matching expression " + optarg)
                     se = find_path_elem(config["path_select_list"], me["me_mountdir"])
                     if se is None:
                         se = create_parameter_list_elem(name=me["me_mountdir"])
@@ -1025,8 +1021,7 @@ def build_config(args, mount_list=None):
             filtered = []
             for elem in config["path_select_list"]:
                 if elem["best_match"] and regex_match_mount_entry(elem["best_match"], regex):
-                    if verbose >= 3:
-                        infomsg("ignoring " + elem["name"] + " matching regex")
+                    infomsg("ignoring " + elem["name"] + " matching regex")
                     continue
                 filtered.append(elem)
             config["path_select_list"] = filtered
@@ -1069,28 +1064,23 @@ def build_config(args, mount_list=None):
 
     # Handle positional-style arguments passed via options
     if args.warn_percent is not None:
-        if verbose > 0:
-            infomsg("Got a positional warn threshold: " + str(args.warn_percent))
+        infomsg("Got a positional warn threshold: " + str(args.warn_percent))
         tmp_range = parse_range_string(str(args.warn_percent))
         if tmp_range is None:
             exitnagios(STATE_UNKNOWN, "failed to parse warning threshold")
         warn_freespace_percent = range_to_string(tmp_range)
-        if verbose > 0:
-            infomsg("Positional warning threshold transformed to: " + warn_freespace_percent)
+        infomsg("Positional warning threshold transformed to: " + warn_freespace_percent)
 
     if args.crit_percent is not None:
-        if verbose > 0:
-            infomsg("Got a positional crit threshold: " + str(args.crit_percent))
+        infomsg("Got a positional crit threshold: " + str(args.crit_percent))
         tmp_range = parse_range_string(str(args.crit_percent))
         if tmp_range is None:
             exitnagios(STATE_UNKNOWN, "failed to parse critical threshold")
         crit_freespace_percent = range_to_string(tmp_range)
-        if verbose > 0:
-            infomsg("Positional critical threshold transformed to: " + crit_freespace_percent)
+        infomsg("Positional critical threshold transformed to: " + crit_freespace_percent)
 
     if args.filesystem:
-        if verbose > 0:
-            infomsg("Got a positional filesystem: " + args.filesystem)
+        infomsg("Got a positional filesystem: " + args.filesystem)
         se = create_parameter_list_elem(name=args.filesystem)
         config["path_select_list"].append(se)
         path_selected = True
@@ -1222,8 +1212,7 @@ async def main(forcedargs=None):
             none_sc["state"] = STATE_OK
         else:
             none_sc["state"] = STATE_UNKNOWN
-            if verbose >= 2:
-                infomsg("None of the provided paths were found")
+            infomsg("None of the provided paths were found")
         overall["subchecks"].append(none_sc)
         mp_exit(overall)
 
@@ -1271,15 +1260,13 @@ async def main(forcedargs=None):
 
         if st.f_blocks != 0 and mount_entry["me_mountdir"] != "none":
             filesystem = get_path_stats(filesystem, st, config["freespace_ignore_reserved"])
-            if verbose >= 3:
-                blocksize = st.f_frsize if st.f_frsize else st.f_bsize
-                infomsg("For " + mount_entry["me_mountdir"] + ", used_units=" + str(filesystem["used_bytes"]) + " free_units=" + str(filesystem["free_bytes"]) + " total_units=" + str(filesystem["total_bytes"]) + " fsp.fsu_blocksize=" + str(blocksize))
+            blocksize = st.f_frsize if st.f_frsize else st.f_bsize
+            infomsg("For " + mount_entry["me_mountdir"] + ", used_units=" + str(filesystem["used_bytes"]) + " free_units=" + str(filesystem["free_bytes"]) + " total_units=" + str(filesystem["total_bytes"]) + " fsp.fsu_blocksize=" + str(blocksize))
             measured_paths.append(filesystem)
     config["path_select_list"] = measured_paths
 
-    if verbose > 2:
-        for filesystem in config["path_select_list"]:
-            assert filesystem["best_match"] is not None
+    for filesystem in config["path_select_list"]:
+        assert filesystem["best_match"] is not None
 
     # Create measuring units, handling groups
     measurements = []
