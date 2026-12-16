@@ -231,8 +231,7 @@ def mp_exit(overall):
             "summary": overall["ok_summary"] if overall_state == STATE_OK else None,
             "subchecks": subchecks,
         }
-        infomsg(json.dumps(payload, indent=2))
-        sys.exit(overall_state)
+        exitnagios(overall_state, json.dumps(payload, indent=2))
 
     perf_items = []
     details = []
@@ -279,9 +278,9 @@ def parse_args(forcedargs=None):
     try:
         args, unknown = parser.parse_known_args(forcedargs)
         if unknown:
-            sys.exit(STATE_UNKNOWN)
+            exitnagios(STATE_UNKNOWN, "Unknown arguments: " + " ".join(unknown))
     except SystemExit:
-        sys.exit(STATE_UNKNOWN)
+        exitnagios(STATE_UNKNOWN, "Error parsing command line arguments")
 
     return args
 
@@ -350,7 +349,7 @@ async def main(forcedargs=None):
     if args.output_format is not None:
         if args.output_format not in ("default", "mp-test-json"):
             infomsg("Invalid output format: " + args.output_format)
-            sys.exit(STATE_UNKNOWN)
+            exitnagios(STATE_UNKNOWN, "Invalid output format: " + args.output_format)
         config["output_format_is_set"] = True
         config["output_format"] = args.output_format
 
