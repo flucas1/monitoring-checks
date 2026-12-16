@@ -2,10 +2,11 @@
 # -------------------------------------------------------------------------------
 
 import argparse
+import asyncio
 import re
 import shlex
-import subprocess
 import sys
+import time
 
 # -------------------------------------------------------------------------------
 
@@ -36,11 +37,25 @@ STATE_ALIASES = {
     "3": STATE_UNKNOWN,
 }
 
+DEBUG = False
 
-def die(state, message):
-    """Print message and exit with the specified Nagios/Monitoring state."""
+
+def infomsg(message):
+    """Print an informational message to stdout."""
     print(message, end="" if message.endswith("\n") else "\n")
+
+
+def exitnagios(state, message):
+    """Print message and exit with the specified Nagios/Monitoring state."""
+    if message:
+        print(message, end="" if message.endswith("\n") else "\n")
     sys.exit(state)
+
+
+def setcandebug(value):
+    """Set the global debug flag."""
+    global DEBUG
+    DEBUG = value
 
 
 def max_state_alt(a, b):
@@ -56,13 +71,12 @@ def max_state_alt(a, b):
 
 
 def translate_state(value):
-    """Translate state name ('OK', 'WARNING', etc.) or integer ('0'-'3') to state code."""
+    """Translate state name ("OK", "WARNING", etc.) or integer ("0"-"3") to state code."""
     return STATE_ALIASES.get(value.strip().upper())
 
 
 def usage_error(message):
-    print(f"negate: {message}", file=sys.stderr)
-    sys.exit(STATE_UNKNOWN)
+    exitnagios(STATE_UNKNOWN, "negate: " + message + "\n")
 
 
 def validate_arguments(config):
@@ -79,7 +93,7 @@ def validate_arguments(config):
 # -------------------------------------------------------------------------------
 
 
-def process_arguments(argv):
+def parse_args(forcedargs=None):
     config = {
         "timeout_interval": DEFAULT_TIMEOUT,
         "timeout_state": STATE_CRITICAL,
@@ -92,6 +106,7 @@ def process_arguments(argv):
             STATE_DEPENDENT: STATE_DEPENDENT,
         },
         "command_line": [],
+        "debug": False,
     }
     permute = True
 
@@ -103,16 +118,17 @@ def process_arguments(argv):
     parser.add_argument("-c", "--critical", type=str)
     parser.add_argument("-u", "--unknown", type=str)
     parser.add_argument("-s", "--substitute", action="store_true")
+    parser.add_argument("-d", "--debug", action="store_true")
     parser.add_argument("command", nargs=argparse.REMAINDER)
 
     try:
-        args = parser.parse_args(argv)
+        args = parser.parse_args(forcedargs)
     except SystemExit:
         usage_error("Failed to parse input")
 
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:
-            usage_error(f"Timeout interval must be a positive integer: {args.timeout}")
+            usage_error("Timeout interval must be a positive integer: " + args.timeout)
         config["timeout_interval"] = int(args.timeout)
 
     if args.timeout_result is not None:
@@ -132,7 +148,7 @@ def process_arguments(argv):
         if raw_val is not None:
             mapped = translate_state(raw_val)
             if mapped is None:
-                usage_error(f"{label} must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
+                usage_error(label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
             config["state_map"][target_state] = mapped
             permute = False
 
@@ -147,31 +163,35 @@ def process_arguments(argv):
     if cmd_args and cmd_args[0] == "--":
         cmd_args = cmd_args[1:]
 
-    # Catch when the entire command is passed as a single quoted string
-    if len(cmd_args) == 1:
-        try:
-            cmd_args = shlex.split(cmd_args[0])
-        except ValueError as exc:
-            usage_error(f"Could not parse command string: {exc}")
-
     config["command_line"] = cmd_args
+    config["debug"] = args.debug
     return validate_arguments(config)
 
 
-def main():
-    config = process_arguments(sys.argv[1:])
-    cmd_to_run = config["command_line"]
+async def main(forcedargs=None):
+    config = parse_args(forcedargs)
+    setcandebug(config["debug"])
+    cmdline = config["command_line"]
 
+    start_time = time.monotonic()
     try:
-        proc = subprocess.run(cmd_to_run, capture_output=True, text=True, errors="replace", timeout=config["timeout_interval"])
-        result = proc.returncode
-        stdout_lines = proc.stdout.splitlines()
-        stderr_lines = proc.stderr.splitlines()
-    except subprocess.TimeoutExpired:
+        process = await asyncio.create_subprocess_exec(
+            *cmdline,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout_data, stderr_data = await asyncio.wait_for(
+            process.communicate(), timeout=config["timeout_interval"]
+        )
+        result = process.returncode
+        stdout_lines = stdout_data.decode(errors="replace").splitlines()
+        stderr_lines = stderr_data.decode(errors="replace").splitlines()
+    except asyncio.TimeoutError:
+        elapsed = time.monotonic() - start_time
         timeout_prefix = STATE_TEXT.get(config["timeout_state"], "CRITICAL")
-        die(config["timeout_state"], f"{timeout_prefix} - Plugin timed out after {config['timeout_interval']} seconds\n")
+        exitnagios(config["timeout_state"], timeout_prefix + " - Plugin timed out after " + str(config["timeout_interval"]) + " seconds\n")
     except OSError as exc:
-        die(STATE_UNKNOWN, f"UNKNOWN - Could not execute command: {exc}\n")
+        exitnagios(STATE_UNKNOWN, "UNKNOWN - Could not execute command: " + str(exc) + "\n")
 
     if stderr_lines:
         for line in stderr_lines:
@@ -179,24 +199,24 @@ def main():
 
     # Return UNKNOWN or worse if no output is returned
     if not stdout_lines:
-        die(max_state_alt(result, STATE_UNKNOWN), "No data returned from command\n")
+        exitnagios(max_state_alt(result, STATE_UNKNOWN), "No data returned from command\n")
 
     for line in stdout_lines:
         if config["subst_text"] and 0 <= result <= 4 and result != config["state_map"][result]:
             old_text = STATE_TEXT[result]
             new_text = STATE_TEXT[config["state_map"][result]]
-            line = re.sub(rf"\b{re.escape(old_text)}\b", new_text, line)
-        print(line)
+            line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
+        infomsg(line)
 
     if 0 <= result <= 4:
-        sys.exit(config["state_map"][result])
+        exitnagios(config["state_map"][result], "")
     else:
-        sys.exit(result)
+        exitnagios(result, "")
 
 
 # -------------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
 
 # -------------------------------------------------------------------------------
