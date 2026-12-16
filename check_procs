@@ -265,45 +265,6 @@ def parse_metric_arg(value):
     return METRIC_MAP[value]
 
 
-def parse_args(forcedargs=None):
-    if forcedargs is None:
-        forcedargs = sys.argv[1:]
-
-    normalized_argv = ["-t" if arg == "-to" else arg for arg in forcedargs]
-
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("-w", "--warning", dest="warning_range", default=None)
-    parser.add_argument("-c", "--critical", dest="critical_range", default=None)
-    parser.add_argument("-m", "--metric", dest="metric_name", type=parse_metric_arg, default=METRIC_PROCS)
-    parser.add_argument("-t", "--timeout", dest="timeout", type=parse_positive_int_arg, default=None)
-    parser.add_argument("-s", "--state", dest="statopts", default=None)
-    parser.add_argument("-p", "--ppid", dest="ppid", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: Parent Process ID must be an integer!"), default=None)
-    parser.add_argument("-u", "--user", dest="user", type=parse_user_arg, default=None)
-    parser.add_argument("-C", "--command", dest="prog", default=None)
-    parser.add_argument("-z", "--vsz", dest="vsz", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: VSZ must be an integer!"), default=None)
-    parser.add_argument("-r", "--rss", dest="rss", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: RSS must be an integer!"), default=None)
-    parser.add_argument("-P", "--pcpu", dest="pcpu", type=lambda v: parse_float_arg(v, "PROCS UNKNOWN: PCPU must be a float!"), default=None)
-    parser.add_argument("-e", "--elapsed", dest="elapsed", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: Elapsed time must be an integer!"), default=None)
-    parser.add_argument("-a", "--argument-array", dest="args", default=None)
-    parser.add_argument("-E", "--ereg-argument-array", dest="ereg_args", type=parse_regex_arg, default=None)
-    parser.add_argument("-i", "--input-file", dest="input_filename", default=None)
-    parser.add_argument("-k", "--no-kthreads", action="store_true", dest="kthread_filter")
-    parser.add_argument("-T", "--traditional-filter", "--traditional", action="store_true", dest="usepid")
-    parser.add_argument("-X", "--exclude-process", dest="exclude_progs", default=None)
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug")
-    parser.add_argument("-h", "--help", action="store_true", dest="help")
-    parser.add_argument("positional", nargs="*")
-
-    parsed, unknown = parser.parse_known_args(normalized_argv)
-    if parsed.help:
-        parser.print_help()
-        sys.exit(0)
-    if unknown:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: unrecognized arguments: " + " ".join(unknown))
-
-    return parsed
-
-
 def process_arguments(args):
     global timeout_interval
     if args.timeout is not None:
@@ -365,7 +326,7 @@ def process_arguments(args):
         args.vsz = 0
 
     if args.pcpu is not None:
-        fmt_parts.append("PCPU >= " + "{:.2f}".format(args.pcpu))
+        fmt_parts.append("PCPU >= " + str(args.pcpu))
         options |= PCPU
     else:
         args.pcpu = 0.0
@@ -419,13 +380,13 @@ def get_self_identity(args):
 
 
 async def read_process_lines(args):
-    PS_COMMAND = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
-    infomsg("CMD: " + " ".join(PS_COMMAND))
+    cmdline = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
+    infomsg("CMD: " + " ".join(cmdline))
 
     if args.input_filename is None:
         process = None
         try:
-            process = await asyncio.create_subprocess_exec(*PS_COMMAND, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             stdout_data, stderr_data = await asyncio.wait_for(process.communicate(), timeout=timeout_interval)
         except asyncio.TimeoutError:
             if process is not None and process.returncode is None:
@@ -583,7 +544,7 @@ def evaluate_processes(args, parsed_procs, kthread_ppid, self_identity):
         procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs = proc
         procseconds = convert_to_seconds(procetime, args.metric)
 
-        infomsg("proc#=" + str(procs) + " uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + "{:.2f}".format(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
+        infomsg("proc#=" + str(procs) + " uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + str(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
 
         if should_skip_process(args, self_identity, kthread_ppid, procppid, procpid, procprog, procargs):
             continue
@@ -594,7 +555,7 @@ def evaluate_processes(args, parsed_procs, kthread_ppid, self_identity):
             continue
 
         procs += 1
-        infomsg("Matched: uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + "{:.2f}".format(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
+        infomsg("Matched: uid=" + str(procuid) + " vsz=" + str(procvsz) + " rss=" + str(procrss) + " pid=" + str(procpid) + " ppid=" + str(procppid) + " pcpu=" + str(procpcpu) + " stat=" + procstat + " etime=" + procetime + " prog=" + procprog + " args=" + procargs)
 
         temporary_result = evaluate_metric_status(args, procvsz, procrss, procpcpu, procseconds)
 
@@ -650,6 +611,43 @@ def format_output(args, fails, result, procs, warn, crit):
         out.append(" | procs=" + str(procs) + ";;;0; procs_warn=" + str(warn) + ";;;0; procs_crit=" + str(crit) + ";;;0;")
 
     return "".join(out)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs=None):
+    if forcedargs is None:
+        forcedargs = sys.argv[1:]
+
+    normalized_argv = ["-t" if arg == "-to" else arg for arg in forcedargs]
+
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("-w", "--warning", dest="warning_range", default=None)
+    parser.add_argument("-c", "--critical", dest="critical_range", default=None)
+    parser.add_argument("-m", "--metric", dest="metric_name", type=parse_metric_arg, default=METRIC_PROCS)
+    parser.add_argument("-t", "--timeout", dest="timeout", type=parse_positive_int_arg, default=None)
+    parser.add_argument("-s", "--state", dest="statopts", default=None)
+    parser.add_argument("-p", "--ppid", dest="ppid", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: Parent Process ID must be an integer!"), default=None)
+    parser.add_argument("-u", "--user", dest="user", type=parse_user_arg, default=None)
+    parser.add_argument("-C", "--command", dest="prog", default=None)
+    parser.add_argument("-z", "--vsz", dest="vsz", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: VSZ must be an integer!"), default=None)
+    parser.add_argument("-r", "--rss", dest="rss", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: RSS must be an integer!"), default=None)
+    parser.add_argument("-P", "--pcpu", dest="pcpu", type=lambda v: parse_float_arg(v, "PROCS UNKNOWN: PCPU must be a float!"), default=None)
+    parser.add_argument("-e", "--elapsed", dest="elapsed", type=lambda v: parse_int_arg(v, "PROCS UNKNOWN: Elapsed time must be an integer!"), default=None)
+    parser.add_argument("-a", "--argument-array", dest="args", default=None)
+    parser.add_argument("-E", "--ereg-argument-array", dest="ereg_args", type=parse_regex_arg, default=None)
+    parser.add_argument("-i", "--input-file", dest="input_filename", default=None)
+    parser.add_argument("-k", "--no-kthreads", action="store_true", dest="kthread_filter")
+    parser.add_argument("-T", "--traditional-filter", "--traditional", action="store_true", dest="usepid")
+    parser.add_argument("-X", "--exclude-process", dest="exclude_progs", default=None)
+    parser.add_argument("-h", "--help", action="store_true", dest="help")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug")
+    parser.add_argument("positional", nargs="*")
+
+    parsed, unknown = parser.parse_known_args(normalized_argv)
+
+    return parsed
 
 
 async def main(forcedargs=None):
