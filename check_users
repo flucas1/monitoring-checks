@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
-from collections import Counter
+from collections import defaultdict
 import os
 import subprocess
 import sys
@@ -71,41 +71,64 @@ def check_violation(value, threshold_range):
 
 
 def get_logged_in_users():
-    """Retrieves a list of currently logged-in usernames across platforms, mirroring the C implementation's systemd / utmp / who / Windows fallbacks."""
+    """Retrieves a list of (username, origin) tuples for currently logged-in sessions across platforms."""
     if os.name == "nt":
         try:
             proc = subprocess.run(["query", "user"], capture_output=True, text=True, check=False)
             lines = [line for line in proc.stdout.splitlines() if line.strip()]
             if len(lines) <= 1:
                 return []
-            users = []
+            sessions = []
             for line in lines[1:]:
-                username = line.lstrip(">").split()[0]
-                users.append(username)
-            return users
+                parts = line.lstrip(">").split()
+                if parts:
+                    username = parts[0]
+                    terminal = parts[1] if len(parts) > 1 and not parts[1].isdigit() else "console"
+                    sessions.append((username, terminal))
+            return sessions
         except FileNotFoundError as exc:
             raise RuntimeError("Unable to query Windows user sessions") from exc
 
     if os.path.isdir("/run/systemd/seats"):
         try:
             proc = subprocess.run(["loginctl", "list-sessions", "--no-legend"], capture_output=True, text=True, check=True)
-            users = []
+            sessions = []
             for line in proc.stdout.splitlines():
                 parts = line.split()
                 if len(parts) >= 3:
-                    users.append(parts[2])
-            return users
+                    session_id = parts[0]
+                    username = parts[2]
+                    seat = parts[3] if len(parts) >= 4 and parts[3] != "-" else ""
+                    tty = parts[4] if len(parts) >= 5 and parts[4] != "-" else ""
+
+                    origin = tty or seat
+                    show_proc = subprocess.run(["loginctl", "show-session", session_id, "-p", "RemoteHost", "-p", "TTY", "-p", "Seat", "--value"], capture_output=True, text=True, check=False)
+                    if show_proc.returncode == 0:
+                        props = [p.strip() for p in show_proc.stdout.splitlines()]
+                        remote_host = props[0] if len(props) > 0 else ""
+                        prop_tty = props[1] if len(props) > 1 else ""
+                        prop_seat = props[2] if len(props) > 2 else ""
+                        origin = remote_host or prop_tty or prop_seat or origin
+
+                    sessions.append((username, origin or "unknown"))
+            return sessions
         except (FileNotFoundError, subprocess.CalledProcessError):
             pass
 
     try:
         proc = subprocess.run(["who"], capture_output=True, text=True, check=True)
-        users = []
+        sessions = []
         for line in proc.stdout.splitlines():
             parts = line.split()
             if parts:
-                users.append(parts[0])
-        return users
+                username = parts[0]
+                terminal = parts[1] if len(parts) > 1 else "unknown"
+                remote_ip = ""
+                if "(" in line and line.endswith(")"):
+                    remote_ip = line[line.rfind("(") + 1:-1].strip()
+                origin = remote_ip if remote_ip and remote_ip != ":" else terminal
+                sessions.append((username, origin))
+        return sessions
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         raise RuntimeError("Failed to execute 'who' command") from exc
 
@@ -123,6 +146,9 @@ def process_arguments(argv):
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
+    if args.version:
+        print("check_users v1.0.0")
+        sys.exit(STATE_UNKNOWN)
 
     warning_raw = args.warning or ""
     critical_raw = args.critical or ""
@@ -150,14 +176,25 @@ def main():
     warn_raw, crit_raw, warn_range, crit_range = process_arguments(sys.argv)
 
     try:
-        logged_in_users = get_logged_in_users()
+        logged_in_sessions = get_logged_in_users()
     except Exception:
         print("USERS UNKNOWN - Failed to retrieve logged in users")
         sys.exit(STATE_UNKNOWN)
 
-    num_users = len(logged_in_users)
-    user_counts = Counter(logged_in_users)
-    formatted_users = [f"{user} ({count})" if count > 1 else user for user, count in sorted(user_counts.items())]
+    num_users = len(logged_in_sessions)
+    user_origins = defaultdict(list)
+    for user, origin in logged_in_sessions:
+        user_origins[user].append(origin)
+
+    formatted_users = []
+    for user, origins in sorted(user_origins.items()):
+        count = len(origins)
+        origins_str = ", ".join(origins)
+        if count > 1:
+            formatted_users.append(f"{user} ({count}: {origins_str})")
+        else:
+            formatted_users.append(f"{user} ({origins_str})")
+
     users_csv = ", ".join(formatted_users) if formatted_users else "none"
 
     if crit_range is not None and check_violation(num_users, crit_range):
