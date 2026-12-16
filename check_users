@@ -118,27 +118,6 @@ def check_violation(value, threshold_range):
 
 async def get_logged_in_users():
     """Retrieves a list of (username, origin) tuples for currently logged-in sessions across platforms."""
-    if os.name == "nt":
-        try:
-            cmdline = "query user"
-            process = await asyncio.create_subprocess_shell(cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            stdout, _ = await process.communicate()
-            if process.returncode != 0:
-                raise RuntimeError("Unable to query Windows user sessions")
-            lines = [line for line in stdout.decode().splitlines() if line.strip()]
-            if len(lines) <= 1:
-                return []
-            sessions = []
-            for line in lines[1:]:
-                parts = line.lstrip(">").split()
-                if parts:
-                    username = parts[0]
-                    terminal = parts[1] if len(parts) > 1 and not parts[1].isdigit() else "console"
-                    sessions.append((username, terminal))
-            return sessions
-        except FileNotFoundError as exc:
-            raise RuntimeError("Unable to query Windows user sessions") from exc
-
     if os.path.isdir("/run/systemd/seats"):
         try:
             cmdline = ["/usr/bin/loginctl", "list-sessions", "--no-legend"]
@@ -193,6 +172,7 @@ async def get_logged_in_users():
 
 
 # -------------------------------------------------------------------------------
+
 
 def parse_args(forcedargs=None):
     if forcedargs is None:
