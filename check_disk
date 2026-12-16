@@ -1039,8 +1039,7 @@ def build_config(args, mount_list=None):
 
     if args.output_format:
         if args.output_format not in ("mp-test-result", "multi-line", "json"):
-            infomsg("Invalid output format: " + args.output_format)
-            sys.exit(STATE_UNKNOWN)
+            exitnagios(STATE_UNKNOWN, "Invalid output format: " + args.output_format)
         config["output_format_is_set"] = True
         config["output_format"] = args.output_format
 
