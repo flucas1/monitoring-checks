@@ -367,19 +367,15 @@ def mp_exit(overall):
     detail_text = "; ".join(summaries) if summaries else overall["ok_summary"]
     perf_text = " ".join(format_perfdata(pd) for pd in all_perfdata)
 
-    if output_format == "multi-line":
-        header = "DISK " + state_str + " - " + (summaries[0] if summaries else overall["ok_summary"])
-        lines = [header] + summaries[1:]
-        body = "\n".join(lines)
-        if perf_text:
-            exitnagios(state_str, body + " | " + perf_text)
-        else:
-            exitnagios(state_str, body)
+    header = "DISK " + state_str + " - " + (summaries[0] if summaries else overall["ok_summary"])
+    lines = [header] + summaries[1:]
+    body = "\n".join(lines)
+    if perf_text:
+        exitnagios(state_str, body + " | " + perf_text)
+        #exitnagios(state_str, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
     else:
-        if perf_text:
-            exitnagios(state_str, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
-        else:
-            exitnagios(state_str, "DISK " + state_str + " - " + detail_text)
+        exitnagios(state_str, body)
+        #exitnagios(state_str, "DISK " + state_str + " - " + detail_text)
 
 
 def create_mount_entry(me_devname, me_mountdir, me_type, me_dummy=False, me_remote=False):
