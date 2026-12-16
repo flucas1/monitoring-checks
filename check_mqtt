@@ -54,6 +54,9 @@ def exitnagios(status, message):
     sys.exit(exitcode)
 
 
+# -------------------------------------------------------------------------------
+
+
 def safe_eval(expr, payload):
     """
     Safely evaluates simple mathematical and boolean expressions using the ast module
