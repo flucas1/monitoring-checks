@@ -375,20 +375,20 @@ def mp_exit(overall):
             "summary": detail_text,
             "perfdata": [format_perfdata(pd) for pd in all_perfdata],
         }
-        exitnagios(state, json.dumps(payload))
+        exitnagios(state_str, json.dumps(payload))
     elif output_format == "multi-line":
         header = "DISK " + state_str + " - " + (summaries[0] if summaries else overall["ok_summary"])
         lines = [header] + summaries[1:]
         body = "\n".join(lines)
         if perf_text:
-            exitnagios(state, body + " | " + perf_text)
+            exitnagios(state_str, body + " | " + perf_text)
         else:
-            exitnagios(state, body)
+            exitnagios(state_str, body)
     else:
         if perf_text:
-            exitnagios(state, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
+            exitnagios(state_str, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
         else:
-            exitnagios(state, "DISK " + state_str + " - " + detail_text)
+            exitnagios(state_str, "DISK " + state_str + " - " + detail_text)
 
 
 def create_mount_entry(me_devname, me_mountdir, me_type, me_dummy=False, me_remote=False):
@@ -624,7 +624,7 @@ def stat_path(parameters, ignore_missing):
         infomsg("stat failed on " + parameters["name"])
         if ignore_missing:
             return False
-        exitnagios(STATE_CRITICAL, "DISK CRITICAL - " + parameters["name"] + " is not accessible: " + os.strerror(e.errno))
+        exitnagios("CRITICAL", "DISK CRITICAL - " + parameters["name"] + " is not accessible: " + os.strerror(e.errno))
     return True
 
 
@@ -846,7 +846,7 @@ def build_config(args, mount_list=None):
 
     if args.warning:
         if not is_percentage_expression(args.warning) and not is_numeric(args.warning):
-            exitnagios(STATE_UNKNOWN, "Argument for --warning invalid or missing: " + args.warning)
+            exitnagios("UNKNOWN", "Argument for --warning invalid or missing: " + args.warning)
         if "%" in args.warning:
             cleaned = args.warning.replace("%", "")
             warn_freespace_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
@@ -855,7 +855,7 @@ def build_config(args, mount_list=None):
 
     if args.critical:
         if not is_percentage_expression(args.critical) and not is_numeric(args.critical):
-            exitnagios(STATE_UNKNOWN, "Argument for --critical invalid or missing: " + args.critical)
+            exitnagios("UNKNOWN", "Argument for --critical invalid or missing: " + args.critical)
         if "%" in args.critical:
             cleaned = args.critical.replace("%", "")
             crit_freespace_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
@@ -864,13 +864,13 @@ def build_config(args, mount_list=None):
 
     if args.iwarning:
         if not is_percentage_expression(args.iwarning) and not is_numeric(args.iwarning):
-            exitnagios(STATE_UNKNOWN, "Argument for --iwarning invalid or missing: " + args.iwarning)
+            exitnagios("UNKNOWN", "Argument for --iwarning invalid or missing: " + args.iwarning)
         cleaned = args.iwarning.replace("%", "")
         warn_freeinodes_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
 
     if args.icritical:
         if not is_percentage_expression(args.icritical) and not is_numeric(args.icritical):
-            exitnagios(STATE_UNKNOWN, "Argument for --icritical invalid or missing: " + args.icritical)
+            exitnagios("UNKNOWN", "Argument for --icritical invalid or missing: " + args.icritical)
         cleaned = args.icritical.replace("%", "")
         crit_freeinodes_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
 
@@ -880,7 +880,7 @@ def build_config(args, mount_list=None):
         elif args.units in UNIT_MAP:
             unit = UNIT_MAP[args.units]
         else:
-            exitnagios(STATE_UNKNOWN, "unit type " + args.units + " not known")
+            exitnagios("UNKNOWN", "unit type " + args.units + " not known")
     elif args.kilobytes:
         unit = KIBIBYTES_FACTOR
     elif args.megabytes:
@@ -892,7 +892,7 @@ def build_config(args, mount_list=None):
         elif args.display_unit in UNIT_MAP:
             config["display_unit"] = UNIT_MAP[args.display_unit]
         else:
-            exitnagios(STATE_UNKNOWN, "unit type " + args.display_unit + " not known")
+            exitnagios("UNKNOWN", "unit type " + args.display_unit + " not known")
 
     if args.stat_remote_fs:
         config["stat_remote_fs"] = True
@@ -907,7 +907,7 @@ def build_config(args, mount_list=None):
 
     if args.path:
         if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Must set a threshold value before using -p")
+            exitnagios("UNKNOWN", "DISK UNKNOWN: Must set a threshold value before using -p")
         for p in args.path:
             search_entry = find_path_elem(config["path_select_list"], p)
             if search_entry is None:
@@ -934,14 +934,14 @@ def build_config(args, mount_list=None):
             try:
                 config["fs_exclude_list"].append(re.compile(x))
             except re.error as e:
-                exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
 
     if args.include_type:
         for n in args.include_type:
             try:
                 config["fs_include_list"].append(re.compile(n))
             except re.error as e:
-                exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
 
     if args.quiet or args.errors_only:
         config["erronly"] = True
@@ -963,13 +963,13 @@ def build_config(args, mount_list=None):
                 pattern_specs.extend((p, 0) for p in args.ereg_path)
 
         if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Must set a threshold value before using -r/-R/-A (--ereg-path/--eregi-path/--all)")
+            exitnagios("UNKNOWN", "DISK UNKNOWN: Must set a threshold value before using -r/-R/-A (--ereg-path/--eregi-path/--all)")
 
         for optarg, flags in pattern_specs:
             try:
                 regex = re.compile(optarg, flags)
             except re.error as e:
-                exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
 
             found = False
             for me in config["mount_list"]:
@@ -995,13 +995,13 @@ def build_config(args, mount_list=None):
                 if config["ignore_missing"]:
                     config["path_ignored"] = True
                 else:
-                    exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Regular expression did not match any path or disk - " + optarg)
+                    exitnagios("UNKNOWN", "DISK UNKNOWN: Regular expression did not match any path or disk - " + optarg)
 
         path_selected = True
 
     if args.ignore_ereg_path or args.ignore_eregi_path:
         if not path_selected:
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Paths need to be selected before using -i/-I. Use -A to select all paths explicitly")
+            exitnagios("UNKNOWN", "DISK UNKNOWN: Paths need to be selected before using -i/-I. Use -A to select all paths explicitly")
         set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
         ignore_specs = []
         if args.ignore_ereg_path:
@@ -1012,7 +1012,7 @@ def build_config(args, mount_list=None):
             try:
                 regex = re.compile(pattern_str, flags)
             except re.error as e:
-                exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
             filtered = []
             for elem in config["path_select_list"]:
                 if elem["best_match"] and regex_match_mount_entry(elem["best_match"], regex):
@@ -1053,7 +1053,7 @@ def build_config(args, mount_list=None):
 
     if args.output_format:
         if args.output_format not in ("mp-test-result", "multi-line", "json"):
-            exitnagios(STATE_UNKNOWN, "Invalid output format: " + args.output_format)
+            exitnagios("UNKNOWN", "Invalid output format: " + args.output_format)
         config["output_format_is_set"] = True
         config["output_format"] = args.output_format
 
@@ -1062,7 +1062,7 @@ def build_config(args, mount_list=None):
         infomsg("Got a positional warn threshold: " + str(args.warn_percent))
         tmp_range = parse_range_string(str(args.warn_percent))
         if tmp_range is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse warning threshold")
+            exitnagios("UNKNOWN", "failed to parse warning threshold")
         warn_freespace_percent = range_to_string(tmp_range)
         infomsg("Positional warning threshold transformed to: " + warn_freespace_percent)
 
@@ -1070,7 +1070,7 @@ def build_config(args, mount_list=None):
         infomsg("Got a positional crit threshold: " + str(args.crit_percent))
         tmp_range = parse_range_string(str(args.crit_percent))
         if tmp_range is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse critical threshold")
+            exitnagios("UNKNOWN", "failed to parse critical threshold")
         crit_freespace_percent = range_to_string(tmp_range)
         infomsg("Positional critical threshold transformed to: " + crit_freespace_percent)
 
@@ -1119,7 +1119,7 @@ def build_config(args, mount_list=None):
 
 
 def _timeout_handler(signum, frame):
-    exitnagios(STATE_CRITICAL, "DISK CRITICAL - Plugin timed out")
+    exitnagios("CRITICAL", "DISK CRITICAL - Plugin timed out")
 
 
 # -------------------------------------------------------------------------------
@@ -1195,7 +1195,7 @@ async def main(forcedargs=None):
         if not elem["best_match"] and config["ignore_missing"]:
             continue
         if not elem["best_match"]:
-            exitnagios(STATE_CRITICAL, "DISK CRITICAL: " + elem["name"] + " not found")
+            exitnagios("CRITICAL", "DISK CRITICAL: " + elem["name"] + " not found")
         remaining.append(elem)
     config["path_select_list"] = remaining
 
