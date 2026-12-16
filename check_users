@@ -247,9 +247,8 @@ async def main(forcedargs=None):
 
     detail = str(num_users) + " users currently logged in: " + users_csv
     perfdata = "users=" + str(num_users) + ";" + warning_raw + ";" + critical_raw + ";0"
-    infomsg("USERS " + state_str + " - " + detail + " | " + perfdata)
 
-    exitnagios(state_str, "")
+    exitnagios(state_str, detail + " | " + perfdata)
 
 
 # -------------------------------------------------------------------------------
