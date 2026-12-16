@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
 import argparse
 from collections import defaultdict
 import os
 import subprocess
 import sys
+
+# -------------------------------------------------------------------------------
 
 # Nagios / Monitoring Plugin Exit States
 STATE_OK = 0
@@ -132,6 +135,9 @@ def get_logged_in_users():
         raise RuntimeError("Failed to execute 'who' command") from exc
 
 
+# -------------------------------------------------------------------------------
+
+
 def process_arguments(argv):
     parser = argparse.ArgumentParser(prog="check_users")
     parser.add_argument("-V", "--version", action="store_true", help="Print version information")
@@ -213,5 +219,9 @@ def main():
     sys.exit(status)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     main()
+
+# -------------------------------------------------------------------------------

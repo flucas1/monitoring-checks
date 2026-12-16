@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
 import argparse
 import re
 import shlex
 import subprocess
 import sys
+
+# -------------------------------------------------------------------------------
 
 DEFAULT_TIMEOUT = 11
 
@@ -60,6 +63,20 @@ def translate_state(value):
 def usage_error(message):
     print(f"negate: {message}", file=sys.stderr)
     sys.exit(STATE_UNKNOWN)
+
+
+def validate_arguments(config):
+    if not config["command_line"]:
+        usage_error("Could not parse arguments")
+
+    cmd_path = config["command_line"][0]
+    if not (cmd_path.startswith("/") or cmd_path.startswith("./")):
+        usage_error("Require path to command")
+
+    return config
+
+
+# -------------------------------------------------------------------------------
 
 
 def process_arguments(argv):
@@ -141,17 +158,6 @@ def process_arguments(argv):
     return validate_arguments(config)
 
 
-def validate_arguments(config):
-    if not config["command_line"]:
-        usage_error("Could not parse arguments")
-
-    cmd_path = config["command_line"][0]
-    if not (cmd_path.startswith("/") or cmd_path.startswith("./")):
-        usage_error("Require path to command")
-
-    return config
-
-
 def main():
     config = process_arguments(sys.argv[1:])
     cmd_to_run = config["command_line"]
@@ -188,5 +194,9 @@ def main():
         sys.exit(result)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     main()
+
+# -------------------------------------------------------------------------------
