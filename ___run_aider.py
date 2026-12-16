@@ -1,234 +1,184 @@
 #!/usr/bin/env python3
 # -------------------------------------------------------------------------------
 
-import argparse
-import asyncio
-import os
-import re
 import sys
+import os
+import asyncio
+import shutil
+import aiofiles
 
 # -------------------------------------------------------------------------------
 
 
-_candebug = False
+async def process_file(file_path: str, model: str, prompt: str, custom_env: dict):
+    file_name = os.path.basename(file_path)
+    print("\n--- Processing: " + file_name + " ---")
 
-
-def candebug():
-    global _candebug
-    return _candebug
-
-
-def setcandebug(value):
-    global _candebug
-    _candebug = value
-
-
-def infomsg(msg):
-    if candebug():
-        print(msg, flush=True)
-
-
-def mapstatustoexitcode(status):
-    if isinstance(status, int):
-        if status in STATE_TEXT:
-            return status
-        return 4
-    if status == "OK":
-        exitcode = 0
-    elif status == "WARNING":
-        exitcode = 1
-    elif status == "CRITICAL":
-        exitcode = 2
-    elif status == "UNKNOWN":
-        exitcode = 3
-    else:
-        exitcode = 4
-    return exitcode
-
-
-def exitnagios(status, message):
-    exitcode = mapstatustoexitcode(status)
-    status_str = STATE_TEXT.get(status, str(status)) if isinstance(status, int) else status
-    print(status_str + ": " + message, flush=True)
-    sys.exit(exitcode)
-
-
-# -------------------------------------------------------------------------------
-
-
-DEFAULT_TIMEOUT = 11
-
-STATE_OK = 0
-STATE_WARNING = 1
-STATE_CRITICAL = 2
-STATE_UNKNOWN = 3
-STATE_DEPENDENT = 4
-
-STATE_TEXT = {
-    STATE_OK: "OK",
-    STATE_WARNING: "WARNING",
-    STATE_CRITICAL: "CRITICAL",
-    STATE_UNKNOWN: "UNKNOWN",
-    STATE_DEPENDENT: "DEPENDENT",
-}
-
-STATE_ALIASES = {
-    "OK": STATE_OK,
-    "0": STATE_OK,
-    "WARNING": STATE_WARNING,
-    "1": STATE_WARNING,
-    "CRITICAL": STATE_CRITICAL,
-    "2": STATE_CRITICAL,
-    "UNKNOWN": STATE_UNKNOWN,
-    "3": STATE_UNKNOWN,
-}
-
-
-def max_state_alt(a, b):
-    """Replicates Monitoring Plugins max_state_alt: CRITICAL > WARNING > UNKNOWN > DEPENDENT > OK"""
-    severity = {
-        STATE_OK: 0,
-        STATE_DEPENDENT: 1,
-        STATE_UNKNOWN: 2,
-        STATE_WARNING: 3,
-        STATE_CRITICAL: 4,
-    }
-    return a if severity.get(a, 2) >= severity.get(b, 2) else b
-
-
-def translate_state(value):
-    """Translate state name ("OK", "WARNING", etc.) or integer ("0"-"3") to state code."""
-    return STATE_ALIASES.get(value.strip().upper())
-
-
-# -------------------------------------------------------------------------------
-
-
-def parse_args(forcedargs=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-t", "--timeout", type=str)
-    parser.add_argument("-T", "--timeout-result", type=str)
-    parser.add_argument("-o", "--ok", type=str)
-    parser.add_argument("-w", "--warning", type=str)
-    parser.add_argument("-c", "--critical", type=str)
-    parser.add_argument("-u", "--unknown", type=str)
-    parser.add_argument("-s", "--substitute", action="store_true")
-    parser.add_argument("-d", "--debug", action="store_true")
-    parser.add_argument("command", nargs=argparse.REMAINDER)
-
-    try:
-        args = parser.parse_args(forcedargs)
-    except SystemExit:
-        exitnagios(STATE_UNKNOWN, "negate: Failed to parse input\n")
-
-    if args.command and args.command[0] == "--":
-        args.command = args.command[1:]
-
-    if not args.command:
-        exitnagios(STATE_UNKNOWN, "negate: Could not parse arguments\n")
-
-    if os.sep not in args.command[0]:
-        exitnagios(STATE_UNKNOWN, "negate: Require path to command\n")
-
-    return args
-
-
-async def main(forcedargs=None):
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
-    timeout_interval = DEFAULT_TIMEOUT
-    timeout_state = STATE_CRITICAL
-    subst_text = args.substitute
-    state_map = {
-        STATE_OK: STATE_OK,
-        STATE_WARNING: STATE_WARNING,
-        STATE_CRITICAL: STATE_CRITICAL,
-        STATE_UNKNOWN: STATE_UNKNOWN,
-        STATE_DEPENDENT: STATE_DEPENDENT,
-    }
-    permute = True
-
-    if args.timeout is not None:
-        if not args.timeout.isdigit() or int(args.timeout) <= 0:
-            exitnagios(STATE_UNKNOWN, "negate: Timeout interval must be a positive integer: " + args.timeout + "\n")
-        timeout_interval = int(args.timeout)
-
-    if args.timeout_result is not None:
-        state = translate_state(args.timeout_result)
-        if state is None:
-            exitnagios(STATE_UNKNOWN, "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
-        timeout_state = state
-
-    state_flags = [
-        (args.ok, STATE_OK, "Ok"),
-        (args.warning, STATE_WARNING, "Warning"),
-        (args.critical, STATE_CRITICAL, "Critical"),
-        (args.unknown, STATE_UNKNOWN, "Unknown"),
+    cmdline = [
+        shutil.which("aider"),
+        file_path,
+        "--message", prompt,
+        "--model", model,
+        "--encoding", "utf8",
+        "--edit-format", "whole",
+        "--no-auto-commits",
+        "--no-stream",
+        "--yes"
     ]
 
-    for raw_val, target_state, label in state_flags:
-        if raw_val is not None:
-            mapped = translate_state(raw_val)
-            if mapped is None:
-                exitnagios(STATE_UNKNOWN, "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
-            state_map[target_state] = mapped
-            permute = False
-
-    if permute:
-        state_map[STATE_OK] = STATE_CRITICAL
-        state_map[STATE_CRITICAL] = STATE_OK
-
-    cmdline = args.command
-
-    process = None
+    success = False
     try:
+        print("EXECUTING -> " + " ".join(cmdline))
         process = await asyncio.create_subprocess_exec(
             *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            env=custom_env
         )
-        stdout_data, stderr_data = await asyncio.wait_for(
-            process.communicate(), timeout=timeout_interval
-        )
-        result = process.returncode
-        stdout_lines = stdout_data.decode(errors="replace").splitlines()
-        stderr_lines = stderr_data.decode(errors="replace").splitlines()
-    except asyncio.TimeoutError:
-        if process is not None and process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
-        timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
-        exitnagios(timeout_state, timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n")
-    except OSError as exc:
-        exitnagios(STATE_UNKNOWN, "UNKNOWN - Could not execute command: " + str(exc) + "\n")
 
-    if stderr_lines:
-        for line in stderr_lines:
-            print(line, file=sys.stderr)
+        await process.communicate()
 
-    # Return UNKNOWN or worse if no output is returned
-    if not stdout_lines:
-        exitnagios(max_state_alt(result, STATE_UNKNOWN), "No data returned from command\n")
+        if process.returncode == 0:
+            print("Successfully processed " + file_name)
+            success = True
+        else:
+            print("Aider failed on " + file_name + " with exit code: " + str(process.returncode))
 
-    output_lines = []
-    for line in stdout_lines:
-        if subst_text and 0 <= result <= 4 and result != state_map[result]:
-            old_text = STATE_TEXT[result]
-            new_text = STATE_TEXT[state_map[result]]
-            line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
-        infomsg(line)
-        output_lines.append(line)
+    except Exception as e:
+        print("Aider failed on " + file_name + " with error: " + str(e))
 
-    final_output = "\n".join(output_lines)
+    return success
 
-    if 0 <= result <= 4:
-        exitnagios(state_map[result], final_output)
+
+async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str):
+    error_count = 0
+
+    exclude_files = ["___run_aider.py", "___run_fix_syntax.py"]
+    shebang_filter = "python"
+
+    # If a specific list of files is passed, use it; otherwise scan target_dir
+    if file_list:
+        candidates = file_list
     else:
-        exitnagios(result, final_output)
+        candidates = os.listdir(target_dir)
+
+    target_files = []
+    for fname in candidates:
+        full_path = os.path.join(target_dir, fname)
+        if os.path.isfile(full_path):
+            if fname not in exclude_files:
+                # Apply pattern matching only when scanning the directory automatically
+                if file_list or (fname.startswith(starting_pattern) and fname.endswith(ending_pattern)):
+                    try:
+                        async with aiofiles.open(full_path, "r", encoding="utf-8") as handle:
+                            first_line = await handle.readline()
+                            if shebang_filter in first_line:
+                                target_files.append(full_path)
+                    except Exception as e:
+                        print("Issue reading " + fname + " with error: " + str(e))
+
+    if not target_files:
+        print("No valid files found in " + target_dir)
+    else:
+        for target_file in target_files:
+            print("Matching " + os.path.basename(target_file))
+
+        custom_env = os.environ.copy()
+        custom_env["OLLAMA_API_BASE"] = "http://127.0.0.1:11434"
+
+        # Process files sequentially in the async event loop
+        failedfiles = []
+        for file_path in target_files:
+            success = await process_file(file_path, model, prompt, custom_env)
+            if success == False:
+                failedfiles.append(file_path)
+                error_count += 1
+        print("failed files: " + str(failedfiles))
+
+    return error_count
+
+
+async def update_aider():
+    error_count = 0
+
+    cmdline = [sys.executable, "-m", "pip", "install", "--upgrade", "aider-chat"]
+
+    process = await asyncio.create_subprocess_exec(
+        *cmdline
+    )
+    await process.communicate()
+
+    if process.returncode == 0:
+        print("Aider updated successfully!")
+    else:
+        print("Update failed (exit code " + str(process.returncode) + "):")
+        error_count += 1
+
+    return error_count
+
+
+# -------------------------------------------------------------------------------
+
+
+def get_directory():
+    return "."
+
+
+def get_model():
+    # return "ollama/qwen4:latest"
+    return "ollama/mgraffam/qwen3.8-coder390:27b"
+    # return "ollama/qwen3-coder-next:latest"
+    # return "ollama/qwen3.8:latest"
+
+
+def get_prompt_lines():
+    prompt_lines = []
+
+    prompt_lines.append("Keep the comments.")
+    prompt_lines.append("Review the attached python for issues and transform to async.")
+    prompt_lines.append("Avoid asyncio.to_thread, asyncio.get_event_loop and asyncio.get_running_loop.")
+    prompt_lines.append("File reading and writing should be always async.")
+    prompt_lines.append("For python imports do not use 'from'.")
+    prompt_lines.append("Remove legacy subprocess, urllib, requests and concurrent.futures and replace them with async alternatives.")
+    prompt_lines.append("Time evolution should be done usign 'time.monotonic()'.")
+    prompt_lines.append("Prefer \" rather than ' for string delimitator.")
+    prompt_lines.append("Avoid f\" and .format syntax, use concatenation instead.")
+    prompt_lines.append("The functions 'asyncio.create_subprocess_exec' and 'asyncio.create_subprocess_shell' should be assigned to a variable named named 'process', and the executable with arguments should be defined in a variable called cmdline.")
+    prompt_lines.append("All calls to 'asyncio.create_subprocess_exec' or 'asyncio.create_subprocess_shell' should evaluate the process returncode.")
+    prompt_lines.append("Executables should be full paths.")
+    prompt_lines.append("Console printing should be done via the funcion 'infomsg', except in function 'exitnagios'.")
+    prompt_lines.append("'aiohttp.ClientSession' and 'asyncssh.connect' should follow the selected protocol parameter (ipv4, ipv6 or undefined).")
+    # prefer shutil calls over own code
+    # all main functions should exit via sys.exit, no other sys.exit calls in the code are allowed
+
+    prompt_lines.append("The main function is always defined as 'async def main(forcedargs=None):'.")
+    prompt_lines.append("The arguments should be parsed with argparse, in a function defined as 'def parse_args(forcedargs=None):' that is invoked from main, and returning the args.")
+    prompt_lines.append("The last function in the code is 'main' and the previous one is 'parse_args'.")
+    prompt_lines.append("After the call to 'parse_args', this should be executed 'setcandebug(args.debug)'.")
+    prompt_lines.append("There is always a command line argument '-d' '--debug'.")
+    prompt_lines.append("The option '-d' is the last one of the command line arguments.")  # , but if there is a remainder of arguments, the remainder is the last one
+    prompt_lines.append("All command line arguments should have short and long form.")
+    prompt_lines.append("Prefer using the 'exitnagios' function rather than sys.exit")
+
+    return prompt_lines
+
+# -------------------------------------------------------------------------------
+
+
+async def main():
+    error_count = 0
+
+    # error_count += await update_aider()
+
+    # Hardcoded list of files in the target directory (leave empty [] to scan by pattern)
+    target_files = ["check_ntp_peer", "check_apt", "check_tcp", "check_disk", "check_procs", "check_load", "check_cpu", "check_negate", "check_dhcp", "check_users", "check_http"]
+    starting_pattern = "check_"
+    ending_pattern = ""
+
+    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()))
+
+    if sys.__stdin__.isatty():
+        input("Press Enter to continue...")
+    if error_count > 0:
+        sys.exit(1)
 
 
 # -------------------------------------------------------------------------------
