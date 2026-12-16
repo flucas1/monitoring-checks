@@ -274,14 +274,6 @@ def mp_exit(subchecks, ok_summary, output_format):
     for sc in subchecks:
         overall_state = max(overall_state, sc["state"])
 
-    if output_format == "mp-test-json":
-        payload = {
-            "state": STATE_NAMES[overall_state],
-            "summary": ok_summary if overall_state == STATE_OK else None,
-            "subchecks": subchecks,
-        }
-        exitnagios(STATE_NAMES[overall_state], json.dumps(payload, indent=2))
-
     perf_items = []
     details = []
     for sc in subchecks:
@@ -296,7 +288,7 @@ def mp_exit(subchecks, ok_summary, output_format):
         summary_line = "; ".join(line.splitlines()[0] for line in details if line)
     perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
 
-    msg = "APT " + STATE_NAMES[overall_state] + ": " + summary_line + perf_suffix
+    msg = summary_line + perf_suffix
     for sc in subchecks:
         extra_lines = sc["output"].splitlines()[1:]
         for line in extra_lines:
