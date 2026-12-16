@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -70,28 +69,42 @@ def check_violation(value, threshold_range):
     return (not outside) if alert_on_inside else outside
 
 
-def get_num_of_users():
-    """Retrieves the count of currently logged-in users across platforms, mirroring the C implementation's systemd / utmp / who / Windows fallbacks."""
+def get_logged_in_users():
+    """Retrieves a list of currently logged-in usernames across platforms, mirroring the C implementation's systemd / utmp / who / Windows fallbacks."""
     if os.name == "nt":
         try:
             proc = subprocess.run(["query", "user"], capture_output=True, text=True, check=False)
             lines = [line for line in proc.stdout.splitlines() if line.strip()]
-            return len(lines) - 1 if len(lines) > 1 else 0
+            if len(lines) <= 1:
+                return []
+            users = []
+            for line in lines[1:]:
+                username = line.lstrip(">").split()[0]
+                users.append(username)
+            return users
         except FileNotFoundError as exc:
             raise RuntimeError("Unable to query Windows user sessions") from exc
 
     if os.path.isdir("/run/systemd/seats"):
         try:
             proc = subprocess.run(["loginctl", "list-sessions", "--no-legend"], capture_output=True, text=True, check=True)
-            sessions = [line for line in proc.stdout.splitlines() if line.strip()]
-            return len(sessions)
+            users = []
+            for line in proc.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 3:
+                    users.append(parts[2])
+            return users
         except (FileNotFoundError, subprocess.CalledProcessError):
             pass
 
     try:
         proc = subprocess.run(["who"], capture_output=True, text=True, check=True)
-        users = [line for line in proc.stdout.splitlines() if line.strip()]
-        return len(users)
+        users = []
+        for line in proc.stdout.splitlines():
+            parts = line.split()
+            if parts:
+                users.append(parts[0])
+        return users
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         raise RuntimeError("Failed to execute 'who' command") from exc
 
@@ -105,8 +118,6 @@ def print_help():
     print("    Set WARNING status if number of logged in users violates RANGE_EXPRESSION")
     print(" -c, --critical=RANGE_EXPRESSION")
     print("    Set CRITICAL status if number of logged in users violates RANGE_EXPRESSION")
-    print(" --output-format=FORMAT")
-    print("    Select output format (e.g., mp-test-json, multi-line)")
 
 
 def process_arguments(argv):
@@ -115,8 +126,6 @@ def process_arguments(argv):
     parser.add_argument("-V", "--version", action="store_true")
     parser.add_argument("-w", "--warning", dest="warning", default=None)
     parser.add_argument("-c", "--critical", dest="critical", default=None)
-    parser.add_argument("--output-format", dest="output_format", default=None)
-    parser.add_argument("positional", nargs="*")
 
     try:
         args, unknown = parser.parse_known_args(argv[1:])
@@ -133,79 +142,56 @@ def process_arguments(argv):
         print("check_users v1.0.0")
         sys.exit(STATE_UNKNOWN)
 
-    if args.output_format and args.output_format not in ("multi-line", "mp-test-json"):
-        print(f"Invalid output format: {args.output_format}")
-        sys.exit(STATE_UNKNOWN)
+    warning_raw = args.warning or ""
+    critical_raw = args.critical or ""
+    warn_range = None
+    crit_range = None
 
-    pos_idx = 0
-    warning_raw = args.warning
-    critical_raw = args.critical
+    if warning_raw:
+        try:
+            warn_range = parse_range_string(warning_raw)
+        except ValueError:
+            print(f"Failed to parse warning range: {warning_raw}")
+            sys.exit(STATE_UNKNOWN)
 
-    if warning_raw is None and pos_idx < len(args.positional):
-        warning_raw = args.positional[pos_idx]
-        pos_idx += 1
+    if critical_raw:
+        try:
+            crit_range = parse_range_string(critical_raw)
+        except ValueError:
+            print(f"Failed to parse critical range: {critical_raw}")
+            sys.exit(STATE_UNKNOWN)
 
-    if critical_raw is None and pos_idx < len(args.positional):
-        critical_raw = args.positional[pos_idx]
-        pos_idx += 1
-
-    if not warning_raw:
-        print("Warning threshold missing")
-        sys.exit(STATE_UNKNOWN)
-
-    try:
-        warn_range = parse_range_string(warning_raw)
-    except ValueError:
-        print(f"Failed to parse warning range: {warning_raw}")
-        sys.exit(STATE_UNKNOWN)
-
-    if not critical_raw:
-        print("Critical threshold missing")
-        sys.exit(STATE_UNKNOWN)
-
-    try:
-        crit_range = parse_range_string(critical_raw)
-    except ValueError:
-        print(f"Failed to parse critical range: {critical_raw}")
-        sys.exit(STATE_UNKNOWN)
-
-    return warning_raw, critical_raw, warn_range, crit_range, args.output_format
+    return warning_raw, critical_raw, warn_range, crit_range
 
 
 def main():
-    warn_raw, crit_raw, warn_range, crit_range, output_format = process_arguments(sys.argv)
+    warn_raw, crit_raw, warn_range, crit_range = process_arguments(sys.argv)
 
     try:
-        num_users = get_num_of_users()
+        logged_in_users = get_logged_in_users()
     except Exception:
-        print("USERS UNKNOWN - Failed to retrieve number of users")
+        print("USERS UNKNOWN - Failed to retrieve logged in users")
         sys.exit(STATE_UNKNOWN)
 
-    if check_violation(num_users, crit_range):
+    num_users = len(logged_in_users)
+    unique_users = sorted(set(logged_in_users))
+    users_csv = ", ".join(unique_users) if unique_users else "none"
+
+    if crit_range is not None and check_violation(num_users, crit_range):
         status = STATE_CRITICAL
         state_str = "CRITICAL"
-        detail = f"{num_users} users currently logged in. This violates the critical threshold"
-    elif check_violation(num_users, warn_range):
+        detail = f"{num_users} users currently logged in: {users_csv}. This violates the critical threshold"
+    elif warn_range is not None and check_violation(num_users, warn_range):
         status = STATE_WARNING
         state_str = "WARNING"
-        detail = f"{num_users} users currently logged in. This violates the warning threshold"
+        detail = f"{num_users} users currently logged in: {users_csv}. This violates the warning threshold"
     else:
         status = STATE_OK
         state_str = "OK"
-        detail = f"{num_users} users currently logged in"
+        detail = f"{num_users} users currently logged in: {users_csv}"
 
     perfdata = f"users={num_users};{warn_raw};{crit_raw};0"
-
-    if output_format == "mp-test-json":
-        payload = {
-            "state": status,
-            "state_text": state_str,
-            "summary": f"Users on the system: {num_users}" if status == STATE_OK else detail,
-            "subchecks": [{"state": status, "output": detail, "perfdata": {"users": num_users, "warning": warn_raw, "critical": crit_raw}}],
-        }
-        print(json.dumps(payload, indent=2))
-    else:
-        print(f"USERS {state_str} - {detail} | {perfdata}")
+    print(f"USERS {state_str} - {detail} | {perfdata}")
 
     sys.exit(status)
 
