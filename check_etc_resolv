@@ -166,8 +166,8 @@ async def check_etc_hosts(filepath="/etc/hosts"):
 
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Validate /etc/hosts against DNS")
-    parser.add_argument("-d", "--debug", dest="debug", action="store_true")
     parser.add_argument("-f", "--file", dest="filepath", default="/etc/hosts", help="Path to hosts file")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     return parser.parse_args(forcedargs)
 
 

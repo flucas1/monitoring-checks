@@ -112,7 +112,7 @@ async def dogrubentrycall(expectedpos):
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("-e", "--expected", dest="expected", default="0", help="expected grub entry position")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

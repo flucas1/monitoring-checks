@@ -108,7 +108,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-W", "--waittime", dest="waittime", action="store_true", help="Wait Time Mode")
     parser.add_argument("-p", "--printperfdata", dest="printperfdata", action="store_true", help="Provide performance data")
     parser.add_argument("-g", "--samples", dest="samples", action="store_const", const="1", default="2", help="Since last reboot")
-    parser.add_argument("-d", "--debug", dest="debug", action="store_true", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

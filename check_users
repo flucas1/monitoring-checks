@@ -181,7 +181,7 @@ def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(prog="check_users")
     parser.add_argument("-w", "--warning", dest="warning", metavar="RANGE_EXPRESSION", default=None, help="Set WARNING status if number of logged in users violates RANGE_EXPRESSION")
     parser.add_argument("-c", "--critical", dest="critical", metavar="RANGE_EXPRESSION", default=None, help="Set CRITICAL status if number of logged in users violates RANGE_EXPRESSION")
-    parser.add_argument("-d", "--debug", action="store_true", help="Debug mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     try:
         args, unknown = parser.parse_known_args(forcedargs)

@@ -103,7 +103,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-c", "--critical", default="")
     parser.add_argument("-R", "--unreachable", action="store_true")
     parser.add_argument("-t", "--timeout", type=int, default=15)
-    parser.add_argument("-d", "--debug", action="store_true")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

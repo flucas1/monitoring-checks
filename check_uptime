@@ -99,7 +99,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-w", "--min-warning", type=int, dest="min_warning", help="Minimum warning uptime (minutes)")
     parser.add_argument("-C", "--max-critical", type=int, dest="max_critical", help="Maximum critical uptime (minutes)")
     parser.add_argument("-W", "--max-warning", type=int, dest="max_warning", help="Maximum warning uptime (minutes)")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

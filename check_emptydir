@@ -56,7 +56,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-w", "--warning", dest="warning", type=int, required=True, help="If files are older than this age in seconds raise a warning")
     parser.add_argument("-c", "--critical", dest="critical", type=int, required=True, help="If files are older than this age in seconds raise a critical")
     parser.add_argument("-p", "--path", dest="path", type=str, required=True, help="Folder to check")
-    parser.add_argument("-d", "--debug", dest="debug", action="store_true", help="Enable debug mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

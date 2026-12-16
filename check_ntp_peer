@@ -326,7 +326,7 @@ async def udp_connect(host, port, family, timeout):
     try:
         infos = socket.getaddrinfo(host, port, family, socket.SOCK_DGRAM)
     except socket.gaierror as exc:
-        exitnagios(STATE_UNKNOWN, "Name or service not known: " + str(exc))
+        exitnagios("UNKNOWN", "Name or service not known: " + str(exc))
 
     last_err = None
     for af, socktype, proto, _, sockaddr in infos:
@@ -337,7 +337,7 @@ async def udp_connect(host, port, family, timeout):
             return sock
         except OSError as exc:
             last_err = exc
-    exitnagios(STATE_CRITICAL, "NTP CRITICAL: Could not connect to " + host + ":" + str(port) + ": " + str(last_err))
+    exitnagios("CRITICAL", "NTP CRITICAL: Could not connect to " + host + ":" + str(port) + ": " + str(last_err))
 
 
 async def ntp_request(config):
@@ -367,12 +367,12 @@ async def ntp_request(config):
                 raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
             except (socket.timeout, OSError):
                 conn.close()
-                exitnagios(STATE_CRITICAL, "NTP CRITICAL: No response from NTP server")
+                exitnagios("CRITICAL", "NTP CRITICAL: No response from NTP server")
 
             resp = unpack_control_message(raw_resp)
             if resp is None or resp["count"] > MAX_CM_SIZE:
                 conn.close()
-                exitnagios(STATE_CRITICAL, "NTP CRITICAL: Invalid packet received from NTP server")
+                exitnagios("CRITICAL", "NTP CRITICAL: Invalid packet received from NTP server")
 
             print_ntp_control_message(resp)
 
@@ -440,12 +440,12 @@ async def ntp_request(config):
                         raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
                     except (socket.timeout, OSError):
                         conn.close()
-                        exitnagios(STATE_CRITICAL, "NTP CRITICAL: No response from NTP server")
+                        exitnagios("CRITICAL", "NTP CRITICAL: No response from NTP server")
 
                     resp = unpack_control_message(raw_resp)
                     if resp is None:
                         conn.close()
-                        exitnagios(STATE_CRITICAL, "NTP CRITICAL: Invalid packet received from NTP server")
+                        exitnagios("CRITICAL", "NTP CRITICAL: Invalid packet received from NTP server")
 
                     print_ntp_control_message(resp)
 
@@ -556,17 +556,17 @@ def parse_args(forcedargs=None):
     parser.add_argument("-H", "--hostname", dest="hostname")
     parser.add_argument("-p", "--port", type=int, default=123)
     parser.add_argument("-o", "--output-format", dest="output_format")
-    parser.add_argument("-d", "--debug", action="count", default=0)
+    parser.add_argument("-v", "-d", "--debug", action="count", default=0)
 
     if forcedargs is not None:
         args, unknown = parser.parse_known_args(forcedargs)
     else:
         args, unknown = parser.parse_known_args(sys.argv[1:])
     if unknown:
-        exitnagios(STATE_UNKNOWN, "Unknown arguments: " + str(unknown))
+        exitnagios("UNKNOWN", "Unknown arguments: " + str(unknown))
 
     if not args.hostname:
-        exitnagios(STATE_UNKNOWN, "Hostname was not supplied")
+        exitnagios("UNKNOWN", "Hostname was not supplied")
 
     return args
 
@@ -604,48 +604,48 @@ async def main(forcedargs=None):
     if args.warning is not None:
         config["offset_warn"] = parse_range_string(args.warning)
         if config["offset_warn"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse warning offset threshold")
+            exitnagios("UNKNOWN", "failed to parse warning offset threshold")
 
     if args.critical is not None:
         config["offset_crit"] = parse_range_string(args.critical)
         if config["offset_crit"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse critical offset threshold")
+            exitnagios("UNKNOWN", "failed to parse critical offset threshold")
 
     if args.swarn is not None:
         config["do_stratum"] = True
         config["stratum_warn"] = parse_range_string(args.swarn)
         if config["stratum_warn"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse warning stratum threshold")
+            exitnagios("UNKNOWN", "failed to parse warning stratum threshold")
 
     if args.scrit is not None:
         config["do_stratum"] = True
         config["stratum_crit"] = parse_range_string(args.scrit)
         if config["stratum_crit"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse critical stratum threshold")
+            exitnagios("UNKNOWN", "failed to parse critical stratum threshold")
 
     if args.jwarn is not None:
         config["do_jitter"] = True
         config["jitter_warn"] = parse_range_string(args.jwarn)
         if config["jitter_warn"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse warning jitter threshold")
+            exitnagios("UNKNOWN", "failed to parse warning jitter threshold")
 
     if args.jcrit is not None:
         config["do_jitter"] = True
         config["jitter_crit"] = parse_range_string(args.jcrit)
         if config["jitter_crit"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse critical jitter threshold")
+            exitnagios("UNKNOWN", "failed to parse critical jitter threshold")
 
     if args.twarn is not None:
         config["do_truechimers"] = True
         config["truechimers_warn"] = parse_range_string(args.twarn)
         if config["truechimers_warn"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse warning truechimer threshold")
+            exitnagios("UNKNOWN", "failed to parse warning truechimer threshold")
 
     if args.tcrit is not None:
         config["do_truechimers"] = True
         config["truechimers_crit"] = parse_range_string(args.tcrit)
         if config["truechimers_crit"] is None:
-            exitnagios(STATE_UNKNOWN, "failed to parse critical truechimer threshold")
+            exitnagios("UNKNOWN", "failed to parse critical truechimer threshold")
 
     ntp_res = await ntp_request(config)
 
@@ -704,7 +704,7 @@ async def main(forcedargs=None):
         output += " | " + " ".join(perfdata)
 
     infomsg(output)
-    exitnagios(overall_state, "")
+    exitnagios(STATE_NAMES[overall_state], "")
 
 
 # -------------------------------------------------------------------------------

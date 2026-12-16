@@ -297,7 +297,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-f", "--input-file", dest="input_file", default=None)
     parser.add_argument("-w", "--packages-warning", type=int, default=1)
     parser.add_argument("-O", "--output-format", dest="output_format", default=None)
-    parser.add_argument("-d", "--debug", action="store_true", default=False)
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     try:
         args, unknown = parser.parse_known_args(forcedargs)

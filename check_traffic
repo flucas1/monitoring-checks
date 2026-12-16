@@ -261,7 +261,7 @@ def parse_args(forcedargs=None):
     threshold_group = parser.add_argument_group("threshold options, suffixes K, M, G and T (case-insensitive) are accepted, multiples of 1000 are used for bits and 1024 for bytes")
     threshold_group.add_argument("-w", "--warning", metavar=("RX", "TX"), nargs=2, help="warning threshold", type=human_size)
     threshold_group.add_argument("-c", "--critical", metavar=("RX", "TX"), nargs=2, help="critical threshold", type=human_size)
-    parser.add_argument("-d", "--debug", help="enable debug output", default=False, action="store_true")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     multiplier = 1024 if args.bytes else 1000
     for threshold in ("warning", "critical"):

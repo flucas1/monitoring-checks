@@ -1160,7 +1160,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-a", "--warn-percent", type=int, default=None, help="Warning percentage (positional equivalent)")
     parser.add_argument("-b", "--crit-percent", type=int, default=None, help="Critical percentage (positional equivalent)")
     parser.add_argument("-s", "--filesystem", default=None, help="Filesystem path (positional equivalent)")
-    parser.add_argument("-d", "--debug", action="store_true", default=False, help="Debug mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     if forcedargs is not None:
         return parser.parse_args(forcedargs)
