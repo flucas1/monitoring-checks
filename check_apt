@@ -152,7 +152,7 @@ async def run_update(update_opts):
     if err_len > 0:
         stderr_warning = True
         sc_state = max(sc_state, STATE_WARNING)
-        line in chld_err:
+        for line in chld_err:
             infomsg(line)
 
     return {
