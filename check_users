@@ -186,9 +186,9 @@ def parse_args(forcedargs=None):
     try:
         args, unknown = parser.parse_known_args(forcedargs)
         if unknown:
-            exitnagios(STATE_UNKNOWN, "UNKNOWN - Unrecognised arguments")
+            exitnagios("UNKNOWN", "UNKNOWN - Unrecognised arguments")
     except SystemExit:
-        exitnagios(STATE_UNKNOWN, "UNKNOWN - Argument parsing failed")
+        exitnagios("UNKNOWN", "UNKNOWN - Argument parsing failed")
 
     return args
 
@@ -206,18 +206,18 @@ async def main(forcedargs=None):
         try:
             warn_range = parse_range_string(warning_raw)
         except ValueError:
-            exitnagios(STATE_UNKNOWN, "UNKNOWN - Failed to parse warning range: " + warning_raw)
+            exitnagios("UNKNOWN", "UNKNOWN - Failed to parse warning range: " + warning_raw)
 
     if critical_raw:
         try:
             crit_range = parse_range_string(critical_raw)
         except ValueError:
-            exitnagios(STATE_UNKNOWN, "UNKNOWN - Failed to parse critical range: " + critical_raw)
+            exitnagios("UNKNOWN", "UNKNOWN - Failed to parse critical range: " + critical_raw)
 
     try:
         logged_in_sessions = await get_logged_in_users()
     except Exception:
-        exitnagios(STATE_UNKNOWN, "USERS UNKNOWN - Failed to retrieve logged in users")
+        exitnagios("UNKNOWN", "USERS UNKNOWN - Failed to retrieve logged in users")
 
     num_users = len(logged_in_sessions)
     user_origins = collections.defaultdict(list)
@@ -249,7 +249,7 @@ async def main(forcedargs=None):
     perfdata = "users=" + str(num_users) + ";" + warning_raw + ";" + critical_raw + ";0"
     infomsg("USERS " + state_str + " - " + detail + " | " + perfdata)
 
-    exitnagios(status, "")
+    exitnagios(state_str, "")
 
 
 # -------------------------------------------------------------------------------
