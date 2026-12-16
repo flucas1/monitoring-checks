@@ -169,7 +169,7 @@ async def main():
     # error_count += await update_aider()
 
     # Hardcoded list of files in the target directory (leave empty [] to scan by pattern)
-    target_files = ["check_ntp_peer", "check_apt", "check_tcp", "check_disk", "check_procs", "check_load", "check_cpu", "check_negate", "check_dhcp", "check_users", "check_http"]
+    target_files = ["check_ntp_peer", "check_apt", "check_tcp", "check_disk", "check_procs", "check_load", "check_cpu", "check_negate", "check_dhcp", "check_users"]
     starting_pattern = "check_"
     ending_pattern = ""
 

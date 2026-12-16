@@ -33,10 +33,6 @@ def infomsg(msg):
 
 
 def mapstatustoexitcode(status):
-    if isinstance(status, int):
-        if status in STATE_TEXT:
-            return status
-        return 4
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -52,8 +48,7 @@ def mapstatustoexitcode(status):
 
 def exitnagios(status, message):
     exitcode = mapstatustoexitcode(status)
-    status_str = STATE_TEXT.get(status, str(status)) if isinstance(status, int) else status
-    print(status_str + ": " + message, flush=True)
+    print(status + ": " + message, flush=True)
     sys.exit(exitcode)
 
 

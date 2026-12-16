@@ -9,6 +9,50 @@ import socket
 import struct
 import sys
 
+# -------------------------------------------------------------------------------
+
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
@@ -54,23 +98,6 @@ OP_READVAR = 0x02
 PEER_TRUECHIMER = 0x02
 PEER_INCLUDED = 0x04
 PEER_SYNCSOURCE = 0x06
-
-debug = 0
-
-
-def infomsg(msg):
-    sys.stdout.write(msg + "\n")
-
-
-def exitnagios(state, message):
-    if message:
-        sys.stdout.write(message + "\n")
-    sys.exit(state)
-
-
-def setcandebug(level):
-    global debug
-    debug = level
 
 
 def li(flags):
@@ -330,15 +357,12 @@ async def ntp_request(config):
     peers_raw = bytearray()
     while True:
         req = setup_control_request(OP_READSTAT, 1)
-        if debug > 1:
-            infomsg("sending READSTAT request")
+        infomsg("sending READSTAT request")
         conn.send(pack_control_message(req))
-        if debug > 1:
-            print_ntp_control_message(req)
+        print_ntp_control_message(req)
 
         while True:
-            if debug > 1:
-                infomsg("receiving READSTAT response")
+            infomsg("receiving READSTAT response")
             try:
                 raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
             except (socket.timeout, OSError):
@@ -350,8 +374,7 @@ async def ntp_request(config):
                 conn.close()
                 exitnagios(STATE_CRITICAL, "NTP CRITICAL: Invalid packet received from NTP server")
 
-            if debug > 1:
-                print_ntp_control_message(resp)
+            print_ntp_control_message(resp)
 
             if (resp["op"] & OP_READSTAT) and resp["seq"] == 1:
                 break
@@ -380,28 +403,24 @@ async def ntp_request(config):
                     result["syncsource_found"] = True
                     min_peer_sel = PEER_SYNCSOURCE
 
-    if debug:
-        infomsg(str(num_candidates) + " candidate peers available")
-        if result["syncsource_found"]:
-            infomsg("synchronization source found")
+    infomsg(str(num_candidates) + " candidate peers available")
+    if result["syncsource_found"]:
+        infomsg("synchronization source found")
 
     if not result["syncsource_found"]:
         result["state"] = STATE_WARNING
-        if debug:
-            infomsg("warning: no synchronization source found")
+        infomsg("warning: no synchronization source found")
 
     if result["li_alarm"]:
         result["state"] = STATE_WARNING
-        if debug:
-            infomsg("warning: LI_ALARM bit is set")
+        infomsg("warning: LI_ALARM bit is set")
 
     getvar = "stratum,offset,jitter"
     i = 0
     while i < len(peers):
         peer = peers[i]
         if peer_sel(peer["status"]) >= min_peer_sel:
-            if debug:
-                infomsg("Getting offset, jitter and stratum for peer " + format(peer["assoc"], "02x"))
+            infomsg("Getting offset, jitter and stratum for peer " + format(peer["assoc"], "02x"))
 
             data = ""
             resp_op = 0
@@ -411,15 +430,12 @@ async def ntp_request(config):
                 req["data"] = getvar.encode("ascii")[: MAX_CM_SIZE - 1]
                 req["count"] = len(req["data"])
 
-                if debug > 1:
-                    infomsg("sending READVAR request...")
+                infomsg("sending READVAR request...")
                 conn.send(pack_control_message(req))
-                if debug > 1:
-                    print_ntp_control_message(req)
+                print_ntp_control_message(req)
 
                 while True:
-                    if debug > 1:
-                        infomsg("receiving READVAR response...")
+                    infomsg("receiving READVAR response...")
                     try:
                         raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
                     except (socket.timeout, OSError):
@@ -431,8 +447,7 @@ async def ntp_request(config):
                         conn.close()
                         exitnagios(STATE_CRITICAL, "NTP CRITICAL: Invalid packet received from NTP server")
 
-                    if debug > 1:
-                        print_ntp_control_message(resp)
+                    print_ntp_control_message(resp)
 
                     if (resp["op"] & OP_READVAR) and resp["seq"] == 2:
                         resp_op = resp["op"]
@@ -446,22 +461,18 @@ async def ntp_request(config):
 
             if resp_op & REM_ERROR:
                 if "jitter" in getvar:
-                    if debug:
-                        infomsg("The command failed. This is usually caused by servers refusing the 'jitter'\nvariable. Restarting with 'dispersion'...")
+                    infomsg("The command failed. This is usually caused by servers refusing the 'jitter'\nvariable. Restarting with 'dispersion'...")
                     getvar = "stratum,offset,dispersion"
                     continue
                 if len(getvar) > 0:
-                    if debug:
-                        infomsg("Server didn't like dispersion either; will retrieve everything")
+                    infomsg("Server didn't like dispersion either; will retrieve everything")
                     getvar = ""
                     continue
 
-            if debug > 1:
-                infomsg("Server responded: >>>" + data + "<<<")
+            infomsg("Server responded: >>>" + data + "<<<")
 
             # Parse offset
-            if debug:
-                infomsg("parsing offset from peer " + format(peer["assoc"], "02x"))
+            infomsg("parsing offset from peer " + format(peer["assoc"], "02x"))
 
             value = np_extract_ntpvar(data, "offset")
             tmp_offset = None
@@ -498,18 +509,15 @@ async def ntp_request(config):
                         parsed_jitter = None
 
                 if parsed_jitter is None:
-                    if debug:
-                        infomsg("error: unable to read server jitter/dispersion response.")
+                    infomsg("error: unable to read server jitter/dispersion response.")
                     result["jitter"] = -1.0
                 else:
                     result["jitter"] = parsed_jitter
-                    if debug:
-                        infomsg(str(result["jitter"]))
+                    infomsg(str(result["jitter"]))
 
             # Parse stratum
             if config["do_stratum"]:
-                if debug:
-                    infomsg("parsing stratum from peer " + format(peer["assoc"], "02x"))
+                infomsg("parsing stratum from peer " + format(peer["assoc"], "02x"))
                 value = np_extract_ntpvar(data, "stratum")
                 parsed_stratum = None
                 if value is not None:
@@ -519,18 +527,19 @@ async def ntp_request(config):
                         parsed_stratum = None
 
                 if parsed_stratum is None:
-                    if debug:
-                        infomsg("error: unable to read server stratum response.")
+                    infomsg("error: unable to read server stratum response.")
                     result["stratum"] = -1
                 else:
                     result["stratum"] = parsed_stratum
-                    if debug:
-                        infomsg(str(result["stratum"]))
+                    infomsg(str(result["stratum"]))
 
         i += 1
 
     conn.close()
     return result
+
+
+# -------------------------------------------------------------------------------
 
 
 def parse_args(forcedargs=None):
@@ -701,5 +710,9 @@ async def main(forcedargs=None):
     exitnagios(overall_state, "")
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     asyncio.run(main())
+
+# -------------------------------------------------------------------------------

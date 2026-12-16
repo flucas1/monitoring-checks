@@ -13,6 +13,48 @@ import sys
 
 # -------------------------------------------------------------------------------
 
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 DEFAULT_SOCKET_TIMEOUT = 10
 
 STATE_OK = 0
@@ -81,26 +123,8 @@ REMOTE_FS_TYPES = {
     "nfs", "nfs4", "cifs", "smbfs", "ncpfs", "afs", "coda", "ftpfs", "mfs", "sshfs", "fuse.sshfs"
 }
 
-verbose = 0
 output_format = "mp-test-result"
 level_of_detail = MP_DETAIL_ALL
-
-
-def infomsg(msg):
-    sys.stdout.write(msg + "\n")
-
-
-def exitnagios(state, msg):
-    sys.stdout.write(msg)
-    if not msg.endswith("\n"):
-        sys.stdout.write("\n")
-    sys.exit(state)
-
-
-def setcandebug(debug):
-    global verbose
-    if debug:
-        verbose = 1
 
 
 def humanize_byte_value(value, si=False):

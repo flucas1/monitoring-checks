@@ -9,33 +9,53 @@ import sys
 
 # -------------------------------------------------------------------------------
 
-# Nagios / Monitoring Plugin Exit States
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
-# -------------------------------------------------------------------------------
-
-_debug = False
-
-
-def infomsg(msg):
-    print(msg)
-
-
-def exitnagios(status, message):
-    if message:
-        print(message)
-    sys.exit(status)
-
-
-def setcandebug(debug):
-    global _debug
-    _debug = debug
-
-
-# -------------------------------------------------------------------------------
 
 def parse_range_string(range_str):
     """Parses a Nagios threshold range expression (e.g., '5', '1:5', '~:10', '@10:20'). Raises ValueError if the format is invalid."""

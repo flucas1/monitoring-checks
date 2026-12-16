@@ -6,27 +6,54 @@ import os
 import sys
 import typing
 
-# Nagios / Monitoring Plugins exit states
+# -------------------------------------------------------------------------------
+
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
-
-DEBUG = False
-
-
-def infomsg(msg: str) -> None:
-    print(msg)
-
-
-def exitnagios(state: int, msg: str) -> None:
-    print(msg)
-    sys.exit(state)
-
-
-def setcandebug(debug: bool) -> None:
-    global DEBUG
-    DEBUG = debug
 
 
 def is_violated(threshold_end: typing.Optional[float], value: float) -> bool:
@@ -109,6 +136,9 @@ def format_perfdata(label: str, value: float, threshold: typing.Optional[typing.
     if threshold and threshold["critical_is_set"] and threshold["critical"] is not None:
         crit_str = "%.g" % threshold["critical"]
     return label + "=" + "%.3f" % value + ";" + warn_str + ";" + crit_str + ";0;"
+
+
+# -------------------------------------------------------------------------------
 
 
 def parse_args(forcedargs=None):
@@ -241,5 +271,9 @@ async def main(forcedargs=None):
     exitnagios(overall_state, first_line)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     asyncio.run(main())
+
+# -------------------------------------------------------------------------------

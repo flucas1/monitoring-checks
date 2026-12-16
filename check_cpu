@@ -12,7 +12,48 @@ import typing
 
 # -------------------------------------------------------------------------------
 
-# Nagios exit states
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
@@ -29,23 +70,6 @@ DELAY_DEFAULT = 1
 DELAY_MAX = 3600
 COUNT_DEFAULT = 2
 COUNT_MAX = 3600
-
-program_name = "check_cpu"
-debug_enabled = False
-
-
-def infomsg(msg: str) -> None:
-    print(msg)
-
-
-def exitnagios(status: int, message: str) -> None:
-    print(STATE_TEXT.get(status, "UNKNOWN") + ": " + message)
-    sys.exit(status)
-
-
-def setcandebug(debug: bool) -> None:
-    global debug_enabled
-    debug_enabled = debug
 
 
 def parse_threshold(spec: typing.Optional[str]) -> typing.Optional[typing.Dict[str, typing.Any]]:

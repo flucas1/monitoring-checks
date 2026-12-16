@@ -10,6 +10,50 @@ import signal
 import sys
 import time
 
+# -------------------------------------------------------------------------------
+
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
 STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
@@ -33,25 +77,10 @@ UPGRADE = "upgrade"
 DIST_UPGRADE = "dist-upgrade"
 NO_UPGRADE = "no-upgrade"
 
-verbose = 0
 stderr_warning = False
 exec_warning = False
 timeout_interval = 10
 start_time = 0
-
-
-def infomsg(msg):
-    print(msg)
-
-
-def exitnagios(state, message):
-    print(STATE_NAMES.get(state, "UNKNOWN") + ": " + message)
-    sys.exit(state)
-
-
-def setcandebug(debug):
-    global verbose
-    verbose = debug
 
 
 def timeout_alarm_handler(signum, frame):
@@ -256,6 +285,9 @@ def mp_exit(overall):
     exitnagios(overall_state, msg)
 
 
+# -------------------------------------------------------------------------------
+
+
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=int)
@@ -424,5 +456,9 @@ async def main(forcedargs=None):
     mp_exit(overall)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     asyncio.run(main())
+
+# -------------------------------------------------------------------------------
