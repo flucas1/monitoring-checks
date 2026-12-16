@@ -12,10 +12,46 @@ import time
 
 # -------------------------------------------------------------------------------
 
-STATE_OK = 0
-STATE_WARNING = 1
-STATE_CRITICAL = 2
-STATE_UNKNOWN = 3
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
 
 ALL = 1
 STAT = 2
@@ -38,25 +74,7 @@ METRIC_RSS = 2
 METRIC_CPU = 3
 METRIC_ELAPSED = 4
 
-
-verbose = 0
 timeout_interval = 10
-debug = False
-
-
-def infomsg(msg):
-    print(msg)
-
-
-def exitnagios(msg, state):
-    print(msg)
-    sys.exit(state)
-
-
-def setcandebug(val):
-    global debug
-    debug = val
-
 
 def max_state(a, b):
     if a == STATE_CRITICAL or b == STATE_CRITICAL:
