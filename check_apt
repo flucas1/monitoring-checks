@@ -68,22 +68,6 @@ STATE_NAMES = {
     STATE_UNKNOWN: "UNKNOWN",
 }
 
-UPGRADE_DEFAULT_OPTS = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -s -qq"
-UPDATE_DEFAULT_OPTS = "-q"
-PATH_TO_APTGET = "/usr/bin/apt-get"
-
-PKGINST_PREFIX = "Inst "
-SECURITY_RE = r"^[^\(]*\(.* (Debian-Security:|Ubuntu:[^/]*/[^-]*-security)"
-
-UPGRADE = "upgrade"
-DIST_UPGRADE = "dist-upgrade"
-NO_UPGRADE = "no-upgrade"
-
-DEFAULT_TIMEOUT_INTERVAL = 10
-
-stderr_warning = False
-exec_warning = False
-
 
 def timeout_alarm_handler(timeout_interval, signum, frame):
     exitnagios("UNKNOWN", "Plugin timed out after " + str(timeout_interval) + " seconds")
@@ -95,8 +79,8 @@ def add_to_regexp(expr, next_expr):
     return expr[:-1] + "|" + next_expr + ")"
 
 
-def pkg_name(line):
-    start = line[len(PKGINST_PREFIX):]
+def pkg_name(line, pkginst_prefix="Inst "):
+    start = line[len(pkginst_prefix):]
     space_idx = start.find(" ")
     if space_idx != -1:
         return start[:space_idx]
@@ -104,20 +88,20 @@ def pkg_name(line):
 
 
 def construct_cmdline(upgrade_mode, opts):
-    if upgrade_mode == UPGRADE:
-        opts_str = UPGRADE_DEFAULT_OPTS if opts is None else opts
+    if upgrade_mode == "upgrade":
+        opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -s -qq" if opts is None else opts
         aptcmd = "upgrade"
-    elif upgrade_mode == DIST_UPGRADE:
-        opts_str = UPGRADE_DEFAULT_OPTS if opts is None else opts
+    elif upgrade_mode == "dist-upgrade":
+        opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -s -qq" if opts is None else opts
         aptcmd = "dist-upgrade"
     else:
-        opts_str = UPDATE_DEFAULT_OPTS if opts is None else opts
+        opts_str = "-q" if opts is None else opts
         aptcmd = "update"
 
-    return [PATH_TO_APTGET] + shlex.split(opts_str) + [aptcmd]
+    return ["/usr/bin/apt-get"] + shlex.split(opts_str) + [aptcmd]
 
 
-async def run_command(cmdline, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_time=None):
+async def run_command(cmdline, timeout_interval=10, start_time=None):
     try:
         process = await asyncio.create_subprocess_exec(
             cmdline[0], *cmdline[1:],
@@ -132,10 +116,11 @@ async def run_command(cmdline, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_
         return 1, [], [str(exc)], len(str(exc))
 
 
-async def run_update(update_opts, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_time=None):
-    global exec_warning, stderr_warning
+async def run_update(update_opts, timeout_interval=10, start_time=None):
+    exec_warning = False
+    stderr_warning = False
 
-    cmdline = construct_cmdline(NO_UPGRADE, update_opts)
+    cmdline = construct_cmdline("no-upgrade", update_opts)
     cmd_str = " ".join(shlex.quote(arg) for arg in cmdline)
 
     sc_state = STATE_OK
@@ -168,8 +153,10 @@ async def run_update(update_opts, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, sta
     }
 
 
-async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_time=None):
-    global stderr_warning
+async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval=10, start_time=None):
+    stderr_warning = False
+    pkginst_prefix = "Inst "
+    security_re = r"^[^\(]*\(.* (Debian-Security:|Ubuntu:[^/]*/[^-]*-security)"
 
     result = {
         "errorcode": STATE_OK,
@@ -178,15 +165,16 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
         "packages_list": [],
         "secpackages_list": [],
         "exec_warning": False,
+        "stderr_warning": False,
     }
 
-    if upgrade_mode == NO_UPGRADE:
+    if upgrade_mode == "no-upgrade":
         return result
 
     try:
         include_regex = re.compile(do_include) if do_include is not None else None
         exclude_regex = re.compile(do_exclude) if do_exclude is not None else None
-        crit_pattern = do_critical if do_critical is not None else SECURITY_RE
+        crit_pattern = do_critical if do_critical is not None else security_re
         sreg = re.compile(crit_pattern)
     except re.error as exc:
         exitnagios("UNKNOWN", "check_apt: Error compiling regexp: " + str(exc))
@@ -218,15 +206,15 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
     for line in chld_out:
         infomsg(line)
 
-        if line.startswith(PKGINST_PREFIX) and (include_regex is None or include_regex.search(line) is not None):
+        if line.startswith(pkginst_prefix) and (include_regex is None or include_regex.search(line) is not None):
             if exclude_regex is None or exclude_regex.search(line) is None:
                 package_counter += 1
                 if sreg.search(line) is not None:
                     security_package_counter += 1
                     infomsg("*")
-                    secpkglist.append(pkg_name(line))
+                    secpkglist.append(pkg_name(line, pkginst_prefix))
                 else:
-                    pkglist.append(pkg_name(line))
+                    pkglist.append(pkg_name(line, pkginst_prefix))
 
                 infomsg("*" + line)
 
@@ -237,6 +225,7 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
 
     if input_filename is None and err_len > 0:
         stderr_warning = True
+        result["stderr_warning"] = stderr_warning
         result["errorcode"] = STATE_CRITICAL
         for line in chld_err:
             infomsg(line)
@@ -350,7 +339,7 @@ async def main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    timeout_interval = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT_INTERVAL
+    timeout_interval = args.timeout if args.timeout is not None else 10
     start_time = time.monotonic()
 
     try:
@@ -360,7 +349,7 @@ async def main(forcedargs=None):
 
     signal.alarm(timeout_interval)
 
-    upgrade_mode = UPGRADE
+    upgrade_mode = "upgrade"
     upgrade_opts = None
     do_update = False
     update_opts = None
@@ -374,17 +363,17 @@ async def main(forcedargs=None):
     output_format = "default"
 
     if args.dist_upgrade is not None:
-        upgrade_mode = DIST_UPGRADE
+        upgrade_mode = "dist-upgrade"
         if args.dist_upgrade != "":
             upgrade_opts = args.dist_upgrade
 
     if args.upgrade is not None:
-        upgrade_mode = UPGRADE
+        upgrade_mode = "upgrade"
         if args.upgrade != "":
             upgrade_opts = args.upgrade
 
     if args.no_upgrade:
-        upgrade_mode = NO_UPGRADE
+        upgrade_mode = "no-upgrade"
 
     if args.update is not None:
         do_update = True
