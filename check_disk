@@ -1110,6 +1110,13 @@ def build_config(args, mount_list=None):
     return config
 
 
+def _timeout_handler(signum, frame):
+    exitnagios(STATE_CRITICAL, "DISK CRITICAL - Plugin timed out")
+
+
+# -------------------------------------------------------------------------------
+
+
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Nagios disk check plugin")
     parser.add_argument("-w", "--warning", default=None, help="Warning threshold")
@@ -1152,10 +1159,6 @@ def parse_args(forcedargs=None):
     if forcedargs is not None:
         return parser.parse_args(forcedargs)
     return parser.parse_args()
-
-
-def _timeout_handler(signum, frame):
-    exitnagios(STATE_CRITICAL, "DISK CRITICAL - Plugin timed out")
 
 
 async def main(forcedargs=None):

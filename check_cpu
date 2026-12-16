@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
+import aiofiles
 import argparse
 import asyncio
 import os
@@ -7,6 +9,8 @@ import platform
 import re
 import sys
 import typing
+
+# -------------------------------------------------------------------------------
 
 # Nagios exit states
 STATE_OK = 0
@@ -23,10 +27,11 @@ STATE_TEXT = {
 
 DELAY_DEFAULT = 1
 DELAY_MAX = 3600
-COUNT_DEFAULT = 1
+COUNT_DEFAULT = 2
 COUNT_MAX = 3600
 
 program_name = "check_cpu"
+debug_enabled = False
 
 
 def infomsg(msg: str) -> None:
@@ -39,7 +44,8 @@ def exitnagios(status: int, message: str) -> None:
 
 
 def setcandebug(debug: bool) -> None:
-    pass
+    global debug_enabled
+    debug_enabled = debug
 
 
 def parse_threshold(spec: typing.Optional[str]) -> typing.Optional[typing.Dict[str, typing.Any]]:
@@ -63,6 +69,9 @@ def parse_threshold(spec: typing.Optional[str]) -> typing.Optional[typing.Dict[s
     if cleaned.startswith("@"):
         tr["alert_on"] = "INSIDE"
         cleaned = cleaned[1:]
+
+    if not cleaned:
+        raise ValueError("Empty threshold value")
 
     if ":" not in cleaned:
         tr["start"] = 0.0
@@ -119,7 +128,7 @@ def get_status(value: float, warning: typing.Optional[typing.Dict[str, typing.An
 
 async def read_sysfs_file(path: str) -> typing.Optional[str]:
     try:
-        async with await asyncio.open(path, "r", encoding="utf-8") as f:
+        async with aiofiles.open(path, "r", encoding="utf-8") as f:
             return (await f.read()).strip()
     except OSError:
         return None
@@ -144,7 +153,7 @@ def duration_to_string(ns: int) -> str:
 async def parse_cpuinfo() -> typing.Dict[str, str]:
     info: typing.Dict[str, str] = {}
     try:
-        async with await asyncio.open("/proc/cpuinfo", "r", encoding="utf-8") as f:
+        async with aiofiles.open("/proc/cpuinfo", "r", encoding="utf-8") as f:
             content = await f.read()
         for line in content.splitlines():
             if ":" in line:
@@ -216,9 +225,19 @@ async def cpu_desc_summary() -> None:
     print_kv("Model:", info.get("model", "unknown"))
     print_kv("Model name:", info.get("model name", "unknown"))
 
-    for cpu in range(ncpus):
+    cpu_base = "/sys/devices/system/cpu"
+    cpu_ids = []
+    if os.path.isdir(cpu_base):
+        for entry in os.listdir(cpu_base):
+            if re.match(r"^cpu\d+$", entry):
+                cpu_ids.append(int(entry[3:]))
+    cpu_ids.sort()
+    if not cpu_ids:
+        cpu_ids = list(range(ncpus))
+
+    for cpu in cpu_ids:
         infomsg("-CPU" + str(cpu) + "-")
-        cpu_dir = "/sys/devices/system/cpu/cpu" + str(cpu)
+        cpu_dir = os.path.join(cpu_base, "cpu" + str(cpu))
         online_path = os.path.join(cpu_dir, "online")
         hot_pluggable = os.path.exists(online_path)
         if hot_pluggable:
@@ -268,7 +287,7 @@ async def cpu_desc_summary() -> None:
 async def cpu_stats_get_time(ncpus: int) -> typing.List[typing.Dict[str, typing.Any]]:
     stats: typing.List[typing.Dict[str, typing.Any]] = []
     try:
-        async with await asyncio.open("/proc/stat", "r", encoding="utf-8") as f:
+        async with aiofiles.open("/proc/stat", "r", encoding="utf-8") as f:
             content = await f.read()
         for line in content.splitlines():
             if line.startswith("cpu"):
@@ -296,6 +315,9 @@ async def cpu_stats_get_time(ncpus: int) -> typing.List[typing.Dict[str, typing.
         exitnagios(STATE_UNKNOWN, "failed to read /proc/stat: " + str(exc))
 
     return stats
+
+
+# -------------------------------------------------------------------------------
 
 
 def parse_args(forcedargs=None):
@@ -331,13 +353,13 @@ async def main(forcedargs=None):
 
     if args.cpuinfo:
         await cpu_desc_summary()
-        return STATE_UNKNOWN
+        return STATE_OK
 
     try:
         warn_threshold = parse_threshold(args.warning)
         crit_threshold = parse_threshold(args.critical)
-    except ValueError:
-        return STATE_UNKNOWN
+    except ValueError as exc:
+        exitnagios(STATE_UNKNOWN, str(exc))
 
     delay = DELAY_DEFAULT
     count = COUNT_DEFAULT
@@ -357,11 +379,13 @@ async def main(forcedargs=None):
             count = int(args.positional[1])
         except ValueError:
             exitnagios(STATE_UNKNOWN, "failed to parse argument")
-        if count > COUNT_MAX:
+        if count < 1:
+            exitnagios(STATE_UNKNOWN, "count must be positive integer")
+        elif count > COUNT_MAX:
             exitnagios(STATE_UNKNOWN, "too large count value (greater than " + str(COUNT_MAX) + ")")
 
     if len(args.positional) > 2:
-        return STATE_UNKNOWN
+        exitnagios(STATE_UNKNOWN, "too many positional arguments")
 
     ncpus = (os.cpu_count() or 1) + 1 if args.per_cpu_stats else 1
 
@@ -419,10 +443,10 @@ async def main(forcedargs=None):
         cpuv_prev = cpuv_curr
 
     status = STATE_OK
-    cpu_perc = 0.0
+    cpu_perc = 100.0 * duser[0] / ratio[0] if ncpus > 0 else 0.0
     for c in range(ncpus):
-        cpu_perc = 100.0 * duser[c] / ratio[c]
-        currstatus = get_status(cpu_perc, warn_threshold, crit_threshold)
+        curr_perc = 100.0 * duser[c] / ratio[c]
+        currstatus = get_status(curr_perc, warn_threshold, crit_threshold)
         if currstatus > status:
             status = currstatus
 
@@ -442,5 +466,9 @@ async def main(forcedargs=None):
     return status
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    asyncio.run(main())
+
+# -------------------------------------------------------------------------------
