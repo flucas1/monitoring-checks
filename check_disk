@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
 import aiofiles
 import argparse
 import asyncio
-import errno
+import json
 import math
 import os
 import re
 import signal
 import sys
-import time
+
+# -------------------------------------------------------------------------------
 
 DEFAULT_SOCKET_TIMEOUT = 10
 
@@ -48,6 +50,8 @@ UNIT_MAP = {
     "TB": TERABYTES_FACTOR,
     "PiB": PEBIBYTES_FACTOR,
     "PB": PETABYTES_FACTOR,
+    "EiB": EXBIBYTES_FACTOR,
+    "EB": EXABYTES_FACTOR,
 }
 
 UNIT_LABELS = {
@@ -62,6 +66,8 @@ UNIT_LABELS = {
     TERABYTES_FACTOR: "TB",
     PEBIBYTES_FACTOR: "PiB",
     PETABYTES_FACTOR: "PB",
+    EXBIBYTES_FACTOR: "EiB",
+    EXABYTES_FACTOR: "EB",
 }
 
 DUMMY_FS_TYPES = {
@@ -150,17 +156,17 @@ def multiply_range(rng, factor):
 def range_to_string(rng):
     prefix = "@" if rng["alert_on_inside_range"] else ""
     if rng["start_infinity"] and rng["end_infinity"]:
-        return prefix + "~: "
+        return prefix + "~:"
     elif rng["start_infinity"]:
-        return prefix + "~:" + ("%.g" % rng["end"])
+        return prefix + "~:" + ("%g" % rng["end"])
     elif rng["end_infinity"]:
         if rng["start"] == 0:
             return prefix + "0:"
-        return prefix + ("%.g" % rng["start"]) + ":"
+        return prefix + ("%g" % rng["start"]) + ":"
     else:
         if rng["start"] == 0 and not rng["alert_on_inside_range"]:
-            return prefix + ("%.g" % rng["end"])
-        return prefix + ("%.g" % rng["start"]) + ":" + ("%.g" % rng["end"])
+            return prefix + ("%g" % rng["end"])
+        return prefix + ("%g" % rng["start"]) + ":" + ("%g" % rng["end"])
 
 
 def parse_range_string(range_str):
@@ -249,12 +255,12 @@ def get_perfdata_status(pd):
 def format_perfdata(pd):
     label = pd["label"]
     lbl = "'" + label + "'" if any(c in label for c in " =;\"'") else label
-    val_str = ("%.g" % pd["value"]) + pd["uom"]
+    val_str = ("%g" % pd["value"]) + pd["uom"]
     th = pd["thresholds"]
     warn_str = range_to_string(th["warning"]) if th["warning_is_set"] else ""
     crit_str = range_to_string(th["critical"]) if th["critical_is_set"] else ""
-    min_str = ("%.g" % pd["min_val"]) if pd["min_val"] is not None else ""
-    max_str = ("%.g" % pd["max_val"]) if pd["max_val"] is not None else ""
+    min_str = ("%g" % pd["min_val"]) if pd["min_val"] is not None else ""
+    max_str = ("%g" % pd["max_val"]) if pd["max_val"] is not None else ""
     return lbl + "=" + val_str + ";" + warn_str + ";" + crit_str + ";" + min_str + ";" + max_str
 
 
@@ -338,10 +344,27 @@ def mp_exit(overall):
     detail_text = "; ".join(summaries) if summaries else overall["ok_summary"]
     perf_text = " ".join(format_perfdata(pd) for pd in all_perfdata)
 
-    if perf_text:
-        exitnagios(state, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
+    if output_format == "json":
+        payload = {
+            "state": state,
+            "state_text": state_str,
+            "summary": detail_text,
+            "perfdata": [format_perfdata(pd) for pd in all_perfdata],
+        }
+        exitnagios(state, json.dumps(payload))
+    elif output_format == "multi-line":
+        header = "DISK " + state_str + " - " + (summaries[0] if summaries else overall["ok_summary"])
+        lines = [header] + summaries[1:]
+        body = "\n".join(lines)
+        if perf_text:
+            exitnagios(state, body + " | " + perf_text)
+        else:
+            exitnagios(state, body)
     else:
-        exitnagios(state, "DISK " + state_str + " - " + detail_text)
+        if perf_text:
+            exitnagios(state, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
+        else:
+            exitnagios(state, "DISK " + state_str + " - " + detail_text)
 
 
 def create_mount_entry(me_devname, me_mountdir, me_type, me_dummy=False, me_remote=False):
@@ -461,11 +484,10 @@ def set_best_match(path_select_list, mount_list, exact_match):
                 if me["me_devname"] == target:
                     best = me
                     break
-                if target == me["me_mountdir"] or (target.startswith(me["me_mountdir"].rstrip("/") + "/") or me["me_mountdir"] == "/"):
-                    if target.startswith(me["me_mountdir"]):
-                        if len(me["me_mountdir"]) > best_len:
-                            best_len = len(me["me_mountdir"])
-                            best = me
+                if target == me["me_mountdir"] or target.startswith(me["me_mountdir"].rstrip("/") + "/"):
+                    if len(me["me_mountdir"]) > best_len:
+                        best_len = len(me["me_mountdir"])
+                        best = me
         elem["best_match"] = best
 
 
@@ -647,6 +669,18 @@ def add_filesystem_to_measurement_unit(unit, fs):
     return unit
 
 
+def _invert_free_range_to_used(rng, total_bytes):
+    new_start = 0.0 if rng["end_infinity"] else max(0.0, total_bytes - rng["end"])
+    new_end = total_bytes if rng["start_infinity"] else max(0.0, total_bytes - rng["start"])
+    return create_range(
+        start=new_start,
+        end=new_end,
+        start_infinity=rng["end_infinity"],
+        end_infinity=rng["start_infinity"],
+        alert_on_inside_range=rng["alert_on_inside_range"],
+    )
+
+
 def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
     result = create_subcheck(state=STATE_UNKNOWN)
     result["output"] = measurement_unit["name"]
@@ -713,11 +747,9 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
     thr_used_space = create_thresholds()
     fb_th = measurement_unit["freespace_bytes_thresholds"]
     if fb_th["critical_is_set"]:
-        c = fb_th["critical"]
-        set_crit_threshold(thr_used_space, create_range(c["start"], c["end"], c["start_infinity"], c["end_infinity"], not c["alert_on_inside_range"]))
+        set_crit_threshold(thr_used_space, _invert_free_range_to_used(fb_th["critical"], float(measurement_unit["total_bytes"])))
     if fb_th["warning_is_set"]:
-        w = fb_th["warning"]
-        set_warn_threshold(thr_used_space, create_range(w["start"], w["end"], w["start_infinity"], w["end_infinity"], not w["alert_on_inside_range"]))
+        set_warn_threshold(thr_used_space, _invert_free_range_to_used(fb_th["warning"], float(measurement_unit["total_bytes"])))
 
     used_space_pd["thresholds"] = thr_used_space
     freespace_bytes_sc["perfdata"].append(used_space_pd)
@@ -726,7 +758,7 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
     # Free space percentage test
     freespace_percent_sc = create_subcheck(state=STATE_OK)
     free_percentage = calculate_percent(measurement_unit["free_bytes"], measurement_unit["total_bytes"])
-    freespace_percent_sc["output"] = "Free space percentage: " + ("%.g" % free_percentage) + "%"
+    freespace_percent_sc["output"] = "Free space percentage: " + ("%g" % free_percentage) + "%"
 
     free_space_percent_pd = create_perfdata(
         value=free_percentage,
@@ -746,9 +778,9 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
         )
 
         if verbose > 0:
-            infomsg("free inode percentage computed: " + ("%.g" % free_inode_percentage))
+            infomsg("free inode percentage computed: " + ("%g" % free_inode_percentage))
 
-        freeinodes_percent_sc["output"] = "Inodes free: " + ("%.g" % free_inode_percentage) + "% (" + str(measurement_unit["inodes_free"]) + " of " + str(measurement_unit["inodes_total"]) + ")"
+        freeinodes_percent_sc["output"] = "Inodes free: " + ("%g" % free_inode_percentage) + "% (" + str(measurement_unit["inodes_free"]) + " of " + str(measurement_unit["inodes_total"]) + ")"
 
         inodes_pd = create_perfdata(
             label=measurement_unit["name"] + " (inodes)",
@@ -774,10 +806,12 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
     return result
 
 
-def build_config(args):
+def build_config(args, mount_list=None):
     global verbose
 
     config = create_check_disk_config()
+    if mount_list is not None:
+        config["mount_list"] = mount_list
     config["fs_exclude_list"].append(re.compile("iso9660"))
 
     warn_freespace_units = None
@@ -788,7 +822,7 @@ def build_config(args):
     crit_freeinodes_percent = None
 
     path_selected = False
-    group = None
+    group = args.group if args.group else None
     unit = MEBIBYTES_FACTOR
 
     if args.warning:
@@ -810,10 +844,14 @@ def build_config(args):
             crit_freespace_units = args.critical if args.critical.startswith("@") else "@" + args.critical
 
     if args.iwarning:
+        if not is_percentage_expression(args.iwarning) and not is_numeric(args.iwarning):
+            exitnagios(STATE_UNKNOWN, "Argument for --iwarning invalid or missing: " + args.iwarning)
         cleaned = args.iwarning.replace("%", "")
         warn_freeinodes_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
 
     if args.icritical:
+        if not is_percentage_expression(args.icritical) and not is_numeric(args.icritical):
+            exitnagios(STATE_UNKNOWN, "Argument for --icritical invalid or missing: " + args.icritical)
         cleaned = args.icritical.replace("%", "")
         crit_freeinodes_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
 
@@ -844,6 +882,9 @@ def build_config(args):
 
     if args.iperfdata:
         config["display_inodes_perfdata"] = True
+
+    if args.exact_match:
+        config["exact_match"] = True
 
     if args.path:
         if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
@@ -889,29 +930,70 @@ def build_config(args):
     if args.quiet or args.errors_only:
         config["erronly"] = True
 
-    if args.exact_match:
-        if path_selected:
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Must set -E before selecting paths")
-        config["exact_match"] = True
-
     if args.freespace_ignore_reserved:
         config["freespace_ignore_reserved"] = True
 
-    if args.group:
-        if path_selected:
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Must set group value before selecting paths")
-        group = args.group
+    if args.ignore_missing:
+        config["ignore_missing"] = True
+
+    if args.all or args.eregi_path or args.ereg_path:
+        if args.all:
+            pattern_specs = [(".*", re.IGNORECASE)]
+        else:
+            pattern_specs = []
+            if args.eregi_path:
+                pattern_specs.extend((p, re.IGNORECASE) for p in args.eregi_path)
+            if args.ereg_path:
+                pattern_specs.extend((p, 0) for p in args.ereg_path)
+
+        if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
+            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Must set a threshold value before using -r/-R/-A (--ereg-path/--eregi-path/--all)")
+
+        for optarg, flags in pattern_specs:
+            try:
+                regex = re.compile(optarg, flags)
+            except re.error as e:
+                exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+
+            found = False
+            for me in config["mount_list"]:
+                if regex_match_mount_entry(me, regex):
+                    found = True
+                    if verbose >= 3:
+                        infomsg(me["me_devname"] + " " + me["me_mountdir"] + " matching expression " + optarg)
+                    se = find_path_elem(config["path_select_list"], me["me_mountdir"])
+                    if se is None:
+                        se = create_parameter_list_elem(name=me["me_mountdir"])
+                        config["path_select_list"].append(se)
+                    se["group"] = group
+                    set_all_thresholds(
+                        se,
+                        warn_freespace_units,
+                        crit_freespace_units,
+                        warn_freespace_percent,
+                        crit_freespace_percent,
+                        warn_freeinodes_percent,
+                        crit_freeinodes_percent,
+                    )
+
+            if not found:
+                if config["ignore_missing"]:
+                    config["path_ignored"] = True
+                else:
+                    exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Regular expression did not match any path or disk - " + optarg)
+
+        path_selected = True
 
     if args.ignore_ereg_path or args.ignore_eregi_path:
         if not path_selected:
             exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Paths need to be selected before using -i/-I. Use -A to select all paths explicitly")
-        patterns = []
+        set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
+        ignore_specs = []
         if args.ignore_ereg_path:
-            patterns.extend(args.ignore_ereg_path)
+            ignore_specs.extend((p, 0) for p in args.ignore_ereg_path)
         if args.ignore_eregi_path:
-            patterns.extend(args.ignore_eregi_path)
-        for pattern_str in patterns:
-            flags = re.IGNORECASE if (args.ignore_eregi_path and pattern_str in args.ignore_eregi_path) else 0
+            ignore_specs.extend((p, re.IGNORECASE) for p in args.ignore_eregi_path)
+        for pattern_str, flags in ignore_specs:
             try:
                 regex = re.compile(pattern_str, flags)
             except re.error as e:
@@ -924,58 +1006,6 @@ def build_config(args):
                     continue
                 filtered.append(elem)
             config["path_select_list"] = filtered
-
-    if args.ignore_missing:
-        config["ignore_missing"] = True
-
-    if args.all or args.eregi_path or args.ereg_path:
-        if args.all:
-            optarg = ".*"
-            flags = re.IGNORECASE
-        elif args.eregi_path:
-            optarg = args.eregi_path[0] if len(args.eregi_path) == 1 else args.eregi_path[0]
-            flags = re.IGNORECASE
-        else:
-            optarg = args.ereg_path[0] if len(args.ereg_path) == 1 else args.ereg_path[0]
-            flags = 0
-
-        if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Must set a threshold value before using -r/-R/-A (--ereg-path/--eregi-path/--all)")
-
-        try:
-            regex = re.compile(optarg, flags)
-        except re.error as e:
-            exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Could not compile regular expression - " + str(e))
-
-        found = False
-        for me in config["mount_list"]:
-            if regex_match_mount_entry(me, regex):
-                found = True
-                if verbose >= 3:
-                    infomsg(me["me_devname"] + " " + me["me_mountdir"] + " matching expression " + optarg)
-                se = find_path_elem(config["path_select_list"], me["me_mountdir"])
-                if se is None:
-                    se = create_parameter_list_elem(name=me["me_mountdir"])
-                    config["path_select_list"].append(se)
-                se["group"] = group
-                set_all_thresholds(
-                    se,
-                    warn_freespace_units,
-                    crit_freespace_units,
-                    warn_freespace_percent,
-                    crit_freespace_percent,
-                    warn_freeinodes_percent,
-                    crit_freeinodes_percent,
-                )
-
-        if not found:
-            if config["ignore_missing"]:
-                config["path_ignored"] = True
-                path_selected = True
-            else:
-                exitnagios(STATE_UNKNOWN, "DISK UNKNOWN: Regular expression did not match any path or disk - " + optarg)
-
-        path_selected = True
 
     if args.mountpoint:
         config["display_mntp"] = True
@@ -1124,6 +1154,10 @@ def parse_args(forcedargs=None):
     return parser.parse_args()
 
 
+def _timeout_handler(signum, frame):
+    exitnagios(STATE_CRITICAL, "DISK CRITICAL - Plugin timed out")
+
+
 async def main(forcedargs=None):
     global output_format, level_of_detail, verbose
 
@@ -1133,10 +1167,12 @@ async def main(forcedargs=None):
     if args.version:
         exitnagios(STATE_OK, "check_disk - Nagios disk check plugin")
 
-    config = create_check_disk_config()
-    config["mount_list"] = await read_file_system_list()
+    if args.timeout and args.timeout > 0 and hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, _timeout_handler)
+        signal.alarm(args.timeout)
 
-    config = build_config(args)
+    mount_list = await read_file_system_list()
+    config = build_config(args, mount_list)
 
     if config["output_format_is_set"]:
         output_format = config["output_format"]
@@ -1193,8 +1229,7 @@ async def main(forcedargs=None):
 
             if mount_entry["me_remote"] and config["show_local_fs"]:
                 if config["stat_remote_fs"]:
-                    if not stat_path(path, config["ignore_missing"]) and config["ignore_missing"]:
-                        pass
+                    stat_path(path, config["ignore_missing"])
                 continue
 
             if not stat_path(path, config["ignore_missing"]):
@@ -1227,6 +1262,7 @@ async def main(forcedargs=None):
 
     # Create measuring units, handling groups
     measurements = []
+    group_units = {}
     for filesystem in config["path_select_list"]:
         assert filesystem["best_match"] is not None
 
@@ -1234,17 +1270,14 @@ async def main(forcedargs=None):
             unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
             measurements.append(unit)
         else:
-            if not measurements:
+            grp_name = filesystem["group"]
+            if grp_name not in group_units:
                 unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
-                unit["name"] = filesystem["group"]
+                unit["name"] = grp_name
+                group_units[grp_name] = unit
                 measurements.append(unit)
             else:
-                if filesystem["group"] != measurements[-1]["name"]:
-                    unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
-                    unit["name"] = filesystem["group"]
-                    measurements.append(unit)
-                else:
-                    measurements[-1] = add_filesystem_to_measurement_unit(measurements[-1], filesystem)
+                group_units[grp_name] = add_filesystem_to_measurement_unit(group_units[grp_name], filesystem)
 
     # Process every unit in list
     if measurements:
@@ -1262,5 +1295,9 @@ async def main(forcedargs=None):
     mp_exit(overall)
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
     asyncio.run(main())
+
+# -------------------------------------------------------------------------------
