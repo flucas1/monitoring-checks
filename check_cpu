@@ -327,9 +327,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-p", "--per-cpu", action="store_true", dest="per_cpu_stats", default=False, help="display the utilization of each CPU")
     parser.add_argument("-w", "--warning", metavar="PERCENT", help="warning threshold")
     parser.add_argument("-c", "--critical", metavar="PERCENT", help="critical threshold")
-    parser.add_argument("-v", "--verbose", action="store_true", default=False, help="show details for command-line debugging (Nagios may truncate output)")
     parser.add_argument("-i", "--cpuinfo", action="store_true", default=False, help="show the CPU characteristics (for debugging)")
-    parser.add_argument("-V", "--version", action="store_true", help="output version information and exit")
     parser.add_argument("-d", "--debug", action="store_true", default=False, help="enable debug mode")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 
@@ -437,8 +435,7 @@ async def main(forcedargs=None):
                 didle[c] = 1
 
             cpuname = cpuv_curr[c]["cpuname"] or "n/a"
-            if args.verbose:
-                infomsg(cpuname + "_user=" + str(round(100.0 * duser[c] / ratio[c], 1)) + "%, " + cpuname + "_system=" + str(round(100.0 * dsystem[c] / ratio[c], 1)) + "%, " + cpuname + "_idle=" + str(round(100.0 * didle[c] / ratio[c], 1)) + "%, " + cpuname + "_iowait=" + str(round(100.0 * diowait[c] / ratio[c], 1)) + "%, " + cpuname + "_steal=" + str(round(100.0 * dsteal[c] / ratio[c], 1)) + "%")
+            infomsg(cpuname + "_user=" + str(round(100.0 * duser[c] / ratio[c], 1)) + "%, " + cpuname + "_system=" + str(round(100.0 * dsystem[c] / ratio[c], 1)) + "%, " + cpuname + "_idle=" + str(round(100.0 * didle[c] / ratio[c], 1)) + "%, " + cpuname + "_iowait=" + str(round(100.0 * diowait[c] / ratio[c], 1)) + "%, " + cpuname + "_steal=" + str(round(100.0 * dsteal[c] / ratio[c], 1)) + "%")
 
         cpuv_prev = cpuv_curr
 

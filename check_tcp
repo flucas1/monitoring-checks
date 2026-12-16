@@ -101,7 +101,6 @@ DEFAULT_CLAMD_PORT = 3310
 
 socket_timeout = DEFAULT_SOCKET_TIMEOUT
 address_family = socket.AF_UNSPEC
-verbosity = 0
 
 
 def is_intpos(val):
@@ -305,7 +304,6 @@ def parse_args(forcedargs=None):
     parser.add_argument("-A", "--all", action="store_true", help="All expect strings must match")
     parser.add_argument("-O", "--output-format", default=None, help="Output format")
     parser.add_argument("-V", "--version", action="store_true", help="Print version and exit")
-    parser.add_argument("-v", "--verbose", action="count", default=0, help="Verbose output")
     parser.add_argument("-4", "--use-ipv4", action="store_true", help="Use IPv4 only")
     parser.add_argument("-6", "--use-ipv6", action="store_true", help="Use IPv6 only")
     parser.add_argument("-d", "--debug", action="store_true", help="Debug mode")
@@ -343,7 +341,7 @@ def parse_args(forcedargs=None):
 
 
 async def main(forcedargs=None):
-    global verbosity, socket_timeout, address_family
+    global socket_timeout, address_family
 
     args = parse_args(forcedargs)
     setcandebug(args.debug)
@@ -436,8 +434,7 @@ async def main(forcedargs=None):
     config["warning_time_set"] = args.warning > 0
     config["critical_time_set"] = args.critical > 0
 
-    if args.verbose > 0:
-        verbosity = args.verbose
+    if args.debug:
         config["match_flags"] |= NP_MATCH_VERBOSE
 
     if args.all:
@@ -602,7 +599,7 @@ async def main(forcedargs=None):
         start_time += config["delay"]
         await asyncio.sleep(config["delay"])
 
-    if verbosity > 0:
+    if candebug():
         if config["send"]:
             infomsg("Send string: " + config["send"])
         if config["quit"]:
@@ -645,7 +642,7 @@ async def main(forcedargs=None):
                 await writer.wait_closed()
             mp_exit(overall)
 
-        if verbosity > 0:
+        if candebug():
             infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
 
         received_buffer = received_buffer.rstrip()
@@ -706,3 +703,4 @@ if __name__ == "__main__":
     asyncio.run(main())
 
 # -------------------------------------------------------------------------------
+
