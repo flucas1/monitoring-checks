@@ -3,10 +3,10 @@
 
 import argparse
 import asyncio
+import os
 import re
-import shlex
+import signal
 import sys
-import time
 
 # -------------------------------------------------------------------------------
 
@@ -84,7 +84,7 @@ def validate_arguments(config):
         usage_error("Could not parse arguments")
 
     cmd_path = config["command_line"][0]
-    if not (cmd_path.startswith("/") or cmd_path.startswith("./")):
+    if os.sep not in cmd_path:
         usage_error("Require path to command")
 
     return config
@@ -187,7 +187,12 @@ async def main(forcedargs=None):
         stdout_lines = stdout_data.decode(errors="replace").splitlines()
         stderr_lines = stderr_data.decode(errors="replace").splitlines()
     except asyncio.TimeoutError:
-        elapsed = time.monotonic() - start_time
+        if process is not None and process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await process.wait()
         timeout_prefix = STATE_TEXT.get(config["timeout_state"], "CRITICAL")
         exitnagios(config["timeout_state"], timeout_prefix + " - Plugin timed out after " + str(config["timeout_interval"]) + " seconds\n")
     except OSError as exc:
