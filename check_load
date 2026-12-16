@@ -256,7 +256,7 @@ async def main(forcedargs=None):
     }
 
     perfdata_str = " ".join(perfdata_list)
-    first_line = state_names[overall_state] + " - " + summary + " | " + perfdata_str
+    first_line = summary + " | " + perfdata_str
 
     infomsg("\n".join(subcheck_details))
 
