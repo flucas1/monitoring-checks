@@ -114,16 +114,16 @@ def parse_args(forcedargs=None):
     try:
         args = parser.parse_args(forcedargs)
     except SystemExit:
-        exitnagios(STATE_UNKNOWN, "negate: Failed to parse input\n")
+        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Failed to parse input\n")
 
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
 
     if not args.command:
-        exitnagios(STATE_UNKNOWN, "negate: Could not parse arguments\n")
+        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Could not parse arguments\n")
 
     if os.sep not in args.command[0]:
-        exitnagios(STATE_UNKNOWN, "negate: Require path to command\n")
+        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Require path to command\n")
 
     return args
 
@@ -146,13 +146,13 @@ async def main(forcedargs=None):
 
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:
-            exitnagios(STATE_UNKNOWN, "negate: Timeout interval must be a positive integer: " + args.timeout + "\n")
+            exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Timeout interval must be a positive integer: " + args.timeout + "\n")
         timeout_interval = int(args.timeout)
 
     if args.timeout_result is not None:
         state = translate_state(args.timeout_result)
         if state is None:
-            exitnagios(STATE_UNKNOWN, "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
+            exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
         timeout_state = state
 
     state_flags = [
@@ -166,7 +166,7 @@ async def main(forcedargs=None):
         if raw_val is not None:
             mapped = translate_state(raw_val)
             if mapped is None:
-                exitnagios(STATE_UNKNOWN, "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
+                exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
             state_map[target_state] = mapped
             permute = False
 
@@ -197,9 +197,9 @@ async def main(forcedargs=None):
                 pass
             await process.wait()
         timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
-        exitnagios(timeout_state, timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n")
+        exitnagios(timeout_prefix, timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n")
     except OSError as exc:
-        exitnagios(STATE_UNKNOWN, "UNKNOWN - Could not execute command: " + str(exc) + "\n")
+        exitnagios(STATE_TEXT[STATE_UNKNOWN], "UNKNOWN - Could not execute command: " + str(exc) + "\n")
 
     if stderr_lines:
         for line in stderr_lines:
@@ -207,7 +207,7 @@ async def main(forcedargs=None):
 
     # Return UNKNOWN or worse if no output is returned
     if not stdout_lines:
-        exitnagios(max_state_alt(result, STATE_UNKNOWN), "No data returned from command\n")
+        exitnagios(STATE_TEXT.get(max_state_alt(result, STATE_UNKNOWN), "UNKNOWN"), "No data returned from command\n")
 
     output_lines = []
     for line in stdout_lines:
@@ -221,9 +221,9 @@ async def main(forcedargs=None):
     final_output = "\n".join(output_lines)
 
     if 0 <= result <= 4:
-        exitnagios(state_map[result], final_output)
+        exitnagios(STATE_TEXT[state_map[result]], final_output)
     else:
-        exitnagios(result, final_output)
+        exitnagios(STATE_TEXT.get(result, "DEPENDENT"), final_output)
 
 
 # -------------------------------------------------------------------------------
