@@ -105,36 +105,10 @@ def usage_error(message):
     exitnagios(STATE_UNKNOWN, "negate: " + message + "\n")
 
 
-def validate_arguments(config):
-    if not config["command_line"]:
-        usage_error("Could not parse arguments")
-
-    cmd_path = config["command_line"][0]
-    if os.sep not in cmd_path:
-        usage_error("Require path to command")
-
-    return config
-
-
 # -------------------------------------------------------------------------------
 
 
 def parse_args(forcedargs=None):
-    config = {
-        "timeout_interval": DEFAULT_TIMEOUT,
-        "timeout_state": STATE_CRITICAL,
-        "subst_text": False,
-        "state_map": {
-            STATE_OK: STATE_OK,
-            STATE_WARNING: STATE_WARNING,
-            STATE_CRITICAL: STATE_CRITICAL,
-            STATE_UNKNOWN: STATE_UNKNOWN,
-            STATE_DEPENDENT: STATE_DEPENDENT,
-        },
-        "command_line": [],
-    }
-    permute = True
-
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=str)
     parser.add_argument("-T", "--timeout-result", type=str)
@@ -151,16 +125,44 @@ def parse_args(forcedargs=None):
     except SystemExit:
         usage_error("Failed to parse input")
 
+    if args.command and args.command[0] == "--":
+        args.command = args.command[1:]
+
+    if not args.command:
+        usage_error("Could not parse arguments")
+
+    if os.sep not in args.command[0]:
+        usage_error("Require path to command")
+
+    return args
+
+
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    timeout_interval = DEFAULT_TIMEOUT
+    timeout_state = STATE_CRITICAL
+    subst_text = args.substitute
+    state_map = {
+        STATE_OK: STATE_OK,
+        STATE_WARNING: STATE_WARNING,
+        STATE_CRITICAL: STATE_CRITICAL,
+        STATE_UNKNOWN: STATE_UNKNOWN,
+        STATE_DEPENDENT: STATE_DEPENDENT,
+    }
+    permute = True
+
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:
             usage_error("Timeout interval must be a positive integer: " + args.timeout)
-        config["timeout_interval"] = int(args.timeout)
+        timeout_interval = int(args.timeout)
 
     if args.timeout_result is not None:
         state = translate_state(args.timeout_result)
         if state is None:
             usage_error("Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
-        config["timeout_state"] = state
+        timeout_state = state
 
     state_flags = [
         (args.ok, STATE_OK, "Ok"),
@@ -174,28 +176,14 @@ def parse_args(forcedargs=None):
             mapped = translate_state(raw_val)
             if mapped is None:
                 usage_error(label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
-            config["state_map"][target_state] = mapped
+            state_map[target_state] = mapped
             permute = False
 
-    if args.substitute:
-        config["subst_text"] = True
-
     if permute:
-        config["state_map"][STATE_OK] = STATE_CRITICAL
-        config["state_map"][STATE_CRITICAL] = STATE_OK
+        state_map[STATE_OK] = STATE_CRITICAL
+        state_map[STATE_CRITICAL] = STATE_OK
 
-    cmd_args = args.command
-    if cmd_args and cmd_args[0] == "--":
-        cmd_args = cmd_args[1:]
-
-    config["command_line"] = cmd_args
-    return validate_arguments(config)
-
-
-async def main(forcedargs=None):
-    args = parse_args(forcedargs)
-    setcandebug(args["debug"])
-    cmdline = args["command_line"]
+    cmdline = args.command
 
     process = None
     try:
@@ -205,7 +193,7 @@ async def main(forcedargs=None):
             stderr=asyncio.subprocess.PIPE,
         )
         stdout_data, stderr_data = await asyncio.wait_for(
-            process.communicate(), timeout=args["timeout_interval"]
+            process.communicate(), timeout=timeout_interval
         )
         result = process.returncode
         stdout_lines = stdout_data.decode(errors="replace").splitlines()
@@ -217,8 +205,8 @@ async def main(forcedargs=None):
             except ProcessLookupError:
                 pass
             await process.wait()
-        timeout_prefix = STATE_TEXT.get(args["timeout_state"], "CRITICAL")
-        exitnagios(args["timeout_state"], timeout_prefix + " - Plugin timed out after " + str(args["timeout_interval"]) + " seconds\n")
+        timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
+        exitnagios(timeout_state, timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n")
     except OSError as exc:
         exitnagios(STATE_UNKNOWN, "UNKNOWN - Could not execute command: " + str(exc) + "\n")
 
@@ -232,9 +220,9 @@ async def main(forcedargs=None):
 
     output_lines = []
     for line in stdout_lines:
-        if args["subst_text"] and 0 <= result <= 4 and result != args["state_map"][result]:
+        if subst_text and 0 <= result <= 4 and result != state_map[result]:
             old_text = STATE_TEXT[result]
-            new_text = STATE_TEXT[args["state_map"][result]]
+            new_text = STATE_TEXT[state_map[result]]
             line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
         infomsg(line)
         output_lines.append(line)
@@ -242,7 +230,7 @@ async def main(forcedargs=None):
     final_output = "\n".join(output_lines)
 
     if 0 <= result <= 4:
-        exitnagios(args["state_map"][result], final_output)
+        exitnagios(state_map[result], final_output)
     else:
         exitnagios(result, final_output)
 
