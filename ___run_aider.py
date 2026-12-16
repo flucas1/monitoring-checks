@@ -4,19 +4,19 @@
 import sys
 import os
 import asyncio
-import pathlib
 import shutil
 import aiofiles
 
 # -------------------------------------------------------------------------------
 
 
-async def process_file(file_path: pathlib.Path, model: str, prompt: str, custom_env: dict):
-    print("\n--- Processing: " + file_path.name + " ---")
+async def process_file(file_path: str, model: str, prompt: str, custom_env: dict):
+    file_name = os.path.basename(file_path)
+    print("\n--- Processing: " + file_name + " ---")
 
     cmdline = [
         shutil.which("aider"),
-        str(file_path),
+        file_path,
         "--message", prompt,
         "--model", model,
         "--encoding", "utf8",
@@ -37,43 +37,49 @@ async def process_file(file_path: pathlib.Path, model: str, prompt: str, custom_
         await process.communicate()
 
         if process.returncode == 0:
-            print("Successfully processed " + file_path.name)
+            print("Successfully processed " + file_name)
             success = True
         else:
-            print("Aider failed on " + file_path.name + " with exit code: " + str(process.returncode))
+            print("Aider failed on " + file_name + " with exit code: " + str(process.returncode))
 
     except Exception as e:
-        print("Aider failed on " + file_path.name + " with error: " + str(e))
+        print("Aider failed on " + file_name + " with error: " + str(e))
 
     return success
 
 
-async def run_aider(target_dir: str, starting_pattern: str, ending_pattern: str, model: str, prompt: str):
+async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str):
     error_count = 0
-
-    directory = pathlib.Path(target_dir)
 
     exclude_files = ["___run_aider.py", "___run_fix_syntax.py"]
     shebang_filter = "python"
 
+    # If a specific list of files is passed, use it; otherwise scan target_dir
+    if file_list:
+        candidates = file_list
+    else:
+        candidates = os.listdir(target_dir)
+
     target_files = []
-    for f in directory.iterdir():
-        if f.is_file():
-            if f.name not in exclude_files:
-                if f.name.startswith(starting_pattern) and f.name.endswith(ending_pattern):
+    for fname in candidates:
+        full_path = os.path.join(target_dir, fname)
+        if os.path.isfile(full_path):
+            if fname not in exclude_files:
+                # Apply pattern matching only when scanning the directory automatically
+                if file_list or (fname.startswith(starting_pattern) and fname.endswith(ending_pattern)):
                     try:
-                        async with aiofiles.open(f, "r", encoding="utf-8") as handle:
+                        async with aiofiles.open(full_path, "r", encoding="utf-8") as handle:
                             first_line = await handle.readline()
                             if shebang_filter in first_line:
-                                target_files.append(f)
+                                target_files.append(full_path)
                     except Exception as e:
-                        print("Issue reading " + f.name + " with error: " + str(e))
+                        print("Issue reading " + fname + " with error: " + str(e))
 
     if not target_files:
         print("No valid files found in " + target_dir)
     else:
         for target_file in target_files:
-            print("Matching " + target_file.name)
+            print("Matching " + os.path.basename(target_file))
 
         custom_env = os.environ.copy()
         custom_env["OLLAMA_API_BASE"] = "http://127.0.0.1:11434"
@@ -162,9 +168,12 @@ async def main():
 
     # error_count += await update_aider()
 
+    # Hardcoded list of files in the target directory (leave empty [] to scan by pattern)
+    target_files = ["check_ntp_peer", "check_apt", "check_tcp", "check_disk", "check_procs", "check_load", "check_cpu", "check_negate", "check_dhcp", "check_http"]
     starting_pattern = "check_"
     ending_pattern = ""
-    error_count += await run_aider(get_directory(), starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()))
+
+    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()))
 
     if sys.__stdin__.isatty():
         input("Press Enter to continue...")
