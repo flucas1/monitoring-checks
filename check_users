@@ -2,9 +2,9 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-from collections import defaultdict
+import asyncio
+import collections
 import os
-import subprocess
 import sys
 
 # -------------------------------------------------------------------------------
@@ -15,6 +15,27 @@ STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
+# -------------------------------------------------------------------------------
+
+_debug = False
+
+
+def infomsg(msg):
+    print(msg)
+
+
+def exitnagios(status, message):
+    if message:
+        print(message)
+    sys.exit(status)
+
+
+def setcandebug(debug):
+    global _debug
+    _debug = debug
+
+
+# -------------------------------------------------------------------------------
 
 def parse_range_string(range_str):
     """Parses a Nagios threshold range expression (e.g., '5', '1:5', '~:10', '@10:20'). Raises ValueError if the format is invalid."""
@@ -30,7 +51,7 @@ def parse_range_string(range_str):
     if ":" in s:
         parts = s.split(":")
         if len(parts) != 2:
-            raise ValueError(f"Invalid range format: {range_str}")
+            raise ValueError("Invalid range format: " + range_str)
         start_str, end_str = parts
 
         if start_str == "~":
@@ -56,7 +77,7 @@ def parse_range_string(range_str):
         end_inf = False
 
     if not start_inf and not end_inf and start > end:
-        raise ValueError(f"Start value cannot exceed end value: {range_str}")
+        raise ValueError("Start value cannot exceed end value: " + range_str)
 
     return (start, end, start_inf, end_inf, alert_on_inside)
 
@@ -73,12 +94,18 @@ def check_violation(value, threshold_range):
     return (not outside) if alert_on_inside else outside
 
 
-def get_logged_in_users():
+# -------------------------------------------------------------------------------
+
+async def get_logged_in_users():
     """Retrieves a list of (username, origin) tuples for currently logged-in sessions across platforms."""
     if os.name == "nt":
         try:
-            proc = subprocess.run(["query", "user"], capture_output=True, text=True, check=False)
-            lines = [line for line in proc.stdout.splitlines() if line.strip()]
+            cmdline = "query user"
+            process = await asyncio.create_subprocess_shell(cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout, _ = await process.communicate()
+            if process.returncode != 0:
+                raise RuntimeError("Unable to query Windows user sessions")
+            lines = [line for line in stdout.decode().splitlines() if line.strip()]
             if len(lines) <= 1:
                 return []
             sessions = []
@@ -94,33 +121,43 @@ def get_logged_in_users():
 
     if os.path.isdir("/run/systemd/seats"):
         try:
-            proc = subprocess.run(["loginctl", "list-sessions", "--no-legend"], capture_output=True, text=True, check=True)
+            cmdline = ["/usr/bin/loginctl", "list-sessions", "--no-legend"]
+            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout, _ = await process.communicate()
+            if process.returncode != 0:
+                raise RuntimeError("loginctl list-sessions failed")
             sessions = []
-            for line in proc.stdout.splitlines():
+            for line in stdout.decode().splitlines():
                 parts = line.split()
                 if len(parts) >= 3:
                     session_id = parts[0]
                     username = parts[2]
                     origin = ""
 
-                    show_proc = subprocess.run(["loginctl", "show-session", session_id, "-p", "RemoteHost", "-p", "TTY", "-p", "Seat", "-p", "Service", "-p", "Class"], capture_output=True, text=True, check=False)
-                    if show_proc.returncode == 0:
+                    cmdline = ["/usr/bin/loginctl", "show-session", session_id, "-p", "RemoteHost", "-p", "TTY", "-p", "Seat", "-p", "Service", "-p", "Class"]
+                    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    stdout2, _ = await process.communicate()
+                    if process.returncode == 0:
                         props = {}
-                        for prop_line in show_proc.stdout.splitlines():
+                        for prop_line in stdout2.decode().splitlines():
                             if "=" in prop_line:
                                 k, v = prop_line.split("=", 1)
                                 props[k.strip()] = v.strip()
                         origin = props.get("RemoteHost") or props.get("TTY") or props.get("Seat") or props.get("Service") or props.get("Class") or ""
 
-                    sessions.append((username, origin or f"session-{session_id}"))
+                    sessions.append((username, origin or "session-" + session_id))
             return sessions
-        except (FileNotFoundError, subprocess.CalledProcessError):
+        except (FileNotFoundError, RuntimeError):
             pass
 
     try:
-        proc = subprocess.run(["who"], capture_output=True, text=True, check=True)
+        cmdline = ["/usr/bin/who"]
+        process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, _ = await process.communicate()
+        if process.returncode != 0:
+            raise RuntimeError("Failed to execute who command")
         sessions = []
-        for line in proc.stdout.splitlines():
+        for line in stdout.decode().splitlines():
             parts = line.split()
             if parts:
                 username = parts[0]
@@ -131,25 +168,34 @@ def get_logged_in_users():
                 origin = remote_ip if remote_ip and remote_ip != ":" else terminal
                 sessions.append((username, origin))
         return sessions
-    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
-        raise RuntimeError("Failed to execute 'who' command") from exc
+    except (FileNotFoundError, RuntimeError) as exc:
+        raise RuntimeError("Failed to execute who command") from exc
 
 
 # -------------------------------------------------------------------------------
 
+def parse_args(forcedargs=None):
+    if forcedargs is None:
+        forcedargs = sys.argv[1:]
 
-def process_arguments(argv):
     parser = argparse.ArgumentParser(prog="check_users")
     parser.add_argument("-w", "--warning", dest="warning", metavar="RANGE_EXPRESSION", default=None, help="Set WARNING status if number of logged in users violates RANGE_EXPRESSION")
     parser.add_argument("-c", "--critical", dest="critical", metavar="RANGE_EXPRESSION", default=None, help="Set CRITICAL status if number of logged in users violates RANGE_EXPRESSION")
     parser.add_argument("-d", "--debug", action="store_true", help="Debug mode")
 
     try:
-        args, unknown = parser.parse_known_args(argv[1:])
+        args, unknown = parser.parse_known_args(forcedargs)
         if unknown:
-            sys.exit(STATE_UNKNOWN)
+            exitnagios(STATE_UNKNOWN, "UNKNOWN - Unrecognised arguments")
     except SystemExit:
-        sys.exit(STATE_UNKNOWN)
+        exitnagios(STATE_UNKNOWN, "UNKNOWN - Argument parsing failed")
+
+    return args
+
+
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
     warning_raw = args.warning or ""
     critical_raw = args.critical or ""
@@ -160,30 +206,21 @@ def process_arguments(argv):
         try:
             warn_range = parse_range_string(warning_raw)
         except ValueError:
-            print(f"Failed to parse warning range: {warning_raw}")
-            sys.exit(STATE_UNKNOWN)
+            exitnagios(STATE_UNKNOWN, "UNKNOWN - Failed to parse warning range: " + warning_raw)
 
     if critical_raw:
         try:
             crit_range = parse_range_string(critical_raw)
         except ValueError:
-            print(f"Failed to parse critical range: {critical_raw}")
-            sys.exit(STATE_UNKNOWN)
-
-    return warning_raw, critical_raw, warn_range, crit_range
-
-
-def main():
-    warn_raw, crit_raw, warn_range, crit_range = process_arguments(sys.argv)
+            exitnagios(STATE_UNKNOWN, "UNKNOWN - Failed to parse critical range: " + critical_raw)
 
     try:
-        logged_in_sessions = get_logged_in_users()
+        logged_in_sessions = await get_logged_in_users()
     except Exception:
-        print("USERS UNKNOWN - Failed to retrieve logged in users")
-        sys.exit(STATE_UNKNOWN)
+        exitnagios(STATE_UNKNOWN, "USERS UNKNOWN - Failed to retrieve logged in users")
 
     num_users = len(logged_in_sessions)
-    user_origins = defaultdict(list)
+    user_origins = collections.defaultdict(list)
     for user, origin in logged_in_sessions:
         user_origins[user].append(origin)
 
@@ -192,9 +229,9 @@ def main():
         count = len(origins)
         origins_str = ", ".join(origins)
         if count > 1:
-            formatted_users.append(f"{user} ({count}: {origins_str})")
+            formatted_users.append(user + " (" + str(count) + ": " + origins_str + ")")
         else:
-            formatted_users.append(f"{user} ({origins_str})")
+            formatted_users.append(user + " (" + origins_str + ")")
 
     users_csv = ", ".join(formatted_users) if formatted_users else "none"
 
@@ -208,16 +245,16 @@ def main():
         status = STATE_OK
         state_str = "OK"
 
-    detail = f"{num_users} users currently logged in: {users_csv}"
-    perfdata = f"users={num_users};{warn_raw};{crit_raw};0"
-    print(f"USERS {state_str} - {detail} | {perfdata}")
+    detail = str(num_users) + " users currently logged in: " + users_csv
+    perfdata = "users=" + str(num_users) + ";" + warning_raw + ";" + critical_raw + ";0"
+    infomsg("USERS " + state_str + " - " + detail + " | " + perfdata)
 
-    sys.exit(status)
+    exitnagios(status, "")
 
 
 # -------------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
 
 # -------------------------------------------------------------------------------
