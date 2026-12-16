@@ -133,7 +133,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-T", "--timezone", type=str)
     parser.add_argument("-A", "--alternate", type=str)
     parser.add_argument("-Z", "--zoneinfo-file", type=str)
-    parser.add_argument("-d", "--debug", action="store_true")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

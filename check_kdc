@@ -87,7 +87,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-P", "--port", default="88", help="Port on which KDC runs (default 88)")
     parser.add_argument("-p", "--principal", required=True, help="Principal name to authenticate as (including realm)")
     parser.add_argument("-k", "--keytab", required=True, help="Keytab file containing principal key")
-    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

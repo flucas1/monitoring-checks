@@ -556,7 +556,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-H", "--hostname", dest="hostname")
     parser.add_argument("-p", "--port", type=int, default=123)
     parser.add_argument("-o", "--output-format", dest="output_format")
-    parser.add_argument("-v", "-d", "--debug", action="count", default=0)
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     if forcedargs is not None:
         args, unknown = parser.parse_known_args(forcedargs)

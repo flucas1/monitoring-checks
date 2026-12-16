@@ -108,7 +108,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-c", "--critical", type=str)
     parser.add_argument("-u", "--unknown", type=str)
     parser.add_argument("-s", "--substitute", action="store_true")
-    parser.add_argument("-d", "--debug", action="store_true")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("command", nargs=argparse.REMAINDER)
 
     try:

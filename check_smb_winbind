@@ -52,7 +52,7 @@ def exitnagios(status, message):
 
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Check SMB winbind trust status")
-    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

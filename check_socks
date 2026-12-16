@@ -63,7 +63,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-p", "--port", dest="port", default="1080")
     parser.add_argument("-g", "--target", dest="target", default="https://www.google.com")
     parser.add_argument("-m", "--max-time", dest="max_time", default=10, type=int)
-    parser.add_argument("-d", "--debug", dest="debug", action="store_true")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

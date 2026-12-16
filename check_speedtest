@@ -115,7 +115,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-p", "--perfdata", action="store_true", help="Output Performance Data")
     parser.add_argument("-m", "--max-download", type=float, help="Download Maximum Level")
     parser.add_argument("-M", "--max-upload", type=float, help="Upload Maximum Level")
-    parser.add_argument("-d", "--debug", dest="debug", action="store_true", help="Output debug info for testing")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

@@ -97,7 +97,7 @@ def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Check SMB DNS resolution")
     parser.add_argument("-4", "--ipv4", action="store_true", help="Check only IPv4")
     parser.add_argument("-6", "--ipv6", action="store_true", help="Check only IPv6")
-    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

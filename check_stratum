@@ -114,7 +114,7 @@ async def check_stratum(hostname):
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Check NTP stratum level")
     parser.add_argument("-H", "--hostname", nargs="?", default="", help="NTP server hostname (optional)")
-    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

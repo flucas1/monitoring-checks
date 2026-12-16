@@ -642,8 +642,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-k", "--no-kthreads", action="store_true", dest="kthread_filter")
     parser.add_argument("-T", "--traditional-filter", "--traditional", action="store_true", dest="usepid")
     parser.add_argument("-X", "--exclude-process", dest="exclude_progs", default=None)
-    parser.add_argument("-h", "--help", action="store_true", dest="help")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("positional", nargs="*")
 
     parsed, unknown = parser.parse_known_args(normalized_argv)

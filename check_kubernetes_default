@@ -53,7 +53,7 @@ def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--mode", action="store", dest="mode", default="pipeline", help="choose one of: monitoring,pipeline")
     parser.add_argument("-n", "--namespace", action="store", dest="namespace", default="", help="only check this namespace")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="enable debug mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

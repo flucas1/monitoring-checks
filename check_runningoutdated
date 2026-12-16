@@ -55,7 +55,7 @@ def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", type=int, default=WARNING_DEFAULT, help="Warning number of processes using old libraries. Default: " + str(WARNING_DEFAULT))
     parser.add_argument("-c", "--critical", type=int, default=CRITICAL_DEFAULT, help="Critical number of processes using old libraries. Default: " + str(CRITICAL_DEFAULT))
-    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 

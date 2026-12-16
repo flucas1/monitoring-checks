@@ -300,7 +300,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-O", "--output-format", default=None, help="Output format")
     parser.add_argument("-4", "--use-ipv4", action="store_true", help="Use IPv4 only")
     parser.add_argument("-6", "--use-ipv6", action="store_true", help="Use IPv6 only")
-    parser.add_argument("-d", "--debug", action="store_true", help="Debug mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
     args = parser.parse_args(forcedargs)
 

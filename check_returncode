@@ -57,7 +57,7 @@ def exitnagios(status, message):
 
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("-d", "--debug", action="store_true", default=False)
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("exit_code", nargs="?", type=int, default=0)
     parser.add_argument("message", nargs="?", default="")
     args = parser.parse_args(forcedargs)

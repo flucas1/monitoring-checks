@@ -67,7 +67,7 @@ def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Monitor temperature of Raspberry Pi")
     parser.add_argument("-w", "--warning", dest="warn", type=float, default=None, help="Set warning threshold")
     parser.add_argument("-c", "--critical", dest="crit", type=float, default=None, help="Set critical threshold")
-    parser.add_argument("-d", "--debug", dest="debug", action="store_true", help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
