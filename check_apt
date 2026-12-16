@@ -89,10 +89,10 @@ def pkg_name(line, pkginst_prefix="Inst "):
 
 def construct_cmdline(upgrade_mode, opts):
     if upgrade_mode == "upgrade":
-        opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -s -qq" if opts is None else opts
+        opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -o 'APT::Get::Show-User-Simulation-Note=false' -s -qq" if opts is None else opts
         aptcmd = "upgrade"
     elif upgrade_mode == "dist-upgrade":
-        opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -s -qq" if opts is None else opts
+        opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -o 'APT::Get::Show-User-Simulation-Note=false' -s -qq" if opts is None else opts
         aptcmd = "dist-upgrade"
     else:
         opts_str = "-q" if opts is None else opts
