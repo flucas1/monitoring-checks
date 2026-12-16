@@ -234,10 +234,18 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
     result["secpackages_list"] = secpkglist
 
     if input_filename is None and err_len > 0:
-        stderr_warning = True
-        result["errorcode"] = STATE_CRITICAL
-        for line in chld_err:
-            infomsg(line)
+        filtered_err = [
+            line for line in chld_err
+            if not line.startswith("NOTE: This is only a simulation!")
+            and not line.startswith("      apt-get needs root privileges")
+            and not line.startswith("      Keep also in mind that locking is deactivated")
+            and not line.startswith("      so don't depend on the relevance")
+        ]
+        if filtered_err:
+            stderr_warning = True
+            result["errorcode"] = STATE_CRITICAL
+            for line in filtered_err:
+                infomsg(line)
 
     return result
 
