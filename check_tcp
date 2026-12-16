@@ -303,7 +303,6 @@ def parse_args(forcedargs=None):
     parser.add_argument("-N", "--sni", default=None, help="SNI hostname for TLS")
     parser.add_argument("-A", "--all", action="store_true", help="All expect strings must match")
     parser.add_argument("-O", "--output-format", default=None, help="Output format")
-    parser.add_argument("-V", "--version", action="store_true", help="Print version and exit")
     parser.add_argument("-4", "--use-ipv4", action="store_true", help="Use IPv4 only")
     parser.add_argument("-6", "--use-ipv6", action="store_true", help="Use IPv6 only")
     parser.add_argument("-d", "--debug", action="store_true", help="Debug mode")
@@ -345,13 +344,6 @@ async def main(forcedargs=None):
 
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-
-    if args.version:
-        progname = os.path.basename(sys.argv[0])
-        if progname.endswith(".py"):
-            progname = progname[:-3]
-        infomsg(progname + " v1.0 (monitoring-plugins)")
-        exitnagios(STATE_UNKNOWN, "")
 
     config = check_tcp_config_init()
 
@@ -433,9 +425,7 @@ async def main(forcedargs=None):
     config["critical_time"] = args.critical
     config["warning_time_set"] = args.warning > 0
     config["critical_time_set"] = args.critical > 0
-
-    if args.debug:
-        config["match_flags"] |= NP_MATCH_VERBOSE
+    config["match_flags"] |= NP_MATCH_VERBOSE
 
     if args.all:
         config["match_flags"] |= NP_MATCH_ALL

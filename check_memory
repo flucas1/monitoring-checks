@@ -148,10 +148,9 @@ async def main(forcedargs=None):
 
     free_kb, used_kb, caches_kb, hugepages_kb = await get_memory_info()
 
-    if args.debug:
-        infomsg(str(free_kb) + " Free\n" + str(used_kb) + " Used\n" + str(caches_kb) + " Cache")
-        if args.huge:
-            infomsg(str(hugepages_kb) + " Hugepages")
+    infomsg(str(free_kb) + " Free\n" + str(used_kb) + " Used\n" + str(caches_kb) + " Cache")
+    if args.huge:
+        infomsg(str(hugepages_kb) + " Hugepages")
 
     if args.caches:
         used_kb -= caches_kb
@@ -160,16 +159,14 @@ async def main(forcedargs=None):
     if args.huge:
         used_kb -= hugepages_kb
 
-    if args.debug:
-        infomsg(str(used_kb) + " Used (after Hugepages)")
+    infomsg(str(used_kb) + " Used (after Hugepages)")
 
     free_kb = int(free_kb)
     used_kb = int(used_kb)
     caches_kb = int(caches_kb)
 
     total = free_kb + used_kb
-    if args.debug:
-        infomsg(str(total) + " Total")
+    infomsg(str(total) + " Total")
 
     if args.used:
         perf_warn = int(total * args.warning / 100)

@@ -342,10 +342,6 @@ async def main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    if args.version:
-        infomsg(program_name)
-        return STATE_OK
-
     if not os.path.isdir("/sys"):
         exitnagios(STATE_UNKNOWN, "/sys filesystem is not mounted")
 

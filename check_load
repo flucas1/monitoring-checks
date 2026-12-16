@@ -119,7 +119,6 @@ def parse_args(forcedargs=None):
     parser.add_argument("-r", "--percpu", action="store_true", dest="percpu", help="Divide the load averages by the number of CPUs (when possible)")
     parser.add_argument("-n", "--procs-to-show", type=int, default=0, dest="n_procs", help="Number of processes to show when printing the top consuming processes. 0 disables this feature (default: 0)")
     parser.add_argument("-o", "--output-format", dest="output_format", default=None, help="Output format (e.g., mp-text, multi-line)")
-    parser.add_argument("-V", "--version", action="store_true", help="Print version information")
     parser.add_argument("-d", "--debug", action="store_true", help="Enable debug mode")
     parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
 

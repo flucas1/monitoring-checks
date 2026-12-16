@@ -317,7 +317,7 @@ async def main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    global MODUS, INTERVAL, CRITICAL_THRESH, DROPPED_CRITICAL, WARNING_THRESH, DROPPED_WARNING, PRIORITY_LEVEL, DEBUG, LOG_FILE, SPOOL_DATA_DIR
+    global MODUS, INTERVAL, CRITICAL_THRESH, DROPPED_CRITICAL, WARNING_THRESH, DROPPED_WARNING, PRIORITY_LEVEL, LOG_FILE, SPOOL_DATA_DIR
 
     MODUS = args.modus
     INTERVAL = args.interval
@@ -326,7 +326,6 @@ async def main(forcedargs=None):
     WARNING_THRESH = args.warning_thresh
     DROPPED_WARNING = args.warning_thresh
     PRIORITY_LEVEL = args.priority_level
-    DEBUG = args.debug
 
     if args.log_file:
         LOG_FILE = args.log_file

@@ -1143,10 +1143,8 @@ def parse_args(forcedargs=None):
     parser.add_argument("-e", "--errors-only", action="store_true", default=False, help="Show errors only")
     parser.add_argument("-E", "--exact-match", action="store_true", default=False, help="Exact match")
     parser.add_argument("-A", "--all", action="store_true", default=False, help="Check all filesystems")
-    parser.add_argument("-v", "--verbose", action="count", default=0, help="Verbose output")
     parser.add_argument("-q", "--quiet", action="store_true", default=False, help="Quiet mode")
     parser.add_argument("-C", "--clear", action="store_true", default=False, help="Clear previous selections")
-    parser.add_argument("-V", "--version", action="store_true", default=False, help="Show version")
     parser.add_argument("-o", "--output-format", default=None, help="Output format")
     parser.add_argument("-U", "--display-unit", default=None, help="Display unit")
     parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Timeout interval")
@@ -1165,9 +1163,6 @@ async def main(forcedargs=None):
 
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-
-    if args.version:
-        exitnagios(STATE_OK, "check_disk - Nagios disk check plugin")
 
     if args.timeout and args.timeout > 0 and hasattr(signal, "SIGALRM"):
         signal.signal(signal.SIGALRM, _timeout_handler)

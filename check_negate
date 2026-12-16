@@ -164,7 +164,6 @@ def parse_args(forcedargs=None):
         cmd_args = cmd_args[1:]
 
     config["command_line"] = cmd_args
-    config["debug"] = args.debug
     return validate_arguments(config)
 
 

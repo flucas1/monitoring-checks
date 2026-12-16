@@ -559,10 +559,6 @@ def parse_args(forcedargs=None):
     if unknown:
         exitnagios(STATE_UNKNOWN, "Unknown arguments: " + str(unknown))
 
-    if args.version:
-        infomsg(os.path.basename(sys.argv[0]) + " (monitoring-plugins)")
-        exitnagios(STATE_UNKNOWN, "")
-
     if not args.hostname:
         exitnagios(STATE_UNKNOWN, "Hostname was not supplied")
 
