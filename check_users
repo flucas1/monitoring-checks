@@ -110,23 +110,11 @@ def get_logged_in_users():
         raise RuntimeError("Failed to execute 'who' command") from exc
 
 
-def print_help():
-    print(" -h, --help")
-    print("    Print detailed help screen")
-    print(" -V, --version")
-    print("    Print version information")
-    print(" -w, --warning=RANGE_EXPRESSION")
-    print("    Set WARNING status if number of logged in users violates RANGE_EXPRESSION")
-    print(" -c, --critical=RANGE_EXPRESSION")
-    print("    Set CRITICAL status if number of logged in users violates RANGE_EXPRESSION")
-
-
 def process_arguments(argv):
-    parser = argparse.ArgumentParser(prog="check_users", add_help=False)
-    parser.add_argument("-h", "--help", action="store_true")
-    parser.add_argument("-V", "--version", action="store_true")
-    parser.add_argument("-w", "--warning", dest="warning", default=None)
-    parser.add_argument("-c", "--critical", dest="critical", default=None)
+    parser = argparse.ArgumentParser(prog="check_users")
+    parser.add_argument("-V", "--version", action="store_true", help="Print version information")
+    parser.add_argument("-w", "--warning", dest="warning", metavar="RANGE_EXPRESSION", default=None, help="Set WARNING status if number of logged in users violates RANGE_EXPRESSION")
+    parser.add_argument("-c", "--critical", dest="critical", metavar="RANGE_EXPRESSION", default=None, help="Set CRITICAL status if number of logged in users violates RANGE_EXPRESSION")
 
     try:
         args, unknown = parser.parse_known_args(argv[1:])
@@ -135,13 +123,6 @@ def process_arguments(argv):
     except SystemExit:
         sys.exit(STATE_UNKNOWN)
 
-    if args.help:
-        print_help()
-        sys.exit(STATE_UNKNOWN)
-
-    if args.version:
-        print("check_users v1.0.0")
-        sys.exit(STATE_UNKNOWN)
 
     warning_raw = args.warning or ""
     critical_raw = args.critical or ""
