@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
+# -------------------------------------------------------------------------------
 
 import argparse
 import asyncio
 import aiofiles
+import functools
 import json
 import re
 import shlex
@@ -66,7 +68,7 @@ STATE_NAMES = {
     STATE_UNKNOWN: "UNKNOWN",
 }
 
-UPGRADE_DEFAULT_OPTS = "-o 'Debug::NoLocking=true' -s -qq"
+UPGRADE_DEFAULT_OPTS = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -s -qq"
 UPDATE_DEFAULT_OPTS = "-q"
 PATH_TO_APTGET = "/usr/bin/apt-get"
 
@@ -77,13 +79,13 @@ UPGRADE = "upgrade"
 DIST_UPGRADE = "dist-upgrade"
 NO_UPGRADE = "no-upgrade"
 
+DEFAULT_TIMEOUT_INTERVAL = 10
+
 stderr_warning = False
 exec_warning = False
-timeout_interval = 10
-start_time = 0
 
 
-def timeout_alarm_handler(signum, frame):
+def timeout_alarm_handler(timeout_interval, signum, frame):
     exitnagios("UNKNOWN", "Plugin timed out after " + str(timeout_interval) + " seconds")
 
 
@@ -115,7 +117,7 @@ def construct_cmdline(upgrade_mode, opts):
     return [PATH_TO_APTGET] + shlex.split(opts_str) + [aptcmd]
 
 
-async def run_command(cmdline):
+async def run_command(cmdline, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_time=None):
     try:
         process = await asyncio.create_subprocess_exec(
             cmdline[0], *cmdline[1:],
@@ -130,7 +132,7 @@ async def run_command(cmdline):
         return 1, [], [str(exc)], len(str(exc))
 
 
-async def run_update(update_opts):
+async def run_update(update_opts, timeout_interval=DEFAULT_TIMEOUT_INTERVAL, start_time=None):
     global exec_warning, stderr_warning
 
     cmdline = construct_cmdline(NO_UPGRADE, update_opts)
@@ -139,7 +141,7 @@ async def run_update(update_opts):
     sc_state = STATE_OK
     sc_output = "executing '" + cmd_str + "' first"
 
-    cmd_error, chld_out, chld_err, err_len = await run_command(cmdline)
+    cmd_error, chld_out, chld_err, err_len = await run_command(cmdline, timeout_interval, start_time)
 
     if cmd_error != 0:
         exec_warning = True
@@ -166,7 +168,16 @@ async def run_update(update_opts):
     }
 
 
-async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename):
+async def run_upgrade(
+    upgrade_mode,
+    do_include,
+    do_exclude,
+    do_critical,
+    upgrade_opts,
+    input_filename,
+    timeout_interval=DEFAULT_TIMEOUT_INTERVAL,
+    start_time=None,
+):
     global stderr_warning
 
     result = {
@@ -202,7 +213,7 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
         except OSError as exc:
             exitnagios("UNKNOWN", "Failed to read input file '" + input_filename + "': " + str(exc))
     else:
-        cmd_rc, chld_out, chld_err, err_len = await run_command(cmdline)
+        cmd_rc, chld_out, chld_err, err_len = await run_command(cmdline, timeout_interval, start_time)
 
     if cmd_rc != 0:
         result["exec_warning"] = True
@@ -234,18 +245,10 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
     result["secpackages_list"] = secpkglist
 
     if input_filename is None and err_len > 0:
-        filtered_err = [
-            line for line in chld_err
-            if not line.startswith("NOTE: This is only a simulation!")
-            and not line.startswith("      apt-get needs root privileges")
-            and not line.startswith("      Keep also in mind that locking is deactivated")
-            and not line.startswith("      so don't depend on the relevance")
-        ]
-        if filtered_err:
-            stderr_warning = True
-            result["errorcode"] = STATE_CRITICAL
-            for line in filtered_err:
-                infomsg(line)
+        stderr_warning = True
+        result["errorcode"] = STATE_CRITICAL
+        for line in chld_err:
+            infomsg(line)
 
     return result
 
@@ -318,18 +321,14 @@ def parse_args(forcedargs=None):
 
 
 async def main(forcedargs=None):
-    global timeout_interval, start_time
-
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    if args.timeout is not None:
-        timeout_interval = args.timeout
-
+    timeout_interval = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT_INTERVAL
     start_time = time.monotonic()
 
     try:
-        signal.signal(signal.SIGALRM, timeout_alarm_handler)
+        signal.signal(signal.SIGALRM, functools.partial(timeout_alarm_handler, timeout_interval))
     except (ValueError, OSError):
         exitnagios("UNKNOWN", "Cannot catch SIGALRM")
 
@@ -392,7 +391,7 @@ async def main(forcedargs=None):
     }
 
     if config["do_update"]:
-        update_result = await run_update(config["update_opts"])
+        update_result = await run_update(config["update_opts"], timeout_interval, start_time)
         overall["subchecks"].append(update_result["sc"])
 
     upgrad_res = await run_upgrade(
@@ -402,6 +401,8 @@ async def main(forcedargs=None):
         config["do_critical"],
         config["upgrade_opts"],
         config["input_filename"],
+        timeout_interval,
+        start_time,
     )
 
     sc_run_upgrade = {
