@@ -250,7 +250,7 @@ def mp_exit(overall):
         summary = overall["ok_summary"] + " - " + " - ".join(outputs)
 
     perf_output = " | " + " ".join(perfdata_list) if perfdata_list else ""
-    exitnagios(worst_state, service_prefix + " " + state_str + " - " + summary + perf_output)
+    exitnagios(state_str, service_prefix + " " + state_str + " - " + summary + perf_output)
 
 
 def check_cert_lifetime(ssl_object, warn_days, crit_days):
@@ -308,23 +308,23 @@ def parse_args(forcedargs=None):
         args.server_address = args.hostname
 
     if args.server_address is None:
-        exitnagios(STATE_UNKNOWN, "You must provide a server address")
+        exitnagios("UNKNOWN", "You must provide a server address")
 
     if not args.server_address.startswith("/") and not is_host(args.server_address):
-        exitnagios(STATE_CRITICAL, "TCP " + STATE_TEXT[STATE_CRITICAL] + " - Invalid hostname, address or socket: " + args.server_address)
+        exitnagios("CRITICAL", "TCP " + STATE_TEXT[STATE_CRITICAL] + " - Invalid hostname, address or socket: " + args.server_address)
 
     if not is_intpos(args.timeout):
-        exitnagios(STATE_UNKNOWN, "Timeout interval must be a positive integer")
+        exitnagios("UNKNOWN", "Timeout interval must be a positive integer")
     socket_timeout = args.timeout
 
     if args.port and not is_intpos(args.port):
-        exitnagios(STATE_UNKNOWN, "Port must be a positive integer")
+        exitnagios("UNKNOWN", "Port must be a positive integer")
 
     if args.maxbytes and not is_intpos(args.maxbytes):
-        exitnagios(STATE_UNKNOWN, "Maxbytes must be a positive integer")
+        exitnagios("UNKNOWN", "Maxbytes must be a positive integer")
 
     if args.delay and not is_intpos(args.delay):
-        exitnagios(STATE_UNKNOWN, "Delay must be a positive integer")
+        exitnagios("UNKNOWN", "Delay must be a positive integer")
 
     if args.use_ipv4:
         address_family = socket.AF_INET
@@ -348,7 +348,7 @@ async def main(forcedargs=None):
 
     prefix = "check_"
     if len(progname) <= len(prefix):
-        exitnagios(STATE_UNKNOWN, "Weird progname")
+        exitnagios("UNKNOWN", "Weird progname")
 
     if progname.startswith(prefix):
         config["service"] = progname[len(prefix):].upper()
@@ -408,7 +408,7 @@ async def main(forcedargs=None):
         config["quit"] = None
         config["server_port"] = DEFAULT_CLAMD_PORT
     elif service != "TCP":
-        exitnagios(STATE_CRITICAL, "CRITICAL - Generic check_tcp called with unknown service\n")
+        exitnagios("CRITICAL", "CRITICAL - Generic check_tcp called with unknown service\n")
 
     config["server_address"] = args.server_address
     if args.port:
@@ -449,7 +449,7 @@ async def main(forcedargs=None):
         elif args.refuse.startswith("crit"):
             config["econn_refuse_state"] = STATE_CRITICAL
         else:
-            exitnagios(STATE_UNKNOWN, "Refuse must be one of ok, warn, crit")
+            exitnagios("UNKNOWN", "Refuse must be one of ok, warn, crit")
 
     if args.mismatch is not None:
         if args.mismatch.startswith("ok"):
@@ -459,21 +459,21 @@ async def main(forcedargs=None):
         elif args.mismatch.startswith("crit"):
             config["expect_mismatch_state"] = STATE_CRITICAL
         else:
-            exitnagios(STATE_UNKNOWN, "Mismatch must be one of ok, warn, crit")
+            exitnagios("UNKNOWN", "Mismatch must be one of ok, warn, crit")
 
     if args.certificate is not None:
         if "," in args.certificate:
             warn_part, crit_part = args.certificate.split(",", 1)
             if not is_intnonneg(warn_part):
-                exitnagios(STATE_UNKNOWN, "Invalid certificate expiration period: " + warn_part)
+                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + warn_part)
             if not is_intnonneg(crit_part):
-                exitnagios(STATE_UNKNOWN, "Invalid certificate expiration period: " + crit_part)
+                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + crit_part)
             config["days_till_exp_warn"] = int(warn_part)
             config["days_till_exp_crit"] = int(crit_part)
         else:
             config["days_till_exp_crit"] = 0
             if not is_intnonneg(args.certificate):
-                exitnagios(STATE_UNKNOWN, "Invalid certificate expiration period: " + args.certificate)
+                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + args.certificate)
             config["days_till_exp_warn"] = int(args.certificate)
         config["check_cert"] = True
         config["use_tls"] = True
@@ -494,7 +494,7 @@ async def main(forcedargs=None):
     infomsg("Port: " + str(config["server_port"]))
 
     if config["protocol"] == socket.IPPROTO_UDP and not (config["server_expect"] and config["send"]):
-        exitnagios(STATE_UNKNOWN, "With UDP checks, a send/expect string must be specified.")
+        exitnagios("UNKNOWN", "With UDP checks, a send/expect string must be specified.")
 
     overall = mp_check_init()
     overall["service"] = config["service"]
@@ -540,7 +540,7 @@ async def main(forcedargs=None):
         initial_connect_result["output"] = "Connection to " + config["server_address"] + " on port " + str(config["server_port"]) + " was a SUCCESS"
         overall["subchecks"].append(initial_connect_result)
     except asyncio.TimeoutError:
-        exitnagios(STATE_CRITICAL, "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds")
+        exitnagios("CRITICAL", "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds")
     except ssl.SSLError:
         initial_connect_result["state"] = STATE_CRITICAL
         initial_connect_result["output"] = "TLS connection failed"
@@ -584,14 +584,13 @@ async def main(forcedargs=None):
         start_time += config["delay"]
         await asyncio.sleep(config["delay"])
 
-    if candebug():
-        if config["send"]:
-            infomsg("Send string: " + config["send"])
-        if config["quit"]:
-            infomsg("Quit string: " + config["quit"])
-        infomsg("server_expect_count: " + str(len(config["server_expect"])))
-        for i, exp in enumerate(config["server_expect"]):
-            infomsg("\t" + str(i) + ": " + exp)
+    if config["send"]:
+        infomsg("Send string: " + config["send"])
+    if config["quit"]:
+        infomsg("Quit string: " + config["quit"])
+    infomsg("server_expect_count: " + str(len(config["server_expect"])))
+    for i, exp in enumerate(config["server_expect"]):
+        infomsg("\t" + str(i) + ": " + exp)
 
     received_buffer = ""
     match = NP_MATCH_NONE
@@ -627,8 +626,7 @@ async def main(forcedargs=None):
                 await writer.wait_closed()
             mp_exit(overall)
 
-        if candebug():
-            infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
+        infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
 
         received_buffer = received_buffer.rstrip()
 
