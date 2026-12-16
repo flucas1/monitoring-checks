@@ -101,10 +101,6 @@ def translate_state(value):
     return STATE_ALIASES.get(value.strip().upper())
 
 
-def usage_error(message):
-    exitnagios(STATE_UNKNOWN, "negate: " + message + "\n")
-
-
 # -------------------------------------------------------------------------------
 
 
@@ -123,16 +119,16 @@ def parse_args(forcedargs=None):
     try:
         args = parser.parse_args(forcedargs)
     except SystemExit:
-        usage_error("Failed to parse input")
+        exitnagios(STATE_UNKNOWN, "negate: Failed to parse input\n")
 
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
 
     if not args.command:
-        usage_error("Could not parse arguments")
+        exitnagios(STATE_UNKNOWN, "negate: Could not parse arguments\n")
 
     if os.sep not in args.command[0]:
-        usage_error("Require path to command")
+        exitnagios(STATE_UNKNOWN, "negate: Require path to command\n")
 
     return args
 
@@ -155,13 +151,13 @@ async def main(forcedargs=None):
 
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:
-            usage_error("Timeout interval must be a positive integer: " + args.timeout)
+            exitnagios(STATE_UNKNOWN, "negate: Timeout interval must be a positive integer: " + args.timeout + "\n")
         timeout_interval = int(args.timeout)
 
     if args.timeout_result is not None:
         state = translate_state(args.timeout_result)
         if state is None:
-            usage_error("Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
+            exitnagios(STATE_UNKNOWN, "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
         timeout_state = state
 
     state_flags = [
@@ -175,7 +171,7 @@ async def main(forcedargs=None):
         if raw_val is not None:
             mapped = translate_state(raw_val)
             if mapped is None:
-                usage_error(label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).")
+                exitnagios(STATE_UNKNOWN, "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
             state_map[target_state] = mapped
             permute = False
 
