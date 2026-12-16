@@ -417,7 +417,7 @@ def main() -> int:
         if cpuname:
             perfdata.append(f" {cpuname}_user={100.0 * duser[c] / ratio[c]:.1f}% {cpuname}_system={100.0 * dsystem[c] / ratio[c]:.1f}% {cpuname}_idle={100.0 * didle[c] / ratio[c]:.1f}% {cpuname}_iowait={100.0 * diowait[c] / ratio[c]:.1f}% {cpuname}_steal={100.0 * dsteal[c] / ratio[c]:.1f}%")
 
-    print(f"{program_name_short} {cpu_model_str}{STATE_TEXT[status]} - cpu user {cpu_perc:.1f}% |{''.join(perfdata)}")
+    print(f"{cpu_model_str}{STATE_TEXT[status]} - cpu user {cpu_perc:.1f}% |{''.join(perfdata)}")
 
     return status
 
