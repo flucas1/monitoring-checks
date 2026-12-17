@@ -372,10 +372,10 @@ def mp_exit(overall):
     body = "\n".join(lines)
     if perf_text:
         exitnagios(state_str, body + " | " + perf_text)
-        #exitnagios(state_str, "DISK " + state_str + " - " + detail_text + " | " + perf_text)
+        # exitnagios(state_str, detail_text + " | " + perf_text)
     else:
         exitnagios(state_str, body)
-        #exitnagios(state_str, "DISK " + state_str + " - " + detail_text)
+        # exitnagios(state_str, detail_text)
 
 
 def create_mount_entry(me_devname, me_mountdir, me_type, me_dummy=False, me_remote=False):
