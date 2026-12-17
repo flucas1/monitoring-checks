@@ -16,6 +16,14 @@ import dns.asyncresolver
 
 # -------------------------------------------------------------------------------
 
+# /etc/nagios/scripts/check_dane -0 -H anycast.uncensoreddns.org -p 853 -d
+# /etc/nagios/scripts/check_dane -0 -H dns.switch.ch -p 853 -d
+
+# /etc/nagios/scripts/check_dane -0 -H mx01.posteo.de -p 25 -d
+# /etc/nagios/scripts/check_dane -0 -H mail.protonmail.ch -p 25 -d
+
+# -------------------------------------------------------------------------------
+
 
 _candebug = False
 
