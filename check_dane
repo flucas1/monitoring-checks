@@ -66,23 +66,26 @@ def get_address_family(protocol):
     return socket.AF_UNSPEC
 
 
-async def get_tlsa_records(hostname, port):
-    tlsa_name = "_" + str(port) + "._tcp." + hostname
+async def get_tlsa_records(hostname, port, dnsprefix):
+    dnsprefix = dnsprefix.strip() if dnsprefix else ""
+    tlsa_name = dnsprefix if dnsprefix else "_" + str(port) + "._tcp." + hostname
     infomsg("Querying TLSA record: " + tlsa_name)
     try:
-        r = dns.asyncresolver.Resolver()
-        answers = await r.resolve(tlsa_name, "TLSA")
+        resolver = dns.asyncresolver.Resolver()
+        answers = await resolver.resolve(tlsa_name, "TLSA")
         records = []
         for rdata in answers:
-            records.append({"usage": rdata.usage, "selector": rdata.selector, "mtype": rdata.mtype, "cert": rdata.cert.hex().lower(), "raw": str(rdata.usage) + " " + str(rdata.selector) + " " + str(rdata.mtype) + " " + rdata.cert.hex().lower()})
-            infomsg("Found TLSA: " + records[-1]["raw"])
-        return records
+            cert_hex = rdata.cert.hex().lower()
+            raw = str(rdata.usage) + " " + str(rdata.selector) + " " + str(rdata.mtype) + " " + cert_hex
+            records.append({"usage": rdata.usage, "selector": rdata.selector, "mtype": rdata.mtype, "cert": cert_hex, "raw": raw})
+            infomsg("Found TLSA: " + raw)
+        return records, tlsa_name
     except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN):
         infomsg("No TLSA record found for " + tlsa_name)
-        return []
+        return [], tlsa_name
     except Exception as e:
         infomsg("TLSA lookup error for " + tlsa_name + ": " + str(e))
-        return []
+        return [], tlsa_name
 
 
 def compute_cert_digest(cert, selector, mtype):
@@ -106,61 +109,82 @@ def normalize_fingerprint(fp):
     return fp.replace(":", "").replace(" ", "").strip().lower()
 
 
-async def fetch_peer_cert_der(hostname, port, timeoutvalue, family, source):
-    tls_context = ssl.create_default_context()
-    tls_context.check_hostname = False
-    tls_context.verify_mode = ssl.CERT_NONE
+async def _smtp_readline(reader):
+    return await reader.readline()
 
+
+async def _smtp_read_response(reader):
+    lines = []
+    while True:
+        data = await _smtp_readline(reader)
+        if not data:
+            break
+        for line in data.decode("utf-8", errors="replace").splitlines():
+            lines.append(line)
+            if len(line) >= 4 and line[3] == " ":
+                return "\n".join(lines)
+    return "\n".join(lines)
+
+
+async def fetch_peer_cert_der(hostname, port, family, source):
     local_addr = (source, 0) if source is not None else None
+    reader, writer = await asyncio.open_connection(hostname, port, family=family, local_addr=local_addr)
 
-    writer = None
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(
-                hostname, port,
-                family=family,
-                ssl=tls_context,
-                server_hostname=hostname,
-                local_addr=local_addr
-            ),
-            timeout=timeoutvalue
-        )
-        transport = writer.transport
-        ssl_object = transport.get_extra_info("ssl_object")
+        if port == 25:
+            banner = await _smtp_read_response(reader)
+            infomsg(hostname + " banner: " + banner.strip())
+            if not banner.startswith("220"):
+                raise RuntimeError("unexpected SMTP banner: " + banner.strip())
+            writer.write(b"EHLO dane-check.local\r\n")
+            await writer.drain()
+            ehlo_resp = await _smtp_read_response(reader)
+            infomsg(hostname + " EHLO response: " + ehlo_resp.strip())
+            writer.write(b"STARTTLS\r\n")
+            await writer.drain()
+            stls_resp = await _smtp_read_response(reader)
+            infomsg(hostname + " STARTTLS response: " + stls_resp.strip())
+            if not stls_resp.startswith("220"):
+                raise RuntimeError("STARTTLS rejected: " + stls_resp.strip())
+
+        tls_context = ssl.create_default_context()
+        tls_context.check_hostname = False
+        tls_context.verify_mode = ssl.CERT_NONE
+
+        loop = asyncio.get_running_loop()
+        new_transport = await loop.start_tls(writer.transport, writer.transport.get_protocol(), tls_context, server_hostname=hostname)
+        ssl_object = new_transport.get_extra_info("ssl_object")
         der_cert = ssl_object.getpeercert(binary_form=True)
         if not der_cert:
             raise RuntimeError("failed to retrieve peer certificate")
         return der_cert
-    except asyncio.TimeoutError:
-        raise socket.timeout()
     finally:
-        if writer is not None:
-            try:
-                writer.close()
-                await writer.wait_closed()
-            except Exception:
-                pass
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dodanecheck(protocol, hostname, port, fingerprint, timeoutvalue, timeoutstatus, source):
+async def dodanecheck(protocol, hostname, port, dnsprefix, fingerprint, timeoutvalue, timeoutstatus, source):
     start = time.monotonic()
     family = get_address_family(protocol)
     expected_fp = normalize_fingerprint(fingerprint) if fingerprint else None
 
-    tlsa_records = await get_tlsa_records(hostname, port)
+    tlsa_records, tlsa_name = await get_tlsa_records(hostname, port, dnsprefix)
     if not tlsa_records:
         duration = time.monotonic() - start
-        exitnagios("CRITICAL", "no TLSA record for _" + str(port) + "._tcp." + hostname + " | time=" + "%.3f" % duration)
+        exitnagios("CRITICAL", "no TLSA record for " + tlsa_name + " | time=" + str(round(duration, 3)))
 
     if expected_fp and not any(rec["cert"] == expected_fp for rec in tlsa_records):
         duration = time.monotonic() - start
-        exitnagios("CRITICAL", hostname + ": expected fingerprint not found in DNS TLSA records | time=" + "%.3f" % duration)
+        exitnagios("CRITICAL", hostname + ": expected fingerprint not found in DNS TLSA records (" + tlsa_name + ") | time=" + str(round(duration, 3)))
 
     try:
-        der_cert = await fetch_peer_cert_der(hostname, port, timeoutvalue, family, source)
+        der_cert = await asyncio.wait_for(fetch_peer_cert_der(hostname, port, family, source), timeout=timeoutvalue)
         cert = cryptography.x509.load_der_x509_certificate(der_cert)
 
         matched = False
@@ -176,17 +200,17 @@ async def dodanecheck(protocol, hostname, port, fingerprint, timeoutvalue, timeo
 
         duration = time.monotonic() - start
         if matched:
-            exitnagios("OK", "DANE/TLSA valid for " + hostname + ":" + str(port) + " in " + "%.3f" % duration + "s | time=" + "%.3f" % duration)
+            exitnagios("OK", "DANE/TLSA valid for " + hostname + ":" + str(port) + " (" + tlsa_name + ") in " + str(round(duration, 3)) + "s | time=" + str(round(duration, 3)))
         else:
-            exitnagios("CRITICAL", hostname + ":" + str(port) + ": presented certificate does not match TLSA record | time=" + "%.3f" % duration)
+            exitnagios("CRITICAL", hostname + ":" + str(port) + ": presented certificate does not match TLSA record (" + tlsa_name + ") | time=" + str(round(duration, 3)))
 
-    except socket.timeout:
+    except asyncio.TimeoutError:
         duration = time.monotonic() - start
-        exitnagios(timeoutstatus, hostname + ":" + str(port) + ": connection timed out | time=" + "%.3f" % duration)
+        exitnagios(timeoutstatus, hostname + ":" + str(port) + ": connection timed out | time=" + str(round(duration, 3)))
     except Exception as e:
         infomsg(str(traceback.format_exc()))
         duration = time.monotonic() - start
-        exitnagios("CRITICAL", hostname + ":" + str(port) + ": " + str(e) + " | time=" + "%.3f" % duration)
+        exitnagios("CRITICAL", hostname + ":" + str(port) + ": " + str(e) + " | time=" + str(round(duration, 3)))
 
 
 # -------------------------------------------------------------------------------
@@ -198,7 +222,8 @@ def parse_args(forcedargs=None):
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
     parser.add_argument("-0", "--ipv0", action="store_true", dest="ipv0", default=False, help="do not specify ip protocol version")
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="hostname to check DANE/TLSA for")
-    parser.add_argument("-p", "--port", dest="port", default=25, help="port to use (e.g. 853 for DNS-over-TLS, 443 for DoH, 465 for SMTPS)")
+    parser.add_argument("-p", "--port", dest="port", default=25, help="port to use (25 uses STARTTLS; others like 853, 443, 465 use implicit TLS)")
+    parser.add_argument("-n", "--dnsprefix", dest="dnsprefix", default="", help="exact DNS name to query for TLSA instead of building _{port}._tcp.{hostname}")
     parser.add_argument("-f", "--fingerprint", dest="fingerprint", default="", help="expected TLS/TLSA fingerprint (hex, colons allowed)")
     parser.add_argument("-t", "--timeout", dest="timeout", default="30:CRITICAL", help="timeout value:STATUS")
     parser.add_argument("-u", "--source", dest="source", default="", help="source IP for the connection")
@@ -235,7 +260,7 @@ async def main(forcedargs=None):
     timeoutvalue = int(parts[0])
     timeoutstatus = parts[1] if len(parts) > 1 else "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dodanecheck(protocol, args.hostname, int(args.port), args.fingerprint, timeoutvalue, timeoutstatus, source)
+        await dodanecheck(protocol, args.hostname, int(args.port), args.dnsprefix, args.fingerprint, timeoutvalue, timeoutstatus, source)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 
