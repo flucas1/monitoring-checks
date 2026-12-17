@@ -71,13 +71,7 @@ def get_tlsa_records(hostname, port):
         answers = dns.resolver.resolve(tlsa_name, "TLSA")
         records = []
         for rdata in answers:
-            records.append({
-                "usage": rdata.usage,
-                "selector": rdata.selector,
-                "mtype": rdata.mtype,
-                "cert": rdata.cert.hex().lower(),
-                "raw": f"{rdata.usage} {rdata.selector} {rdata.mtype} {rdata.cert.hex().lower()}"
-            })
+            records.append({"usage": rdata.usage, "selector": rdata.selector, "mtype": rdata.mtype, "cert": rdata.cert.hex().lower(), "raw": f"{rdata.usage} {rdata.selector} {rdata.mtype} {rdata.cert.hex().lower()}"})
             infomsg(f"Found TLSA: {records[-1]['raw']}")
         return records
     except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN):
@@ -92,10 +86,7 @@ def compute_cert_digest(cert, selector, mtype):
     if selector == 0:
         data = cert.public_bytes(cryptography.hazmat.primitives.serialization.Encoding.DER)
     elif selector == 1:
-        data = cert.public_key().public_bytes(
-            encoding=cryptography.hazmat.primitives.serialization.Encoding.DER,
-            format=cryptography.hazmat.primitives.serialization.PublicFormat.SubjectPublicKeyInfo
-        )
+        data = cert.public_key().public_bytes(encoding=cryptography.hazmat.primitives.serialization.Encoding.DER, format=cryptography.hazmat.primitives.serialization.PublicFormat.SubjectPublicKeyInfo)
     else:
         return None
 
@@ -234,15 +225,7 @@ def main(forcedargs=None):
     timeoutvalue = int(parts[0])
     timeoutstatus = parts[1] if len(parts) > 1 else "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        dodanecheck(
-            protocol,
-            args.hostname,
-            int(args.port),
-            args.fingerprint,
-            timeoutvalue,
-            timeoutstatus,
-            source
-        )
+        dodanecheck(protocol, args.hostname, int(args.port), args.fingerprint, timeoutvalue, timeoutstatus, source)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 
