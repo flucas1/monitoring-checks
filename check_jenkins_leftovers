@@ -2,6 +2,7 @@
 # -------------------------------------------------------------------------------
 
 import argparse
+import asyncio
 import os
 import re
 import sys
@@ -51,7 +52,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def find_leftovers(work_path):
+async def find_leftovers(work_path):
     leftover_re = re.compile(r".+@[0-9]+(@tmp)?")
     now = time.time()
     leftovers = []
@@ -131,17 +132,19 @@ def evaluate_result(work_path, leftovers, warning_hours, critical_hours):
 # -------------------------------------------------------------------------------
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders by age.")
     parser.add_argument("-p", "--path", required=True, help="Path to Jenkins workspace directory (required)")
     parser.add_argument("-w", "--warning", type=int, default=12, help="Warning threshold age in hours; 0 disables (default: 12)")
     parser.add_argument("-c", "--critical", type=int, default=24, help="Critical threshold age in hours; 0 disables (default: 24)")
-    args = parser.parse_args()
+    parser.add_argument("-d", "--debug", action="store_true", default=False, help="Enable debug output")
+    args = parser.parse_args(forcedargs)
     return args
 
 
-def main():
-    args = parse_args()
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
     if args.warning < 0:
         exitnagios("UNKNOWN", "Option -w/--warning must be a non-negative integer, got " + str(args.warning))
@@ -158,7 +161,7 @@ def main():
     if not os.path.isdir(work_path):
         exitnagios("UNKNOWN", "Path is not a directory: " + work_path)
 
-    leftovers = find_leftovers(work_path)
+    leftovers = await find_leftovers(work_path)
     status, message = evaluate_result(work_path, leftovers, args.warning, args.critical)
 
     exitnagios(status, message)
@@ -167,6 +170,6 @@ def main():
 # -------------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
 
 # -------------------------------------------------------------------------------
