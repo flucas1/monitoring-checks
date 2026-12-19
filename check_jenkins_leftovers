@@ -137,7 +137,7 @@ def parse_args(forcedargs=None):
     parser.add_argument("-p", "--path", required=True, help="Path to Jenkins workspace directory (required)")
     parser.add_argument("-w", "--warning", type=int, default=12, help="Warning threshold age in hours; 0 disables (default: 12)")
     parser.add_argument("-c", "--critical", type=int, default=24, help="Critical threshold age in hours; 0 disables (default: 24)")
-    parser.add_argument("-d", "--debug", action="store_true", default=False, help="Enable debug output")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
