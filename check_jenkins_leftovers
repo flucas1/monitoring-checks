@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nagios plugin to detect leftover Jenkins @<num> and @<num>@tmp workspaces."""
+# -------------------------------------------------------------------------------
 
 import argparse
 import contextlib
@@ -8,6 +8,49 @@ import os
 import re
 import sys
 import time
+
+# -------------------------------------------------------------------------------
+
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
 
 STATE_OK = 0
 STATE_WARNING = 1
@@ -25,6 +68,9 @@ def non_negative_int(value: str) -> int:
     if parsed < 0:
         raise argparse.ArgumentTypeError(f"must be a non-negative integer, got '{value}'")
     return parsed
+
+
+# -------------------------------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
@@ -111,5 +157,9 @@ def main() -> int:
     return STATE_OK
 
 
+# -------------------------------------------------------------------------------
+
 if __name__ == "__main__":
-    sys.exit(main())
+    asyncio.run(main())
+
+# -------------------------------------------------------------------------------
