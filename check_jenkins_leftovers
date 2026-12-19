@@ -2,6 +2,7 @@
 # -------------------------------------------------------------------------------
 
 import argparse
+import asyncio
 import contextlib
 import io
 import os
@@ -64,48 +65,47 @@ def non_negative_int(value: str) -> int:
     try:
         parsed = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"must be a non-negative integer, got '{value}'") from exc
+        raise argparse.ArgumentTypeError("must be a non-negative integer, got '" + value + "'") from exc
     if parsed < 0:
-        raise argparse.ArgumentTypeError(f"must be a non-negative integer, got '{value}'")
+        raise argparse.ArgumentTypeError("must be a non-negative integer, got '" + value + "'")
     return parsed
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders.")
     parser.add_argument("-p", "--path", required=True, help="Path to Jenkins workspace directory (required)")
     parser.add_argument("-m", "--min-age", type=non_negative_int, default=0, help="Only flag directories older than N minutes (default: 0)")
     parser.add_argument("-w", "--warning", type=non_negative_int, default=1, help="Warning threshold for leftover count; 0 disables (default: 1)")
     parser.add_argument("-c", "--critical", type=non_negative_int, default=0, help="Critical threshold for leftover count; 0 disables (default: 0)")
+    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug output")
 
     stderr_buf = io.StringIO()
     try:
         with contextlib.redirect_stderr(stderr_buf):
-            return parser.parse_args()
+            return parser.parse_args(forcedargs)
     except SystemExit as exc:
         if exc.code == 0:
-            sys.exit(STATE_OK)
+            exitnagios("OK", "Arguments parsed successfully")
         raw_err = stderr_buf.getvalue().strip()
         message = raw_err.splitlines()[-1] if raw_err else "Invalid command-line arguments"
-        print(f"UNKNOWN - {message}")
-        sys.exit(STATE_UNKNOWN)
+        exitnagios("UNKNOWN", message)
 
 
-def main() -> int:
-    args = parse_args()
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
     work_path = args.path.rstrip("/") or "/"
 
     if not os.path.exists(work_path):
-        print(f"UNKNOWN - Path does not exist: {work_path}")
-        return STATE_UNKNOWN
+        exitnagios("UNKNOWN", "Path does not exist: " + work_path)
 
     if not os.path.isdir(work_path):
-        print(f"UNKNOWN - Path is not a directory: {work_path}")
-        return STATE_UNKNOWN
+        exitnagios("UNKNOWN", "Path is not a directory: " + work_path)
 
-    now = time.time()
+    now = time.monotonic()
     min_age_seconds = args.min_age * 60
     leftovers = []
 
@@ -125,36 +125,30 @@ def main() -> int:
                     continue
                 leftovers.append(entry.name)
     except PermissionError:
-        print(f"UNKNOWN - Insufficient permissions to read directory: {work_path}")
-        return STATE_UNKNOWN
+        exitnagios("UNKNOWN", "Insufficient permissions to read directory: " + work_path)
     except OSError as exc:
-        print(f"UNKNOWN - Failed to scan {work_path}: {exc.strerror or exc}")
-        return STATE_UNKNOWN
+        exitnagios("UNKNOWN", "Failed to scan " + work_path + ": " + (exc.strerror or str(exc)))
 
     leftovers.sort()
     count = len(leftovers)
 
     warn_str = str(args.warning) if args.warning > 0 else ""
     crit_str = str(args.critical) if args.critical > 0 else ""
-    perfdata = f"leftovers={count};{warn_str};{crit_str};0"
+    perfdata = "leftovers=" + str(count) + ";" + warn_str + ";" + crit_str + ";0"
 
     if count == 0:
-        print(f"OK - No leftover Jenkins workspaces found in {work_path} | {perfdata}")
-        return STATE_OK
+        exitnagios("OK", "No leftover Jenkins workspaces found in " + work_path + " | " + perfdata)
 
     leftover_list = ", ".join(leftovers)
-    age_note = f" (older than {args.min_age}m)" if args.min_age > 0 else ""
+    age_note = " (older than " + str(args.min_age) + "m)" if args.min_age > 0 else ""
 
     if args.critical > 0 and count >= args.critical:
-        print(f"CRITICAL - Found {count} leftover folder(s){age_note} in {work_path}: {leftover_list} | {perfdata}")
-        return STATE_CRITICAL
+        exitnagios("CRITICAL", "Found " + str(count) + " leftover folder(s)" + age_note + " in " + work_path + ": " + leftover_list + " | " + perfdata)
 
     if args.warning > 0 and count >= args.warning:
-        print(f"WARNING - Found {count} leftover folder(s){age_note} in {work_path}: {leftover_list} | {perfdata}")
-        return STATE_WARNING
+        exitnagios("WARNING", "Found " + str(count) + " leftover folder(s)" + age_note + " in " + work_path + ": " + leftover_list + " | " + perfdata)
 
-    print(f"OK - Found {count} leftover folder(s){age_note} in {work_path} (below thresholds) | {perfdata}")
-    return STATE_OK
+    exitnagios("OK", "Found " + str(count) + " leftover folder(s)" + age_note + " in " + work_path + " (below thresholds) | " + perfdata)
 
 
 # -------------------------------------------------------------------------------
