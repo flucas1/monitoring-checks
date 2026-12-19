@@ -2,8 +2,6 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import contextlib
-import io
 import os
 import re
 import sys
@@ -52,115 +50,121 @@ def exitnagios(status, message):
 
 # -------------------------------------------------------------------------------
 
-LEFTOVER_RE = re.compile(r".+@[0-9]+(@tmp)?")
-
-
-def validate_args(args):
-    if args.min_age < 0:
-        exitnagios("UNKNOWN", f"Option -m/--min-age must be a non-negative integer, got {args.min_age}")
-    if args.warning < 0:
-        exitnagios("UNKNOWN", f"Option -w/--warning must be a non-negative integer, got {args.warning}")
-    if args.critical < 0:
-        exitnagios("UNKNOWN", f"Option -c/--critical must be a non-negative integer, got {args.critical}")
-
 
 def normalize_and_validate_path(raw_path):
     if not raw_path:
         exitnagios("UNKNOWN", "Option -p/--path cannot be empty")
     work_path = raw_path.rstrip("/") or "/"
     if not os.path.exists(work_path):
-        exitnagios("UNKNOWN", f"Path does not exist: {work_path}")
+        exitnagios("UNKNOWN", "Path does not exist: " + work_path)
     if not os.path.isdir(work_path):
-        exitnagios("UNKNOWN", f"Path is not a directory: {work_path}")
+        exitnagios("UNKNOWN", "Path is not a directory: " + work_path)
     return work_path
 
 
-def find_leftovers(work_path, min_age_minutes):
+def find_leftovers(work_path):
+    leftover_re = re.compile(r".+@[0-9]+(@tmp)?")
     now = time.time()
-    min_age_seconds = min_age_minutes * 60
     leftovers = []
 
-    infomsg(f"Scanning {work_path} (min_age={min_age_minutes}m)")
+    infomsg("Scanning " + work_path)
     try:
         with os.scandir(work_path) as entries:
             for entry in entries:
-                if not LEFTOVER_RE.fullmatch(entry.name):
+                if not leftover_re.fullmatch(entry.name):
                     continue
                 try:
                     if not entry.is_dir(follow_symlinks=False):
                         continue
-                    if min_age_minutes > 0:
-                        mtime = entry.stat(follow_symlinks=False).st_mtime
-                        if (now - mtime) <= min_age_seconds:
-                            infomsg(f"Skipping recent leftover: {entry.name}")
-                            continue
+                    mtime = entry.stat(follow_symlinks=False).st_mtime
                 except FileNotFoundError:
-                    infomsg(f"Skipping vanished entry: {entry.name}")
+                    infomsg("Skipping vanished entry: " + entry.name)
                     continue
-                infomsg(f"Matched leftover: {entry.name}")
-                leftovers.append(entry.name)
+                age_hours = max(0.0, now - mtime) / 3600.0
+                infomsg("Matched leftover: " + entry.name + " (" + format(age_hours, ".2f") + "h)")
+                leftovers.append((entry.name, age_hours))
     except PermissionError:
-        exitnagios("UNKNOWN", f"Insufficient permissions to read directory: {work_path}")
+        exitnagios("UNKNOWN", "Insufficient permissions to read directory: " + work_path)
     except OSError as exc:
-        exitnagios("UNKNOWN", f"Failed to scan {work_path}: {exc.strerror or exc}")
+        exitnagios("UNKNOWN", "Failed to scan " + work_path + ": " + (exc.strerror or str(exc)))
 
-    leftovers.sort()
+    leftovers.sort(key=lambda item: (-item[1], item[0]))
     return leftovers
 
 
-def build_perfdata(count, warning, critical):
-    warn_str = str(warning) if warning > 0 else ""
-    crit_str = str(critical) if critical > 0 else ""
-    return f"leftovers={count};{warn_str};{crit_str};0"
+def classify_leftovers(leftovers, warning_hours, critical_hours):
+    crit_items = []
+    warn_items = []
+    recent_items = []
+
+    for name, age_hours in leftovers:
+        if critical_hours > 0 and age_hours > critical_hours:
+            crit_items.append((name, age_hours))
+        elif warning_hours > 0 and age_hours > warning_hours:
+            warn_items.append((name, age_hours))
+        else:
+            recent_items.append((name, age_hours))
+
+    return crit_items, warn_items, recent_items
 
 
-def evaluate_result(work_path, leftovers, min_age_minutes, warning, critical):
+def format_leftovers(items):
+    return ", ".join(name + " (" + format(age_hours, ".1f") + "h)" for name, age_hours in items)
+
+
+def build_perfdata(leftovers, warning_hours, critical_hours):
     count = len(leftovers)
-    perfdata = build_perfdata(count, warning, critical)
+    oldest_age = leftovers[0][1] if leftovers else 0.0
+    warn_str = str(warning_hours) if warning_hours > 0 else ""
+    crit_str = str(critical_hours) if critical_hours > 0 else ""
+    return "leftovers=" + str(count) + ";;;0 oldest_age_hours=" + format(oldest_age, ".2f") + ";" + warn_str + ";" + crit_str + ";0"
 
-    if count == 0:
-        return "OK", f"No leftover Jenkins workspaces found in {work_path} | {perfdata}"
 
-    leftover_list = ", ".join(leftovers)
-    age_note = f" (older than {min_age_minutes}m)" if min_age_minutes > 0 else ""
+def evaluate_result(work_path, leftovers, warning_hours, critical_hours):
+    perfdata = build_perfdata(leftovers, warning_hours, critical_hours)
+    if not leftovers:
+        return "OK", "No leftover Jenkins workspaces found in " + work_path + " | " + perfdata
 
-    if critical > 0 and count >= critical:
-        return "CRITICAL", f"Found {count} leftover folder(s){age_note} in {work_path}: {leftover_list} | {perfdata}"
+    crit_items, warn_items, recent_items = classify_leftovers(leftovers, warning_hours, critical_hours)
 
-    if warning > 0 and count >= warning:
-        return "WARNING", f"Found {count} leftover folder(s){age_note} in {work_path}: {leftover_list} | {perfdata}"
+    if crit_items:
+        parts = [str(len(crit_items)) + " leftover folder(s) older than " + str(critical_hours) + "h in " + work_path + ": " + format_leftovers(crit_items)]
+        if warn_items:
+            parts.append(str(len(warn_items)) + " older than " + str(warning_hours) + "h: " + format_leftovers(warn_items))
+        return "CRITICAL", "; ".join(parts) + " | " + perfdata
 
-    return "OK", f"Found {count} leftover folder(s){age_note} in {work_path} (below thresholds) | {perfdata}"
+    if warn_items:
+        return "WARNING", str(len(warn_items)) + " leftover folder(s) older than " + str(warning_hours) + "h in " + work_path + ": " + format_leftovers(warn_items) + " | " + perfdata
+
+    return "OK", "Found " + str(len(recent_items)) + " leftover folder(s) within age thresholds in " + work_path + ": " + format_leftovers(recent_items) + " | " + perfdata
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders.")
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders by age.")
     parser.add_argument("-p", "--path", required=True, help="Path to Jenkins workspace directory (required)")
-    parser.add_argument("-m", "--min-age", type=int, default=0, help="Only flag directories older than N minutes (default: 0)")
-    parser.add_argument("-w", "--warning", type=int, default=1, help="Warning threshold for leftover count; 0 disables (default: 1)")
-    parser.add_argument("-c", "--critical", type=int, default=0, help="Critical threshold for leftover count; 0 disables (default: 0)")
-
-    stderr_buf = io.StringIO()
-    try:
-        with contextlib.redirect_stderr(stderr_buf):
-            return parser.parse_args()
-    except SystemExit as exc:
-        if exc.code == 0:
-            exitnagios("OK", "Help displayed")
-        raw_err = stderr_buf.getvalue().strip()
-        message = raw_err.splitlines()[-1] if raw_err else "Invalid command-line arguments"
-        exitnagios("UNKNOWN", message)
+    parser.add_argument("-w", "--warning", type=int, default=12, help="Warning threshold age in hours; 0 disables (default: 12)")
+    parser.add_argument("-c", "--critical", type=int, default=24, help="Critical threshold age in hours; 0 disables (default: 24)")
+    args = parser.parse_args()
+    return args
 
 
 def main():
     args = parse_args()
-    validate_args(args)
+
+    if args.warning < 0:
+        exitnagios("UNKNOWN", "Option -w/--warning must be a non-negative integer, got " + str(args.warning))
+    if args.critical < 0:
+        exitnagios("UNKNOWN", "Option -c/--critical must be a non-negative integer, got " + str(args.critical))
+    if args.warning > 0 and args.critical > 0 and args.critical < args.warning:
+        exitnagios("UNKNOWN", "Option -c/--critical (" + str(args.critical) + "h) must be greater than or equal to -w/--warning (" + str(args.warning) + "h)")
+
     work_path = normalize_and_validate_path(args.path)
-    leftovers = find_leftovers(work_path, args.min_age)
-    status, message = evaluate_result(work_path, leftovers, args.min_age, args.warning, args.critical)
+    leftovers = find_leftovers(work_path)
+    status, message = evaluate_result(work_path, leftovers, args.warning, args.critical)
+
     exitnagios(status, message)
 
 
