@@ -2,10 +2,10 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import os
-import re
 import sys
-import time
+import os
+import asyncio
+import aiofiles
 
 # -------------------------------------------------------------------------------
 
@@ -51,123 +51,91 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def find_leftovers(work_path):
-    leftover_re = re.compile(r".+@[0-9]+(@tmp)?")
-    now = time.time()
-    leftovers = []
+async def isvalidjob(jobspath, entry):
+    infomsg("Checking for " + entry)
 
-    infomsg("Scanning " + work_path)
-    try:
-        with os.scandir(work_path) as entries:
-            for entry in entries:
-                if not leftover_re.fullmatch(entry.name):
-                    continue
-                try:
-                    if not entry.is_dir(follow_symlinks=False):
-                        continue
-                    mtime = entry.stat(follow_symlinks=False).st_mtime
-                except FileNotFoundError:
-                    infomsg("Skipping vanished entry: " + entry.name)
-                    continue
-                age_hours = max(0.0, now - mtime) / 3600.0
-                infomsg("Matched leftover: " + entry.name + " (" + format(age_hours, ".2f") + "h)")
-                leftovers.append((entry.name, age_hours))
-    except PermissionError:
-        exitnagios("UNKNOWN", "Insufficient permissions to read directory: " + work_path)
-    except OSError as exc:
-        exitnagios("UNKNOWN", "Failed to scan " + work_path + ": " + (exc.strerror or str(exc)))
+    permalinks = os.path.join(jobspath, entry, "builds", "permalinks")
+    if not os.path.isfile(permalinks):
+        infomsg("The statistics file was not found -> " + str(permalinks))
+        return False
+    else:
+        lastCompletedBuild = -1
+        lastStableBuild = -1
+        lastSuccessfulBuild = -1
+        async with aiofiles.open(permalinks, mode="rb") as f:
+            content = await f.read()
+        lines = content.decode("utf-8").strip().splitlines()
+        for line in lines:
+            infomsg(line)
+            parts = line.split()
+            if len(parts) > 0:
+                if parts[0] == "lastCompletedBuild":
+                    lastCompletedBuild = int(parts[1])
+                elif parts[0] == "lastStableBuild":
+                    lastStableBuild = int(parts[1])
+                elif parts[0] == "lastSuccessfulBuild":
+                    lastSuccessfulBuild = int(parts[1])
+        isOK = (lastSuccessfulBuild == lastStableBuild) and (lastSuccessfulBuild == lastCompletedBuild) and (lastSuccessfulBuild > 0)
+        infomsg(entry + " " + str(lastCompletedBuild) + " " + str(lastStableBuild) + " " + str(lastSuccessfulBuild) + " " + str(isOK))
+        infomsg("The project " + entry + " was evaluated as " + str(isOK))
+        return isOK
 
-    leftovers.sort(key=lambda item: (-item[1], item[0]))
-    return leftovers
 
+async def docheckjenkinsjobs(directory, critical):
+    jobspath = os.path.join(directory, "jobs")
+    if not os.path.isdir(jobspath):
+        exitnagios("CRITICAL", "the jobs path " + directory + " does not exists")
 
-def classify_leftovers(leftovers, warning_hours, critical_hours):
-    crit_items = []
-    warn_items = []
-    recent_items = []
+    listjobs = []
+    for entry in os.listdir(jobspath):
+        pathentry = os.path.join(jobspath, entry)
+        if os.path.isdir(pathentry):
+            listjobs.append(entry)
 
-    for name, age_hours in leftovers:
-        if critical_hours > 0 and age_hours > critical_hours:
-            crit_items.append((name, age_hours))
-        elif warning_hours > 0 and age_hours > warning_hours:
-            warn_items.append((name, age_hours))
+    issuesjobs = []
+    alertsjobs = []
+    for entry in listjobs:
+        if not await isvalidjob(jobspath, entry):
+            if entry in critical:
+                alertsjobs.append(entry)
+            else:
+                issuesjobs.append(entry)
+
+    if len(alertsjobs) > 0:
+        if len(issuesjobs) == 0:
+            exitnagios("CRITICAL", "some jenkins jobs have alerts: " + " ".join(alertsjobs) + " | alerts=" + str(len(alertsjobs)) + " issues=0")
         else:
-            recent_items.append((name, age_hours))
-
-    return crit_items, warn_items, recent_items
-
-
-def format_leftovers(items):
-    return ", ".join(name + " (" + format(age_hours, ".1f") + "h)" for name, age_hours in items)
-
-
-def build_perfdata(leftovers, warning_hours, critical_hours):
-    count = len(leftovers)
-    oldest_age = leftovers[0][1] if leftovers else 0.0
-    warn_str = str(warning_hours) if warning_hours > 0 else ""
-    crit_str = str(critical_hours) if critical_hours > 0 else ""
-    return "leftovers=" + str(count) + ";;;0 oldest_age_hours=" + format(oldest_age, ".2f") + ";" + warn_str + ";" + crit_str + ";0"
-
-
-def evaluate_result(work_path, leftovers, warning_hours, critical_hours):
-    perfdata = build_perfdata(leftovers, warning_hours, critical_hours)
-    if not leftovers:
-        return "OK", "No leftover Jenkins workspaces found in " + work_path + " | " + perfdata
-
-    crit_items, warn_items, recent_items = classify_leftovers(leftovers, warning_hours, critical_hours)
-
-    if crit_items:
-        parts = [str(len(crit_items)) + " leftover folder(s) older than " + str(critical_hours) + "h in " + work_path + ": " + format_leftovers(crit_items)]
-        if warn_items:
-            parts.append(str(len(warn_items)) + " older than " + str(warning_hours) + "h: " + format_leftovers(warn_items))
-        return "CRITICAL", "; ".join(parts) + " | " + perfdata
-
-    if warn_items:
-        return "WARNING", str(len(warn_items)) + " leftover folder(s) older than " + str(warning_hours) + "h in " + work_path + ": " + format_leftovers(warn_items) + " | " + perfdata
-
-    return "OK", "Found " + str(len(recent_items)) + " leftover folder(s) within age thresholds in " + work_path + ": " + format_leftovers(recent_items) + " | " + perfdata
+            exitnagios("CRITICAL", "some jenkins jobs have alerts: " + " ".join(alertsjobs) + " and some jenkins jobs have issues: " + " ".join(issuesjobs) + " | alerts=" + str(len(alertsjobs)) + " issues=" + str(len(issuesjobs)))
+    elif len(issuesjobs) > 0:
+        exitnagios("WARNING", "some jenkins jobs have issues: " + " ".join(issuesjobs) + " | alerts=0 issues=" + str(len(issuesjobs)))
+    else:
+        exitnagios("OK", "all jenkins jobs are in valid state | alerts=0 issues=0")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders by age.")
-    parser.add_argument("-p", "--path", required=True, help="Path to Jenkins workspace directory (required)")
-    parser.add_argument("-w", "--warning", type=int, default=12, help="Warning threshold age in hours; 0 disables (default: 12)")
-    parser.add_argument("-c", "--critical", type=int, default=24, help="Critical threshold age in hours; 0 disables (default: 24)")
+def parse_args(forcedargs=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-r", "--directory", action="store", default="/var/lib/jenkins", help="path for the jenkins working folder")
+    parser.add_argument("-c", "--critical", action="store", default="", help="jobs that will raise a critical")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    args = parser.parse_args()
+    args = parser.parse_args(forcedargs)
     return args
 
 
-def main():
-    args = parse_args()
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
-    if args.warning < 0:
-        exitnagios("UNKNOWN", "Option -w/--warning must be a non-negative integer, got " + str(args.warning))
-    if args.critical < 0:
-        exitnagios("UNKNOWN", "Option -c/--critical must be a non-negative integer, got " + str(args.critical))
-    if args.warning > 0 and args.critical > 0 and args.critical < args.warning:
-        exitnagios("UNKNOWN", "Option -c/--critical (" + str(args.critical) + "h) must be greater than or equal to -w/--warning (" + str(args.warning) + "h)")
-
-    if not args.path:
-        exitnagios("UNKNOWN", "Option -p/--path cannot be empty")
-    work_path = args.path.rstrip("/") or "/"
-    if not os.path.exists(work_path):
-        exitnagios("UNKNOWN", "Path does not exist: " + work_path)
-    if not os.path.isdir(work_path):
-        exitnagios("UNKNOWN", "Path is not a directory: " + work_path)
-
-    leftovers = find_leftovers(work_path)
-    status, message = evaluate_result(work_path, leftovers, args.warning, args.critical)
-
-    exitnagios(status, message)
+    critical = args.critical.split(",")
+    critical = [job for job in critical if job != ""]
+    await docheckjenkinsjobs(args.directory, critical)
 
 
 # -------------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
 
 # -------------------------------------------------------------------------------
