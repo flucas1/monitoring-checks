@@ -51,17 +51,6 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def normalize_and_validate_path(raw_path):
-    if not raw_path:
-        exitnagios("UNKNOWN", "Option -p/--path cannot be empty")
-    work_path = raw_path.rstrip("/") or "/"
-    if not os.path.exists(work_path):
-        exitnagios("UNKNOWN", "Path does not exist: " + work_path)
-    if not os.path.isdir(work_path):
-        exitnagios("UNKNOWN", "Path is not a directory: " + work_path)
-    return work_path
-
-
 def find_leftovers(work_path):
     leftover_re = re.compile(r".+@[0-9]+(@tmp)?")
     now = time.time()
@@ -161,7 +150,14 @@ def main():
     if args.warning > 0 and args.critical > 0 and args.critical < args.warning:
         exitnagios("UNKNOWN", "Option -c/--critical (" + str(args.critical) + "h) must be greater than or equal to -w/--warning (" + str(args.warning) + "h)")
 
-    work_path = normalize_and_validate_path(args.path)
+    if not args.path:
+        exitnagios("UNKNOWN", "Option -p/--path cannot be empty")
+    work_path = args.path.rstrip("/") or "/"
+    if not os.path.exists(work_path):
+        exitnagios("UNKNOWN", "Path does not exist: " + work_path)
+    if not os.path.isdir(work_path):
+        exitnagios("UNKNOWN", "Path is not a directory: " + work_path)
+
     leftovers = find_leftovers(work_path)
     status, message = evaluate_result(work_path, leftovers, args.warning, args.critical)
 
