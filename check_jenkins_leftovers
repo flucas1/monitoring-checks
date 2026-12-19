@@ -2,6 +2,8 @@
 """Nagios plugin to detect leftover Jenkins @<num> and @<num>@tmp workspaces."""
 
 import argparse
+import contextlib
+import io
 import os
 import re
 import sys
@@ -15,14 +17,6 @@ STATE_UNKNOWN = 3
 LEFTOVER_RE = re.compile(r".+@[0-9]+(@tmp)?")
 
 
-class NagiosArgumentParser(argparse.ArgumentParser):
-    """Ensure CLI parsing errors return Nagios UNKNOWN (3) instead of CRITICAL (2)."""
-
-    def error(self, message: str) -> None:
-        print(f"UNKNOWN - {message}")
-        sys.exit(STATE_UNKNOWN)
-
-
 def non_negative_int(value: str) -> int:
     try:
         parsed = int(value)
@@ -34,33 +28,23 @@ def non_negative_int(value: str) -> int:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = NagiosArgumentParser(
-        description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders."
-    )
-    parser.add_argument(
-        "-p", "--path",
-        required=True,
-        help="Path to Jenkins workspace directory (required)",
-    )
-    parser.add_argument(
-        "-m", "--min-age",
-        type=non_negative_int,
-        default=0,
-        help="Only flag directories older than N minutes (default: 0)",
-    )
-    parser.add_argument(
-        "-w", "--warning",
-        type=non_negative_int,
-        default=1,
-        help="Warning threshold for leftover count; 0 disables (default: 1)",
-    )
-    parser.add_argument(
-        "-c", "--critical",
-        type=non_negative_int,
-        default=0,
-        help="Critical threshold for leftover count; 0 disables (default: 0)",
-    )
-    return parser.parse_args()
+    parser = argparse.ArgumentParser(description="Check a Jenkins workspace directory for leftover @<num> and @<num>@tmp folders.")
+    parser.add_argument("-p", "--path", required=True, help="Path to Jenkins workspace directory (required)")
+    parser.add_argument("-m", "--min-age", type=non_negative_int, default=0, help="Only flag directories older than N minutes (default: 0)")
+    parser.add_argument("-w", "--warning", type=non_negative_int, default=1, help="Warning threshold for leftover count; 0 disables (default: 1)")
+    parser.add_argument("-c", "--critical", type=non_negative_int, default=0, help="Critical threshold for leftover count; 0 disables (default: 0)")
+
+    stderr_buf = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(stderr_buf):
+            return parser.parse_args()
+    except SystemExit as exc:
+        if exc.code == 0:
+            sys.exit(STATE_OK)
+        raw_err = stderr_buf.getvalue().strip()
+        message = raw_err.splitlines()[-1] if raw_err else "Invalid command-line arguments"
+        print(f"UNKNOWN - {message}")
+        sys.exit(STATE_UNKNOWN)
 
 
 def main() -> int:
@@ -77,7 +61,7 @@ def main() -> int:
 
     now = time.time()
     min_age_seconds = args.min_age * 60
-    leftovers: list[str] = []
+    leftovers = []
 
     try:
         with os.scandir(work_path) as entries:
@@ -92,7 +76,6 @@ def main() -> int:
                         if (now - mtime) <= min_age_seconds:
                             continue
                 except FileNotFoundError:
-                    # Directory was removed by a job while scanning
                     continue
                 leftovers.append(entry.name)
     except PermissionError:
