@@ -16,7 +16,6 @@ async def process_file(file_path: str, model: str, prompt: str, custom_env: dict
 
     cmdline = [
         shutil.which("aider"),
-        "--message", "/drop",
         file_path,
         "--message", prompt,
         "--model", model,
@@ -24,7 +23,7 @@ async def process_file(file_path: str, model: str, prompt: str, custom_env: dict
         "--edit-format", "whole",
         "--no-auto-commits",
         "--no-stream",
-        "--yes"
+        #"--yes",
     ]
 
     success = False
@@ -134,6 +133,7 @@ def get_prompt_lines():
     prompt_lines = []
 
     prompt_lines.append("Keep the comments.")
+    prompt_lines.append("Do not include nested or referenced files.")
     prompt_lines.append("Review the attached python for issues and transform to async.")
     prompt_lines.append("Avoid asyncio.to_thread, asyncio.get_event_loop and asyncio.get_running_loop.")
     prompt_lines.append("File reading and writing should be always async.")
