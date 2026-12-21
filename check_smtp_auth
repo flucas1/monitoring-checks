@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
+import os
 import sys
 import argparse
 import asyncio
@@ -141,7 +142,9 @@ def parse_args(forcedargs=None):
     parser.add_argument("-P", "--port", dest="port", type=int, default=None, help="SMTP port (defaults: 465 for tls, 587 for starttls, 25 for none)")
     parser.add_argument("-m", "--mode", dest="mode", choices=["tls", "starttls", "none"], default="starttls", help="Connection security mode (default: starttls)")
     parser.add_argument("-u", "--user", dest="user", required=True, help="SMTP auth username")
-    parser.add_argument("-p", "--password", dest="password", required=True, help="SMTP auth password")
+    pw_group = parser.add_mutually_exclusive_group(required=True)
+    pw_group.add_argument("-p", "--password", dest="password", help="SMTP auth password")
+    pw_group.add_argument("-E", "--password-env", dest="password_env", help="Name of environment variable containing the SMTP auth password")
     parser.add_argument("-f", "--from", dest="from_addr", required=True, help="MAIL FROM address to test")
     parser.add_argument("-e", "--expect", dest="expect", choices=["success", "failure"], required=True, help="Mandatory expected outcome of the MAIL FROM test")
     parser.add_argument("-t", "--timeout", dest="timeout", type=int, default=15, help="Connection timeout in seconds (default: 15)")
@@ -156,7 +159,7 @@ async def main(forcedargs=None):
 
     port = args.port if args.port is not None else default_port_for_mode(args.mode)
 
-    await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=args.password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
+    await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
 
 
 # -------------------------------------------------------------------------------
