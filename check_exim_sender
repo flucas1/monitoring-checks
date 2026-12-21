@@ -4,7 +4,6 @@
 import argparse
 import asyncio
 import re
-import shutil
 import sys
 
 # -------------------------------------------------------------------------------
@@ -51,17 +50,19 @@ def exitnagios(status, message):
 
 
 async def run_exim_check(args):
-    smtp_session = f"EHLO test.local\r\nMAIL FROM:<{args.from_addr}>\r\nRCPT TO:<{args.to_addr}>\r\nDATA\r\nFrom: {args.from_addr}\r\nTo: {args.to_addr}\r\nSubject: Exim alignment test\r\n\r\ntest body\r\n.\r\nQUIT\r\n".encode()
-    cmd = ["/usr/sbin/exim", "-bhc", "127.0.0.1", "-oMi", f"127.0.0.1.{args.port}", "-oMai", args.user, "-oMaa", args.auth_type]
+    smtp_session = ("EHLO test.local\r\nMAIL FROM:<" + args.from_addr + ">\r\nRCPT TO:<" + args.to_addr + ">\r\nDATA\r\nFrom: " + args.from_addr + "\r\nTo: " + args.to_addr + "\r\nSubject: Exim alignment test\r\n\r\ntest body\r\n.\r\nQUIT\r\n").encode()
+    cmdline = ["/usr/sbin/exim", "-bhc", "127.0.0.1", "-oMi", "127.0.0.1." + str(args.port), "-oMai", args.user, "-oMaa", args.auth_type]
     try:
-        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        stdout, stderr = await asyncio.wait_for(proc.communicate(input=smtp_session), timeout=15)
+        process = await asyncio.create_subprocess_exec(*cmdline, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, stderr = await asyncio.wait_for(process.communicate(input=smtp_session), timeout=15)
     except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
+        process.kill()
+        await process.wait()
         exitnagios("CRITICAL", "exim4 -bhc timed out")
     except OSError as e:
-        exitnagios("UNKNOWN", f"Failed to run {exim_bin}: {e}")
+        exitnagios("UNKNOWN", "Failed to run /usr/sbin/exim: " + str(e))
+    if process.returncode != 0:
+        infomsg("exim4 -bhc exited with returncode " + str(process.returncode))
     output = (stdout or b"").decode(errors="replace") + (stderr or b"").decode(errors="replace")
     infomsg(output)
     return output
@@ -70,7 +71,7 @@ async def run_exim_check(args):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(argv):
+def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Drop-in replacement for check_smtp_auth using exim4 -bhc (no password needed).")
     parser.error = lambda message: exitnagios("UNKNOWN", message)
     parser.add_argument("-H", "--host", default="127.0.0.1", help="Ignored (kept for check_smtp_auth compatibility)")
@@ -83,23 +84,29 @@ def parse_args(argv):
     parser.add_argument("-e", "--expect", choices=["success", "failure"], required=True, help="Expected result: 'success' or 'failure'")
     parser.add_argument("-a", "--auth-type", default="PLAIN", help="Auth mechanism for -oMaa (default: PLAIN)")
     parser.add_argument("-v", "--verbose", action="store_true", help="Print full exim4 -bhc output")
-    return parser.parse_args(argv)
+    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug output")
+    if forcedargs is None:
+        forcedargs = sys.argv[1:]
+    return parser.parse_args(forcedargs)
 
 
-async def main():
-    args = parse_args(sys.argv[1:])
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
     output = await run_exim_check(args)
     accepted = bool(re.search(r"^250\s+OK\s+id=", output, re.MULTILINE))
     reject_match = re.search(r"^(?:4|5)\d{2}[ -].*$", output, re.MULTILINE)
     if accepted:
-        actual, detail = "success", "accepted (250 OK id=...)"
+        actual = "success"
+        detail = "accepted (250 OK id=...)"
     elif reject_match:
-        actual, detail = "failure", reject_match.group(0).strip()
+        actual = "failure"
+        detail = reject_match.group(0).strip()
     else:
-        exitnagios("UNKNOWN", f"Could not determine result for user={args.user} from={args.from_addr}")
+        exitnagios("UNKNOWN", "Could not determine result for user=" + args.user + " from=" + args.from_addr)
     if actual == args.expect:
-        exitnagios("OK", f"user={args.user} from={args.from_addr} -> {actual} as expected ({detail})")
-    exitnagios("CRITICAL", f"user={args.user} from={args.from_addr} -> expected {args.expect}, got {actual} ({detail})")
+        exitnagios("OK", "user=" + args.user + " from=" + args.from_addr + " -> " + actual + " as expected (" + detail + ")")
+    exitnagios("CRITICAL", "user=" + args.user + " from=" + args.from_addr + " -> expected " + args.expect + ", got " + actual + " (" + detail + ")")
 
 
 # -------------------------------------------------------------------------------
