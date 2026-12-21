@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import socket
 import sys
+import aiofiles
 
 # -------------------------------------------------------------------------------
 
@@ -49,56 +50,66 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def _read_password_sync(username: str) -> str:
+async def get_password(username: str) -> str:
+    accounts_file = "/etc/exim4/accounts"
     try:
-        ACCOUNTS_FILE = "/etc/exim4/accounts"
-        with open(ACCOUNTS_FILE, "r", encoding="utf-8") as f:
-            for line in f:
+        async with aiofiles.open(accounts_file, mode="r", encoding="utf-8") as f:
+            async for line in f:
                 user, sep, password = line.rstrip("\r\n").partition(":")
                 if sep and user == username:
                     return password
     except OSError as e:
-        exitnagios("UNKNOWN", f"Failed to read {ACCOUNTS_FILE}: {e}")
-    exitnagios("UNKNOWN", f"User '{username}' not found in {ACCOUNTS_FILE}")
+        exitnagios("UNKNOWN", f"Failed to read {accounts_file}: {e}")
+    exitnagios("UNKNOWN", f"User '{username}' not found in {accounts_file}")
 
 
-async def get_password(username: str) -> str:
-    return await asyncio.to_thread(_read_password_sync, username)
-
-
-async def run_check(cmd: list[str]) -> int:
+async def check_smtp_auth(args: argparse.Namespace, fqdn: str, password: str) -> None:
+    cmd = ["/etc/nagios/scripts/check_smtp_auth", "-H", fqdn, "-P", str(args.port), "-m", args.mode, "-u", args.username, "-p", password, "-f", args.from_addr or args.username, "-e", args.expect]
     infomsg(f"Running: {' '.join(cmd)}")
-    proc = await asyncio.create_subprocess_exec(*cmd)
-    return await proc.wait()
+    try:
+        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, stderr = await proc.communicate()
+    except OSError as e:
+        exitnagios("UNKNOWN", f"Failed to execute {cmd[0]}: {e}")
+
+    out = stdout.decode("utf-8", errors="replace").strip()
+    err = stderr.decode("utf-8", errors="replace").strip()
+    message = out or err or f"Process exited with code {proc.returncode}"
+
+    status_map = {0: "OK", 1: "WARNING", 2: "CRITICAL", 3: "UNKNOWN"}
+    status = status_map.get(proc.returncode, "UNKNOWN")
+    if message.startswith(f"{status}: "):
+        message = message[len(status) + 2 :]
+
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Wrapper for check_smtp_auth that looks up credentials from exim4 accounts.")
-    p.add_argument("-u", "--username", required=True, help="SMTP auth username")
-    p.add_argument("-f", "--from-addr", help="Envelope/From address (defaults to username)")
-    p.add_argument("-e", "--expect", required=True, choices=["success", "failure"], help="Expected auth result")
-    p.add_argument("-P", "--port", default="465", help="SMTP port")
-    p.add_argument("-m", "--mode", default="tls", help="Connection mode")
-    return p.parse_args()
+    parser = argparse.ArgumentParser(description="Wrapper for check_smtp_auth that looks up credentials from exim4 accounts.")
+    parser.add_argument("-u", "--username", required=True, help="SMTP auth username")
+    parser.add_argument("-f", "--from-addr", help="Envelope/From address (defaults to username)")
+    parser.add_argument("-e", "--expect", required=True, choices=["success", "failure"], help="Expected auth result")
+    parser.add_argument("-P", "--port", default="465", help="SMTP port")
+    parser.add_argument("-m", "--mode", default="tls", help="Connection mode")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="Be more verbose")
+    return parser.parse_args()
 
 
-async def main() -> int:
+async def main() -> None:
     args = parse_args()
-    fqdn, password = await asyncio.gather(
-        asyncio.to_thread(socket.getfqdn),
-        get_password(args.username),
-    )
+    setcandebug(args.debug)
 
-    cmd = ["/etc/nagios/scripts/check_smtp_auth", "-H", fqdn, "-P", str(args.port), "-m", args.mode, "-u", args.username, "-p", password, "-f", args.from_addr or args.username, "-e", args.expect]
-    return await run_check(cmd)
+    fqdn = socket.getfqdn()
+    password = await get_password(args.username)
+    await check_smtp_auth(args, fqdn, password)
 
 
 # -------------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    asyncio.run(main())
 
 # -------------------------------------------------------------------------------
