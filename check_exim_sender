@@ -59,11 +59,11 @@ async def run_exim_check(args):
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()
-        exitnagios(CRITICAL, "exim4 -bhc timed out")
+        exitnagios("CRITICAL", "exim4 -bhc timed out")
     except OSError as e:
-        exitnagios(UNKNOWN, f"Failed to run {exim_bin}: {e}")
+        exitnagios("UNKNOWN", f"Failed to run {exim_bin}: {e}")
     output = (stdout or b"").decode(errors="replace") + (stderr or b"").decode(errors="replace")
-    infomsg(output, args.verbose)
+    infomsg(output)
     return output
 
 
@@ -72,7 +72,7 @@ async def run_exim_check(args):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Drop-in replacement for check_smtp_auth using exim4 -bhc (no password needed).")
-    parser.error = lambda message: exitnagios(UNKNOWN, message)
+    parser.error = lambda message: exitnagios("UNKNOWN", message)
     parser.add_argument("-H", "--host", default="127.0.0.1", help="Ignored (kept for check_smtp_auth compatibility)")
     parser.add_argument("-P", "--port", type=int, default=465, help="Simulated receiving port (default: 465)")
     parser.add_argument("-m", "--method", default="tls", help="Ignored (kept for check_smtp_auth compatibility)")
@@ -96,10 +96,10 @@ async def main():
     elif reject_match:
         actual, detail = "failure", reject_match.group(0).strip()
     else:
-        exitnagios(UNKNOWN, f"Could not determine result for user={args.user} from={args.from_addr}")
+        exitnagios("UNKNOWN", f"Could not determine result for user={args.user} from={args.from_addr}")
     if actual == args.expect:
         exitnagios(OK, f"user={args.user} from={args.from_addr} -> {actual} as expected ({detail})")
-    exitnagios(CRITICAL, f"user={args.user} from={args.from_addr} -> expected {args.expect}, got {actual} ({detail})")
+    exitnagios("CRITICAL", f"user={args.user} from={args.from_addr} -> expected {args.expect}, got {actual} ({detail})")
 
 
 # -------------------------------------------------------------------------------
