@@ -98,7 +98,7 @@ async def main():
     else:
         exitnagios("UNKNOWN", f"Could not determine result for user={args.user} from={args.from_addr}")
     if actual == args.expect:
-        exitnagios(OK, f"user={args.user} from={args.from_addr} -> {actual} as expected ({detail})")
+        exitnagios("OK", f"user={args.user} from={args.from_addr} -> {actual} as expected ({detail})")
     exitnagios("CRITICAL", f"user={args.user} from={args.from_addr} -> expected {args.expect}, got {actual} ({detail})")
 
 
