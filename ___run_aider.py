@@ -133,8 +133,8 @@ def get_prompt_lines():
     prompt_lines = []
 
     prompt_lines.append("Keep the comments.")
-    prompt_lines.append("Do not include nested or referenced files.")
     prompt_lines.append("Review the attached python for issues and transform to async.")
+    prompt_lines.append("The instructions 'if' and 'for' should be multiline.")
     prompt_lines.append("Avoid asyncio.to_thread, asyncio.get_event_loop and asyncio.get_running_loop.")
     prompt_lines.append("File reading and writing should be always async.")
     prompt_lines.append("For python imports do not use 'from'.")
