@@ -4,8 +4,8 @@
 import sys
 import argparse
 import asyncio
-import smtplib
 import ssl
+import aiosmtplib
 
 # -------------------------------------------------------------------------------
 
@@ -62,10 +62,10 @@ def default_port_for_mode(mode):
 def evaluate_result(actual_success, expected, detail):
     expected_success = expected == "success"
     if actual_success == expected_success:
-        exitnagios("OK", f"Got expected result ({expected}): {detail}")
+        exitnagios("OK", "Got expected result (" + expected + "): " + detail)
     else:
         actual_label = "success" if actual_success else "failure"
-        exitnagios("CRITICAL", f"Expected {expected}, but got {actual_label}: {detail}")
+        exitnagios("CRITICAL", "Expected " + expected + ", but got " + actual_label + ": " + detail)
 
 
 async def check_smtp_from_auth(host, port, mode, username, password, from_addr, expected, timeout, insecure):
@@ -76,61 +76,58 @@ async def check_smtp_from_auth(host, port, mode, username, password, from_addr, 
             ssl_context.check_hostname = False
             ssl_context.verify_mode = ssl.CERT_NONE
 
-        infomsg(f"Connecting to {host}:{port} using mode '{mode}'")
+        infomsg("Connecting to " + host + ":" + str(port) + " using mode \"" + mode + "\"")
 
-        if mode == "tls":
-            server = await asyncio.to_thread(smtplib.SMTP_SSL, host=host, port=port, timeout=timeout, context=ssl_context)
-        else:
-            server = await asyncio.to_thread(smtplib.SMTP, host=host, port=port, timeout=timeout)
+        use_tls = (mode == "tls")
+        start_tls = (mode == "starttls")
+
+        server = await aiosmtplib.connect(
+            host,
+            port=port,
+            username=username,
+            password=password,
+            use_tls=use_tls,
+            start_tls=start_tls,
+            timeout=timeout,
+            ssl_context=ssl_context
+        )
 
         if candebug():
-            server.set_debuglevel(1)
+            infomsg("Connected and authenticated as \"" + username + "\"")
 
-        code, resp = await asyncio.to_thread(server.ehlo)
-        infomsg(f"EHLO response: {code} {resp.decode(errors='replace')}")
-
-        if mode == "starttls":
-            infomsg("Upgrading connection with STARTTLS")
-            await asyncio.to_thread(server.starttls, context=ssl_context)
-            code, resp = await asyncio.to_thread(server.ehlo)
-            infomsg(f"Post-STARTTLS EHLO response: {code} {resp.decode(errors='replace')}")
-
-        infomsg(f"Authenticating as '{username}'")
-        await asyncio.to_thread(server.login, username, password)
-
-        infomsg(f"Testing MAIL FROM authorization for '{from_addr}'")
-        code, resp = await asyncio.to_thread(server.mail, from_addr)
+        infomsg("Testing MAIL FROM authorization for \"" + from_addr + "\"")
+        code, resp = await server.mail_from(from_addr)
         resp_text = resp.decode(errors="replace") if isinstance(resp, bytes) else str(resp)
-        infomsg(f"MAIL FROM response: {code} {resp_text}")
+        infomsg("MAIL FROM response: " + str(code) + " " + resp_text)
 
         # Abort the transaction so nothing is queued/sent
         try:
-            await asyncio.to_thread(server.rset)
+            await server.rset()
         except Exception:
             pass
 
         if 200 <= code < 300:
-            evaluate_result(True, expected, f"Server accepted MAIL FROM <{from_addr}> via <{username}> ({code} {resp_text})")
+            evaluate_result(True, expected, "Server accepted MAIL FROM <" + from_addr + "> via <" + username + "> (" + str(code) + " " + resp_text + ")")
         else:
-            evaluate_result(False, expected, f"Server rejected MAIL FROM <{from_addr}> via <{username}> ({code} {resp_text})")
+            evaluate_result(False, expected, "Server rejected MAIL FROM <" + from_addr + "> via <" + username + "> (" + str(code) + " " + resp_text + ")")
 
-    except smtplib.SMTPAuthenticationError as e:
+    except aiosmtplib.SMTPAuthenticationError as e:
         err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
-        exitnagios("UNKNOWN", f"SMTP authentication failed ({e.smtp_code}): {err_text}")
-    except smtplib.SMTPResponseException as e:
+        exitnagios("UNKNOWN", "SMTP authentication failed (" + str(e.smtp_code) + "): " + err_text)
+    except aiosmtplib.SMTPResponseException as e:
         err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
-        exitnagios("CRITICAL", f"SMTP error ({e.smtp_code}): {err_text}")
-    except (smtplib.SMTPException, ssl.SSLError, OSError) as e:
-        exitnagios("CRITICAL", f"Connection or protocol error: {e}")
+        exitnagios("CRITICAL", "SMTP error (" + str(e.smtp_code) + "): " + err_text)
+    except (aiosmtplib.SMTPException, ssl.SSLError, OSError) as e:
+        exitnagios("CRITICAL", "Connection or protocol error: " + str(e))
     except Exception as e:
-        exitnagios("CRITICAL", f"Unexpected error during the check: {e}")
+        exitnagios("CRITICAL", "Unexpected error during the check: " + str(e))
     finally:
         if server is not None:
             try:
-                await asyncio.to_thread(server.quit)
+                await server.quit()
             except Exception:
                 try:
-                    await asyncio.to_thread(server.close)
+                    await server.close()
                 except Exception:
                     pass
 

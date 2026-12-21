@@ -1,0 +1,117 @@
+#!/usr/bin/env -S python3 -I
+# -------------------------------------------------------------------------------
+
+import argparse
+import asyncio
+import re
+import shutil
+import sys
+
+# -------------------------------------------------------------------------------
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
+OK, WARNING, CRITICAL, UNKNOWN = 0, 1, 2, 3
+LABELS = {OK: "OK", WARNING: "WARNING", CRITICAL: "CRITICAL", UNKNOWN: "UNKNOWN"}
+
+
+async def run_exim_check(args):
+    exim_bin = shutil.which("exim4") or shutil.which("exim")
+    if not exim_bin:
+        exitnagios(UNKNOWN, "exim4/exim binary not found in PATH")
+    smtp_session = f"EHLO test.local\r\nMAIL FROM:<{args.from_addr}>\r\nRCPT TO:<{args.to_addr}>\r\nDATA\r\nFrom: {args.from_addr}\r\nTo: {args.to_addr}\r\nSubject: Exim alignment test\r\n\r\ntest body\r\n.\r\nQUIT\r\n".encode()
+    cmd = [exim_bin, "-bhc", "127.0.0.1", "-oMi", f"127.0.0.1.{args.port}", "-oMai", args.user, "-oMaa", args.auth_type]
+    try:
+        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(input=smtp_session), timeout=15)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        exitnagios(CRITICAL, "exim4 -bhc timed out")
+    except OSError as e:
+        exitnagios(UNKNOWN, f"Failed to run {exim_bin}: {e}")
+    output = (stdout or b"").decode(errors="replace") + (stderr or b"").decode(errors="replace")
+    infomsg(output, args.verbose)
+    return output
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description="Drop-in replacement for check_smtp_auth using exim4 -bhc (no password needed).")
+    parser.error = lambda message: exitnagios(UNKNOWN, message)
+    parser.add_argument("-H", "--host", default="127.0.0.1", help="Ignored (kept for check_smtp_auth compatibility)")
+    parser.add_argument("-P", "--port", type=int, default=465, help="Simulated receiving port (default: 465)")
+    parser.add_argument("-m", "--method", default="tls", help="Ignored (kept for check_smtp_auth compatibility)")
+    parser.add_argument("-u", "--user", required=True, help="Authenticated username ($authenticated_id)")
+    parser.add_argument("-p", "--password", default=None, help="Ignored (no password needed with exim4 -bhc)")
+    parser.add_argument("-f", "--from", dest="from_addr", required=True, help="MAIL FROM and From: header address")
+    parser.add_argument("-t", "--to", dest="to_addr", default="recipient@example.com", help="RCPT TO address (default: recipient@example.com)")
+    parser.add_argument("-e", "--expect", choices=["success", "failure"], required=True, help="Expected result: 'success' or 'failure'")
+    parser.add_argument("-a", "--auth-type", default="PLAIN", help="Auth mechanism for -oMaa (default: PLAIN)")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Print full exim4 -bhc output")
+    return parser.parse_args(argv)
+
+
+async def main():
+    args = parse_args(sys.argv[1:])
+    output = await run_exim_check(args)
+    accepted = bool(re.search(r"^250\s+OK\s+id=", output, re.MULTILINE))
+    reject_match = re.search(r"^(?:4|5)\d{2}[ -].*$", output, re.MULTILINE)
+    if accepted:
+        actual, detail = "success", "accepted (250 OK id=...)"
+    elif reject_match:
+        actual, detail = "failure", reject_match.group(0).strip()
+    else:
+        exitnagios(UNKNOWN, f"Could not determine result for user={args.user} from={args.from_addr}")
+    if actual == args.expect:
+        exitnagios(OK, f"user={args.user} from={args.from_addr} -> {actual} as expected ({detail})")
+    exitnagios(CRITICAL, f"user={args.user} from={args.from_addr} -> expected {args.expect}, got {actual} ({detail})")
+
+
+# -------------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+# -------------------------------------------------------------------------------

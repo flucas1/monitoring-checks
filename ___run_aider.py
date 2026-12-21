@@ -169,7 +169,7 @@ async def main():
     # error_count += await update_aider()
 
     # Hardcoded list of files in the target directory (leave empty [] to scan by pattern)
-    target_files = ["check_jenkins_leftovers"]
+    target_files = ["check_smtp_auth"]
     starting_pattern = "check_"
     ending_pattern = ""
 
