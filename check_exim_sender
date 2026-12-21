@@ -50,10 +50,6 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-OK, WARNING, CRITICAL, UNKNOWN = 0, 1, 2, 3
-LABELS = {OK: "OK", WARNING: "WARNING", CRITICAL: "CRITICAL", UNKNOWN: "UNKNOWN"}
-
-
 async def run_exim_check(args):
     exim_bin = shutil.which("exim4") or shutil.which("exim")
     if not exim_bin:
