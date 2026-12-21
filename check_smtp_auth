@@ -1,0 +1,170 @@
+#!/usr/bin/env -S python3 -I
+# -------------------------------------------------------------------------------
+
+import sys
+import argparse
+import asyncio
+import smtplib
+import ssl
+
+# -------------------------------------------------------------------------------
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
+def default_port_for_mode(mode):
+    if mode == "tls":
+        return 465
+    elif mode == "starttls":
+        return 587
+    else:
+        return 25
+
+
+def evaluate_result(actual_success, expected, detail):
+    expected_success = expected == "success"
+    if actual_success == expected_success:
+        exitnagios("OK", f"Got expected result ({expected}): {detail}")
+    else:
+        actual_label = "success" if actual_success else "failure"
+        exitnagios("CRITICAL", f"Expected {expected}, but got {actual_label}: {detail}")
+
+
+async def check_smtp_from_auth(host, port, mode, username, password, from_addr, expected, timeout, insecure):
+    server = None
+    try:
+        ssl_context = ssl.create_default_context()
+        if insecure:
+            ssl_context.check_hostname = False
+            ssl_context.verify_mode = ssl.CERT_NONE
+
+        infomsg(f"Connecting to {host}:{port} using mode '{mode}'")
+
+        if mode == "tls":
+            server = await asyncio.to_thread(smtplib.SMTP_SSL, host=host, port=port, timeout=timeout, context=ssl_context)
+        else:
+            server = await asyncio.to_thread(smtplib.SMTP, host=host, port=port, timeout=timeout)
+
+        if candebug():
+            server.set_debuglevel(1)
+
+        code, resp = await asyncio.to_thread(server.ehlo)
+        infomsg(f"EHLO response: {code} {resp.decode(errors='replace')}")
+
+        if mode == "starttls":
+            infomsg("Upgrading connection with STARTTLS")
+            await asyncio.to_thread(server.starttls, context=ssl_context)
+            code, resp = await asyncio.to_thread(server.ehlo)
+            infomsg(f"Post-STARTTLS EHLO response: {code} {resp.decode(errors='replace')}")
+
+        infomsg(f"Authenticating as '{username}'")
+        await asyncio.to_thread(server.login, username, password)
+
+        infomsg(f"Testing MAIL FROM authorization for '{from_addr}'")
+        code, resp = await asyncio.to_thread(server.mail, from_addr)
+        resp_text = resp.decode(errors="replace") if isinstance(resp, bytes) else str(resp)
+        infomsg(f"MAIL FROM response: {code} {resp_text}")
+
+        # Abort the transaction so nothing is queued/sent
+        try:
+            await asyncio.to_thread(server.rset)
+        except Exception:
+            pass
+
+        if 200 <= code < 300:
+            evaluate_result(True, expected, f"Server accepted MAIL FROM <{from_addr}> ({code} {resp_text})")
+        else:
+            evaluate_result(False, expected, f"Server rejected MAIL FROM <{from_addr}> ({code} {resp_text})")
+
+    except smtplib.SMTPAuthenticationError as e:
+        err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
+        exitnagios("UNKNOWN", f"SMTP authentication failed ({e.smtp_code}): {err_text}")
+    except smtplib.SMTPResponseException as e:
+        err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
+        exitnagios("CRITICAL", f"SMTP error ({e.smtp_code}): {err_text}")
+    except (smtplib.SMTPException, ssl.SSLError, OSError) as e:
+        exitnagios("CRITICAL", f"Connection or protocol error: {e}")
+    except Exception as e:
+        exitnagios("CRITICAL", f"Unexpected error during the check: {e}")
+    finally:
+        if server is not None:
+            try:
+                await asyncio.to_thread(server.quit)
+            except Exception:
+                try:
+                    await asyncio.to_thread(server.close)
+                except Exception:
+                    pass
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs=None):
+    parser = argparse.ArgumentParser(description="Check if SMTP submission credentials are authorized to use a MAIL FROM address.")
+    parser.add_argument("-H", "--host", dest="host", required=True, help="Mail server hostname or IP")
+    parser.add_argument("-P", "--port", dest="port", type=int, default=None, help="SMTP port (defaults: 465 for tls, 587 for starttls, 25 for none)")
+    parser.add_argument("-m", "--mode", dest="mode", choices=["tls", "starttls", "none"], default="starttls", help="Connection security mode (default: starttls)")
+    parser.add_argument("-u", "--user", dest="user", required=True, help="SMTP auth username")
+    parser.add_argument("-p", "--password", dest="password", required=True, help="SMTP auth password")
+    parser.add_argument("-f", "--from", dest="from_addr", required=True, help="MAIL FROM address to test")
+    parser.add_argument("-e", "--expect", dest="expect", choices=["success", "failure"], required=True, help="Mandatory expected outcome of the MAIL FROM test")
+    parser.add_argument("-t", "--timeout", dest="timeout", type=int, default=15, help="Connection timeout in seconds (default: 15)")
+    parser.add_argument("-k", "--insecure", action="store_true", dest="insecure", default=False, help="Disable TLS certificate verification")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="Be more verbose")
+    return parser.parse_args(forcedargs)
+
+
+async def main(forcedargs=None):
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    port = args.port if args.port is not None else default_port_for_mode(args.mode)
+
+    await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=args.password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
+
+
+# -------------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+# -------------------------------------------------------------------------------
