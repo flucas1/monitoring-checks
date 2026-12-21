@@ -51,11 +51,8 @@ def exitnagios(status, message):
 
 
 async def run_exim_check(args):
-    exim_bin = shutil.which("exim4") or shutil.which("exim")
-    if not exim_bin:
-        exitnagios(UNKNOWN, "exim4/exim binary not found in PATH")
     smtp_session = f"EHLO test.local\r\nMAIL FROM:<{args.from_addr}>\r\nRCPT TO:<{args.to_addr}>\r\nDATA\r\nFrom: {args.from_addr}\r\nTo: {args.to_addr}\r\nSubject: Exim alignment test\r\n\r\ntest body\r\n.\r\nQUIT\r\n".encode()
-    cmd = [exim_bin, "-bhc", "127.0.0.1", "-oMi", f"127.0.0.1.{args.port}", "-oMai", args.user, "-oMaa", args.auth_type]
+    cmd = ["/usr/sbin/exim", "-bhc", "127.0.0.1", "-oMi", f"127.0.0.1.{args.port}", "-oMai", args.user, "-oMaa", args.auth_type]
     try:
         proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         stdout, stderr = await asyncio.wait_for(proc.communicate(input=smtp_session), timeout=15)
