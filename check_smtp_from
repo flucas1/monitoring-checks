@@ -67,7 +67,7 @@ async def get_password(username: str) -> str:
 async def check_smtp_auth(args: argparse.Namespace, fqdn: str, password: str) -> None:
     env = os.environ.copy()
     env["PASSWORD"] = password
-    cmdline = ["/etc/nagios/scripts/check_smtp_auth", "-H", fqdn, "-P", str(args.port), "-m", args.mode, "-u", args.username, "-e", "PASSWORD", "-f", args.from_addr or args.username, "-e", args.expect]
+    cmdline = ["/etc/nagios/scripts/check_smtp_auth", "-H", fqdn, "-P", str(args.port), "-m", args.mode, "-u", args.username, "-E", "PASSWORD", "-f", args.from_addr or args.username, "-e", args.expect]
     infomsg("Running: " + " ".join(cmdline))
     try:
         process = await asyncio.create_subprocess_exec(*cmdline, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

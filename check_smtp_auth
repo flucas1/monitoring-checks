@@ -157,6 +157,13 @@ async def main(forcedargs=None):
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    if args.password_env:
+        password = os.environ.get(args.password_env)
+        if not password:
+            exitnagios("UNKNOWN", "Environment variable '" + args.password_env + "' is not set or is empty")
+    else:
+        password = args.password
+
     port = args.port if args.port is not None else default_port_for_mode(args.mode)
 
     await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
