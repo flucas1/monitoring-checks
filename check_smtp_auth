@@ -82,22 +82,15 @@ async def check_smtp_from_auth(host, port, mode, username, password, from_addr, 
         use_tls = (mode == "tls")
         start_tls = (mode == "starttls")
 
-        server = await aiosmtplib.connect(
-            host,
-            port=port,
-            username=username,
-            password=password,
-            use_tls=use_tls,
-            start_tls=start_tls,
-            timeout=timeout,
-            ssl_context=ssl_context
-        )
+        server = aiosmtplib.SMTP(hostname=host, port=port, use_tls=use_tls, start_tls=start_tls, timeout=timeout, tls_context=ssl_context)
+        await server.connect()
+        await server.login(username, password)
 
         if candebug():
             infomsg("Connected and authenticated as \"" + username + "\"")
 
         infomsg("Testing MAIL FROM authorization for \"" + from_addr + "\"")
-        code, resp = await server.mail_from(from_addr)
+        code, resp = await server.mail(from_addr)
         resp_text = resp.decode(errors="replace") if isinstance(resp, bytes) else str(resp)
         infomsg("MAIL FROM response: " + str(code) + " " + resp_text)
 
