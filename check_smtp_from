@@ -90,7 +90,7 @@ async def check_smtp_auth(args: argparse.Namespace, fqdn: str, password: str) ->
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Wrapper for check_smtp_auth that looks up credentials from exim4 accounts.")
     parser.add_argument("-u", "--username", required=True, help="SMTP auth username")
-    parser.add_argument("-f", "--from-addr", help="Envelope/From address (defaults to username)")
+    parser.add_argument("-f", "--from-addr", required=True, help="Envelope/From address")
     parser.add_argument("-e", "--expect", required=True, choices=["success", "failure"], help="Expected auth result")
     parser.add_argument("-P", "--port", default="465", help="SMTP port")
     parser.add_argument("-m", "--mode", default="tls", help="Connection mode")
