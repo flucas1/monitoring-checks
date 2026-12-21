@@ -16,6 +16,7 @@ async def process_file(file_path: str, model: str, prompt: str, custom_env: dict
 
     cmdline = [
         shutil.which("aider"),
+        "--message", "/drop",
         file_path,
         "--message", prompt,
         "--model", model,
