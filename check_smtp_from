@@ -1,0 +1,87 @@
+#!/usr/bin/env -S python3 -I
+# -------------------------------------------------------------------------------
+
+import argparse
+import socket
+import subprocess
+import sys
+
+# -------------------------------------------------------------------------------
+
+_candebug = False
+
+
+def candebug():
+    global _candebug
+    return _candebug
+
+
+def setcandebug(value):
+    global _candebug
+    _candebug = value
+
+
+def infomsg(msg):
+    if candebug():
+        print(msg, flush=True)
+
+
+def mapstatustoexitcode(status):
+    if status == "OK":
+        exitcode = 0
+    elif status == "WARNING":
+        exitcode = 1
+    elif status == "CRITICAL":
+        exitcode = 2
+    elif status == "UNKNOWN":
+        exitcode = 3
+    else:
+        exitcode = 4
+    return exitcode
+
+
+def exitnagios(status, message):
+    exitcode = mapstatustoexitcode(status)
+    print(status + ": " + message, flush=True)
+    sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+ACCOUNTS_FILE = "/etc/exim4/accounts"
+CHECK_SCRIPT = "/etc/nagios/scripts/check_smtp_auth"
+
+
+def get_password(username: str) -> str:
+    try:
+        with open(ACCOUNTS_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                user, sep, password = line.rstrip("\r\n").partition(":")
+                if sep and user == username:
+                    return password
+    except OSError as e:
+        print(f"UNKNOWN: Failed to read {ACCOUNTS_FILE}: {e}")
+        sys.exit(3)
+    print(f"UNKNOWN: User '{username}' not found in {ACCOUNTS_FILE}")
+    sys.exit(3)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Wrapper for check_smtp_auth that looks up credentials from exim4 accounts.")
+    p.add_argument("-u", "--username", required=True, help="SMTP auth username")
+    p.add_argument("-f", "--from-addr", help="Envelope/From address (defaults to username)")
+    p.add_argument("-e", "--expect", required=True, choices=["success", "failure"], help="Expected auth result")
+    p.add_argument("-P", "--port", default="465", help="SMTP port")
+    p.add_argument("-m", "--mode", default="tls", help="Connection mode")
+    args = p.parse_args()
+
+    cmd = [CHECK_SCRIPT, "-H", socket.getfqdn(), "-P", str(args.port), "-m", args.mode, "-u", args.username, "-p", get_password(args.username), "-f", args.from_addr or args.username, "-e", args.expect]
+    sys.exit(subprocess.run(cmd, check=False).returncode)
+
+
+# -------------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+# -------------------------------------------------------------------------------
