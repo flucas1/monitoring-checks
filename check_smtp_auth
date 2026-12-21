@@ -110,9 +110,9 @@ async def check_smtp_from_auth(host, port, mode, username, password, from_addr, 
             pass
 
         if 200 <= code < 300:
-            evaluate_result(True, expected, f"Server accepted MAIL FROM <{from_addr}> ({code} {resp_text})")
+            evaluate_result(True, expected, f"Server accepted MAIL FROM <{from_addr}> via <{username}> ({code} {resp_text})")
         else:
-            evaluate_result(False, expected, f"Server rejected MAIL FROM <{from_addr}> ({code} {resp_text})")
+            evaluate_result(False, expected, f"Server rejected MAIL FROM <{from_addr}> via <{username}> ({code} {resp_text})")
 
     except smtplib.SMTPAuthenticationError as e:
         err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
