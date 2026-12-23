@@ -4,6 +4,7 @@
 import argparse
 import asyncio
 import re
+import socket
 import sys
 
 # -------------------------------------------------------------------------------
@@ -50,8 +51,13 @@ def exitnagios(status, message):
 
 
 async def run_exim_check(host, port, user, auth_type, from_addr, to_addr):
+    try:
+        addrinfo = socket.getaddrinfo(host, port, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM)
+        host_ip = addrinfo[0][4][0]
+    except socket.gaierror as e:
+        exitnagios("UNKNOWN", "Failed to resolve host '" + host + "': " + str(e))
     smtp_session = ("EHLO test.local\r\nMAIL FROM:<" + from_addr + ">\r\nRCPT TO:<" + to_addr + ">\r\nDATA\r\nFrom: " + from_addr + "\r\nTo: " + to_addr + "\r\nSubject: Exim alignment test\r\n\r\ntest body\r\n.\r\nQUIT\r\n").encode()
-    cmdline = ["/usr/sbin/exim", "-bhc", host, "-oMi", host + "." + str(port), "-oMai", user, "-oMaa", auth_type]
+    cmdline = ["/usr/sbin/exim", "-bhc", host_ip, "-oMi", host_ip + "." + str(port), "-oMai", user, "-oMaa", auth_type]
     try:
         process = await asyncio.create_subprocess_exec(*cmdline, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         stdout, stderr = await asyncio.wait_for(process.communicate(input=smtp_session), timeout=15)
@@ -74,7 +80,7 @@ async def run_exim_check(host, port, user, auth_type, from_addr, to_addr):
 def parse_args(forcedargs=None):
     parser = argparse.ArgumentParser(description="Drop-in replacement for check_smtp_auth using exim4 -bhc (no password needed).")
     parser.error = lambda message: exitnagios("UNKNOWN", message)
-    parser.add_argument("-H", "--host", default="127.0.0.1", help="Ignored (kept for check_smtp_auth compatibility)")
+    parser.add_argument("-H", "--host", default="127.0.0.1", help="Simulated host/IP address (default: 127.0.0.1)")
     parser.add_argument("-P", "--port", type=int, default=465, help="Simulated receiving port (default: 465)")
     parser.add_argument("-m", "--method", default="tls", help="Ignored (kept for check_smtp_auth compatibility)")
     parser.add_argument("-u", "--user", required=True, help="Authenticated username ($authenticated_id)")
