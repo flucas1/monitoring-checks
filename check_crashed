@@ -50,7 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def get_wtmp_entries() -> list:
+async def get_wtmp_entries() -> list[str]:
     today = datetime.datetime.now(datetime.timezone.utc)
     seven_days_ago = today - datetime.timedelta(days=7)
     formatted_date = seven_days_ago.strftime("%Y-%m-%d")

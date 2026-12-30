@@ -159,8 +159,7 @@ async def fetch_peer_cert_der(hostname: str, port: int, family: int, source: str
             tls_context.check_hostname = False
             tls_context.verify_mode = ssl.CERT_NONE
 
-            loop = asyncio.get_running_loop()
-            new_transport = await loop.start_tls(writer.transport, writer.transport.get_protocol(), tls_context, server_hostname=hostname)
+            new_transport = await writer.start_tls(tls_context, server_hostname=hostname)
             ssl_object = new_transport.get_extra_info("ssl_object")
             der_cert = ssl_object.getpeercert(binary_form=True)
             if not der_cert:

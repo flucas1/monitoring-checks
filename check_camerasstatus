@@ -113,22 +113,15 @@ async def checkcameravalid(camerapath: str, entry: str) -> bool:
     fullpath = os.path.join(camerapath, entry)
 
     if time.monotonic() - os.path.getmtime(fullpath) < 3600:
-        cmdline = ["/usr/bin/convert", fullpath, "-format", "%[pixel:p{2,2}]", "info:-"]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
-        if exitcode == 0:
-            infomsg("output " + output)
-            if output.startswith("srgb(") and output.endswith(")"):
-                parts = output[len("srgb("):-1].split(",")
-                infomsg("parts " + str(parts))
-                result = checkcolorframegreen(parts)
+        async with aiofiles.open(fullpath, "rb") as f:
+            imagedata = await f.read()
+        im = PIL.Image.open(io.BytesIO(imagedata))
+        pixel = im.getpixel((2, 2))
+        infomsg("pixel " + str(pixel))
+        red = pixel[0]
+        green = pixel[1]
+        blue = pixel[2]
+        result = checkcolorframegreen([str(red), str(green), str(blue)])
 
     return result
 

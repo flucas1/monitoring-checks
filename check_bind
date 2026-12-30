@@ -72,6 +72,91 @@ async def fetch_data(url: str, timeout: int, protocol: str) -> bytes:
 # -------------------------------------------------------------------------------
 
 
+def parse_xml_data(xml_data: bytes) -> dict:
+    errors = 0
+    try:
+        root = xml.etree.ElementTree.fromstring(xml_data)
+    except Exception:
+        exitnagios("UNKNOWN", "Stats collection failed")
+
+    total_queries = ""
+    for elem in root.findall(".//*[@name='QUERY']"):
+        total_queries = elem.text
+        break
+
+    queries = []
+    for elem in root.findall(".//*[@type='qtype']"):
+        if "name" in elem.attrib and elem.text is not None:
+            queries.append("query_" + str(elem.attrib["name"]) + "=" + str(elem.text) + "c")
+
+    out_queries = []
+    for elem in root.findall(".//*[@type='resqtype']"):
+        if "name" in elem.attrib and elem.text is not None:
+            out_queries.append("query-out_" + str(elem.attrib["name"]) + "=" + str(elem.text) + "c")
+
+    rtt = {"10": "", "100": "", "500": "", "800": "", "1600": "", "1600+": ""}
+    for elem in root.findall(".//*[@name]"):
+        name = elem.attrib["name"]
+        if name.startswith("QryRTT") and name[6:] in rtt:
+            rtt[name[6:]] = elem.text if elem.text is not None else ""
+
+    result = {
+        "total_queries": total_queries,
+        "queries": queries,
+        "out_queries": out_queries,
+        "rtt": rtt,
+    }
+    return result
+
+
+def calculate_slow_rate(rtt: dict, warning: float, critical: float) -> tuple:
+    errors = 0
+    rtt_out = []
+    mapping = [("10", "10"), ("100", "100"), ("500", "500"), ("800", "800"), ("1600", "1600"), ("1600+", "Over1600")]
+
+    total_rtt_count = 0
+    slow_rtt_count = 0
+
+    for key, label in mapping:
+        if rtt[key]:
+            val = rtt[key]
+            rtt_out.append("QryRTT_" + str(label) + "=" + str(val) + "c")
+            try:
+                count = int(val)
+                total_rtt_count += count
+                # Define "slow" RTT as anything taking 500ms or longer
+                if key in ["500", "800", "1600", "1600+"]:
+                    slow_rtt_count += count
+            except ValueError:
+                pass
+
+    status = "OK"
+    slow_rate = 0.0
+
+    if total_rtt_count > 0:
+        slow_rate = (float(slow_rtt_count) / float(total_rtt_count)) * 100.0
+
+        if critical is not None and slow_rate >= critical:
+            status = "CRITICAL"
+        elif warning is not None and slow_rate >= warning:
+            status = "WARNING"
+
+    return (status, slow_rate, rtt_out)
+
+
+def build_output(status: str, slow_rate: float, total_queries: str, queries: list, out_queries: list, rtt_out: list) -> str:
+    errors = 0
+    output = ["Bind 9 Stats - Slow RTT Rate: " + str(round(slow_rate, 2)) + "% |"]
+    if total_queries:
+        output.append("total_queries=" + str(total_queries) + "c")
+    output.extend(queries)
+    output.extend(out_queries)
+    output.extend(rtt_out)
+    return " ".join(output)
+
+# -------------------------------------------------------------------------------
+
+
 def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check Bind9 Statistics (new format XML v3)")
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
@@ -114,70 +199,11 @@ async def main(forcedargs: list | None = None) -> None:
     if not xml_data:
         exitnagios("UNKNOWN", "Stats collection failed")
 
-    try:
-        root = xml.etree.ElementTree.fromstring(xml_data)
-    except Exception:
-        exitnagios("UNKNOWN", "Stats collection failed")
+    parsed = parse_xml_data(xml_data)
+    (status, slow_rate, rtt_out) = calculate_slow_rate(parsed["rtt"], args.warning, args.critical)
+    message = build_output(status, slow_rate, parsed["total_queries"], parsed["queries"], parsed["out_queries"], rtt_out)
 
-    total_queries = ""
-    for elem in root.findall(".//*[@name='QUERY']"):
-        total_queries = elem.text
-        break
-
-    queries = []
-    for elem in root.findall(".//*[@type='qtype']"):
-        if "name" in elem.attrib and elem.text is not None:
-            queries.append("query_" + str(elem.attrib["name"]) + "=" + str(elem.text) + "c")
-
-    out_queries = []
-    for elem in root.findall(".//*[@type='resqtype']"):
-        if "name" in elem.attrib and elem.text is not None:
-            out_queries.append("query-out_" + str(elem.attrib["name"]) + "=" + str(elem.text) + "c")
-
-    rtt = {"10": "", "100": "", "500": "", "800": "", "1600": "", "1600+": ""}
-    for elem in root.findall(".//*[@name]"):
-        name = elem.attrib["name"]
-        if name.startswith("QryRTT") and name[6:] in rtt:
-            rtt[name[6:]] = elem.text if elem.text is not None else ""
-
-    rtt_out = []
-    mapping = [("10", "10"), ("100", "100"), ("500", "500"), ("800", "800"), ("1600", "1600"), ("1600+", "Over1600")]
-
-    total_rtt_count = 0
-    slow_rtt_count = 0
-
-    for key, label in mapping:
-        if rtt[key]:
-            val = rtt[key]
-            rtt_out.append("QryRTT_" + str(label) + "=" + str(val) + "c")
-            try:
-                count = int(val)
-                total_rtt_count += count
-                # Define "slow" RTT as anything taking 500ms or longer
-                if key in ["500", "800", "1600", "1600+"]:
-                    slow_rtt_count += count
-            except ValueError:
-                pass
-
-    status = "OK"
-    slow_rate = 0.0
-
-    if total_rtt_count > 0:
-        slow_rate = (float(slow_rtt_count) / float(total_rtt_count)) * 100.0
-
-        if args.critical is not None and slow_rate >= args.critical:
-            status = "CRITICAL"
-        elif args.warning is not None and slow_rate >= args.warning:
-            status = "WARNING"
-
-    output = ["Bind 9 Stats - Slow RTT Rate: " + str(round(slow_rate, 2)) + "% |"]
-    if total_queries:
-        output.append("total_queries=" + str(total_queries) + "c")
-    output.extend(queries)
-    output.extend(out_queries)
-    output.extend(rtt_out)
-
-    exitnagios(status, " ".join(output))
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------
