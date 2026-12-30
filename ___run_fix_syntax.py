@@ -3,6 +3,7 @@
 
 import asyncio
 import sys
+import shutil
 
 # -------------------------------------------------------------------------------
 
@@ -10,7 +11,12 @@ import sys
 async def run_autopep8():
     error_count = 0
 
-    AUTOPEP8_PATH = "autopep8"
+    AUTOPEP8_PATH = shutil.which("autopep8")
+    if not AUTOPEP8_PATH:
+        print("autopep8 not found in PATH")
+        return 1
+    
+    print("Using autopep8: " + AUTOPEP8_PATH)
     cmdline = [
         AUTOPEP8_PATH,
         "--in-place",
@@ -42,7 +48,12 @@ async def run_autopep8():
 async def run_flake8():
     error_count = 0
 
-    PYTHON_PATH = "python"
+    PYTHON_PATH = shutil.which("python")
+    if not PYTHON_PATH:
+        print("python not found in PATH")
+        return 1
+
+    print("Using python: " + PYTHON_PATH)
     cmdline = [
         PYTHON_PATH,
         "-m",
