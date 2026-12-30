@@ -12,25 +12,25 @@ import socket
 
 # -------------------------------------------------------------------------------
 
-_candebug = False
+_candebug: bool = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -44,7 +44,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -52,7 +52,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol):
+def get_connector(protocol: str) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -61,7 +61,7 @@ def get_connector(protocol):
         return aiohttp.TCPConnector()
 
 
-async def authenticate(hostname, username, password, timeout, protocol):
+async def authenticate(hostname: str, username: str, password: str, timeout: int, protocol: str) -> tuple:
     url = "http://" + hostname + "/appGet.cgi"
     auth = username + ":" + password
     auth_bytes = auth.encode("ascii")
@@ -89,8 +89,8 @@ async def authenticate(hostname, username, password, timeout, protocol):
         return url, None
 
 
-async def router_get(url, headers, command, timeout, protocol):
-    if headers:
+async def router_get(url: str, headers: dict | None, command: str, timeout: int, protocol: str) -> str | None:
+    if headers is not None:
         payload = "hook=" + command
         client_timeout = aiohttp.ClientTimeout(total=timeout)
         connector = get_connector(protocol)
@@ -104,7 +104,7 @@ async def router_get(url, headers, command, timeout, protocol):
         return None
 
 
-async def get_uptime(url, headers, timeout, protocol):
+async def get_uptime(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "uptime()", timeout, protocol)
     if r is None:
         return None
@@ -116,7 +116,7 @@ async def get_uptime(url, headers, timeout, protocol):
         return json.loads("{\"since\":\"" + since + "\", \"uptime\":\"" + up + "\"}")
 
 
-async def get_uptime_secs(url, headers, timeout, protocol):
+async def get_uptime_secs(url: str, headers: dict | None, timeout: int, protocol: str) -> int | None:
     r = await get_uptime(url, headers, timeout, protocol)
     if r is None:
         return None
@@ -124,7 +124,7 @@ async def get_uptime_secs(url, headers, timeout, protocol):
         return int(r["uptime"])
 
 
-async def get_memory_usage(url, headers, timeout, protocol):
+async def get_memory_usage(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "memory_usage()", timeout, protocol)
     if r is None:
         return None
@@ -132,7 +132,7 @@ async def get_memory_usage(url, headers, timeout, protocol):
         return json.loads("{" + r[17:])
 
 
-async def get_cpu_usage(url, headers, timeout, protocol):
+async def get_cpu_usage(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "cpu_usage()", timeout, protocol)
     if r is None:
         return None
@@ -140,7 +140,7 @@ async def get_cpu_usage(url, headers, timeout, protocol):
         return json.loads("{" + r[14:])
 
 
-async def get_clients_fullinfo(url, headers, timeout, protocol):
+async def get_clients_fullinfo(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "get_clientlist()", timeout, protocol)
     if r is None:
         return None
@@ -149,7 +149,7 @@ async def get_clients_fullinfo(url, headers, timeout, protocol):
 
 
 # Total traffic in Mb/s
-async def get_traffic_total(url, headers, timeout, protocol):
+async def get_traffic_total(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "netdev(appobj)", timeout, protocol)
     if r is None:
         return None
@@ -160,7 +160,7 @@ async def get_traffic_total(url, headers, timeout, protocol):
         return json.loads("{\"sent\":\"" + str(tx) + "\", \"recv\":\"" + str(rx) + "\"}")
 
 
-async def get_traffic(url, headers, timeout, protocol):
+async def get_traffic(url: str, headers: dict | None, timeout: int, protocol: str) -> str | None:
     meas_1 = await router_get(url, headers, "netdev(appobj)", timeout, protocol)
     if meas_1 is None:
         return None
@@ -183,7 +183,7 @@ async def get_traffic(url, headers, timeout, protocol):
     return json.dumps({"speed": persec, "total": totaldata})
 
 
-async def get_status_wan(url, headers, timeout, protocol):
+async def get_status_wan(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "wanlink()", timeout, protocol)
     if r is None:
         return None
@@ -198,7 +198,7 @@ async def get_status_wan(url, headers, timeout, protocol):
         return json.loads(json.dumps(status))
 
 
-async def is_wan_online(url, headers, timeout, protocol):
+async def is_wan_online(url: str, headers: dict | None, timeout: int, protocol: str) -> bool | None:
     r = await get_status_wan(url, headers, timeout, protocol)
     if r is None:
         return None
@@ -206,7 +206,7 @@ async def is_wan_online(url, headers, timeout, protocol):
         return r["status"] == "1"
 
 
-async def get_settings(url, headers, timeout, protocol):
+async def get_settings(url: str, headers: dict | None, timeout: int, protocol: str) -> dict:
     settings = {}
     for s in ["time_zone", "time_zone_dst", "time_zone_x", "time_zone_dstoff",
               "ntp_server0", "acs_dfs", "productid", "apps_sq", "lan_hwaddr", "lan_ipaddr",
@@ -218,7 +218,7 @@ async def get_settings(url, headers, timeout, protocol):
     return settings
 
 
-async def get_lan_ip_address(url, headers, timeout, protocol):
+async def get_lan_ip_address(url: str, headers: dict | None, timeout: int, protocol: str) -> str | None:
     r = await router_get(url, headers, "nvram_get(lan_ipaddr)", timeout, protocol)
     if r is None:
         return None
@@ -226,7 +226,7 @@ async def get_lan_ip_address(url, headers, timeout, protocol):
         return json.loads(r)["lan_ipaddr"]
 
 
-async def get_lan_netmask(url, headers, timeout, protocol):
+async def get_lan_netmask(url: str, headers: dict | None, timeout: int, protocol: str) -> str | None:
     r = await router_get(url, headers, "nvram_get(lan_netmask)", timeout, protocol)
     if r is None:
         return None
@@ -234,7 +234,7 @@ async def get_lan_netmask(url, headers, timeout, protocol):
         return json.loads(r)["lan_netmask"]
 
 
-async def get_lan_gateway(url, headers, timeout, protocol):
+async def get_lan_gateway(url: str, headers: dict | None, timeout: int, protocol: str) -> str | None:
     r = await router_get(url, headers, "nvram_get(lan_gateway)", timeout, protocol)
     if r is None:
         return None
@@ -242,7 +242,7 @@ async def get_lan_gateway(url, headers, timeout, protocol):
         return json.loads(r)["lan_gateway"]
 
 
-async def get_dhcp_list(url, headers, timeout, protocol):
+async def get_dhcp_list(url: str, headers: dict | None, timeout: int, protocol: str) -> dict | None:
     r = await router_get(url, headers, "dhcpLeaseMacList()", timeout, protocol)
     if r is None:
         return None
@@ -250,12 +250,12 @@ async def get_dhcp_list(url, headers, timeout, protocol):
         return json.loads(r)
 
 
-async def get_online_clients(url, headers, timeout, protocol):
+async def get_online_clients(url: str, headers: dict | None, timeout: int, protocol: str) -> str | None:
     clnts = await get_clients_fullinfo(url, headers, timeout, protocol)
     if clnts is None:
         return None
     else:
-        infomsg(clnts)
+        infomsg(str(clnts))
         lst = []
         for c in clnts["get_clientlist"]:
             if (len(c) == 17) and ("isOnline" in clnts["get_clientlist"][c]) and (clnts["get_clientlist"][c]["isOnline"] == "1"):
@@ -263,7 +263,7 @@ async def get_online_clients(url, headers, timeout, protocol):
         return json.dumps(lst)
 
 
-async def get_clients_info(url, headers, timeout, protocol):
+async def get_clients_info(url: str, headers: dict | None, timeout: int, protocol: str) -> list | None:
     clnts = await get_clients_fullinfo(url, headers, timeout, protocol)
     if clnts is None:
         return None
@@ -287,7 +287,7 @@ async def get_clients_info(url, headers, timeout, protocol):
         return json.loads(json.dumps(lst))
 
 
-async def get_client_info(url, headers, clientid, timeout, protocol):
+async def get_client_info(url: str, headers: dict | None, clientid: str, timeout: int, protocol: str) -> dict | None:
     full_info = await get_clients_fullinfo(url, headers, timeout, protocol)
     if full_info is None:
         return None
@@ -301,7 +301,7 @@ async def get_client_info(url, headers, clientid, timeout, protocol):
 # -------------------------------------------------------------------------------
 
 
-async def doasusroutercall(hostname, username, password, timeoutvalue, protocol):
+async def doasusroutercall(hostname: str, username: str, password: str, timeoutvalue: int, protocol: str) -> tuple:
     try:
         url, headers = await authenticate(hostname, username, password, timeoutvalue, protocol)
         if headers is None:
@@ -334,10 +334,10 @@ async def doasusroutercall(hostname, username, password, timeoutvalue, protocol)
 # -------------------------------------------------------------------------------
 
 
-def check_status(value, warn_low, warn_high, crit_low, crit_high):
-    if ((crit_low != None) and (crit_high != None)) and ((value < crit_low) or (value > crit_high)):
+def check_status(value: float, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None) -> None:
+    if ((crit_low is not None) and (crit_high is not None)) and ((value < crit_low) or (value > crit_high)):
         exitnagios("CRITICAL", "value " + str(value) + " is critical | value=" + str(value))
-    elif ((warn_low != None) and (warn_high != None)) and ((value < warn_low) or (value > warn_high)):
+    elif ((warn_low is not None) and (warn_high is not None)) and ((value < warn_low) or (value > warn_high)):
         exitnagios("WARNING", "value " + str(value) + " is warning | value=" + str(value))
     else:
         exitnagios("OK", "value " + str(value) + " is as expected | value=" + str(value))
@@ -345,45 +345,45 @@ def check_status(value, warn_low, warn_high, crit_low, crit_high):
 # -------------------------------------------------------------------------------
 
 
-async def douptimecall(host, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol):
+async def douptimecall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> None:
     url, headers = await doasusroutercall(host, username, password, timeoutvalue, protocol)
     uptime = await get_uptime_secs(url, headers, timeoutvalue, protocol)
     if uptime is not None:
-        infomsg(uptime)
-        check_status(uptime, warn_low, warn_high, crit_low, crit_high)
+        infomsg(str(uptime))
+        check_status(float(uptime), warn_low, warn_high, crit_low, crit_high)
     else:
         exitnagios(timeoutstatus, "unable to retrieve the value | value=-1")
 
 
-async def domemorycall(host, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol):
+async def domemorycall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> None:
     url, headers = await doasusroutercall(host, username, password, timeoutvalue, protocol)
     memory = await get_memory_usage(url, headers, timeoutvalue, protocol)
     if memory is not None:
         value = (int(memory["mem_used"]) / int(memory["mem_total"])) * 100
-        infomsg(value)
+        infomsg(str(value))
         check_status(round(value, 2), warn_low, warn_high, crit_low, crit_high)
     else:
         exitnagios(timeoutstatus, "unable to retrieve the value | value=-1")
 
 
-async def docpucall(host, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol):
+async def docpucall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> None:
     url, headers = await doasusroutercall(host, username, password, timeoutvalue, protocol)
     cpu = await get_cpu_usage(url, headers, timeoutvalue, protocol)
     if cpu is not None:
         cores = int(len(cpu) / 2)
-        infomsg(cores)
+        infomsg(str(cores))
         counter = 1
         values = []
         while counter <= cores:
             temp = (int(cpu["cpu" + str(counter) + "_usage"]) / int(cpu["cpu" + str(counter) + "_total"])) * 100
             values.append(temp)
             counter = counter + 1
-        infomsg(values)
+        infomsg(str(values))
         added = 0
         for value in values:
             added = added + value
         average = added / len(values)
-        infomsg(average)
+        infomsg(str(average))
         check_status(round(average, 2), warn_low, warn_high, crit_low, crit_high)
     else:
         exitnagios(timeoutstatus, "unable to retrieve the value | value=-1")
@@ -391,7 +391,7 @@ async def docpucall(host, username, password, warn_low, warn_high, crit_low, cri
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -407,7 +407,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -427,7 +427,7 @@ async def main(forcedargs=None):
     elif (exclist < 1):
         exitnagios("CRITICAL", "no protocol selected")
 
-    if args.hostname == None or args.hostname == "":
+    if args.hostname is None or args.hostname == "":
         exitnagios("CRITICAL", "please specify a target hostname")
 
     if args.filecred == "":
