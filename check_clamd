@@ -75,7 +75,7 @@ async def doclamdcall(filetest: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--filetest", action="store", dest="filetest", default="/etc/mtab", help="file to check")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")

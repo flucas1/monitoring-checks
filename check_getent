@@ -98,7 +98,7 @@ async def checkgetent(database: str, key: str, value: str | None, partial: bool,
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-b", "--database", dest="database", required=True, help="database to use (passwd, group, ...)")
     parser.add_argument("-k", "--key", dest="key", required=True, help="key to search")

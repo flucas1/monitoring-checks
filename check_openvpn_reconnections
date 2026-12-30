@@ -87,7 +87,7 @@ async def openvpnreconnections_check(criticallevel: str, warninglevel: str, prof
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", default="12", help="Number of occurrences to trigger a warning")
     parser.add_argument("-c", "--critical", default="24", help="Number of occurrences to trigger a critical")

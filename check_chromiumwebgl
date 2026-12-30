@@ -131,7 +131,7 @@ async def dowebgl(proxy: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-p", "--proxy", type=str, dest="proxy", default="", help="proxy server address")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")

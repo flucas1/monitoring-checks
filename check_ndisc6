@@ -98,7 +98,7 @@ async def dondisc6call(hostname: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", action="store", help="target IP or hostname")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")

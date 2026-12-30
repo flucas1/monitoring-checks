@@ -266,7 +266,7 @@ async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> None
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--mailfrom", dest="mailfrom", default="root@localhost", help="email to test")
     parser.add_argument("-l", "--tolerate", dest="tolerate", default="0", help="number of warnings to tolerate")

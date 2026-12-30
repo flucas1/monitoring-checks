@@ -154,7 +154,7 @@ async def check_dnssec(args: argparse.Namespace) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check DNSSEC validity and remaining expiration time.")
     parser.add_argument("-H", "--hostname", dest="zone", required=True, help="specify zone to check")
     parser.add_argument("-w", "--warning", dest="warning", type=int, default=5, help="warning time left days")

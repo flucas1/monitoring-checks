@@ -201,7 +201,7 @@ async def dodkimcall(domain: str, selector: str, proxy: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-s", "--selector", dest="selector", default="", help="DKIM selector to test")

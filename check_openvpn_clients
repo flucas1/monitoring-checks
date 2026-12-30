@@ -90,7 +90,7 @@ async def interact(hostname: str, port: int, password: str, request: str) -> str
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--target", dest="target", default="", help="target hostname")
     parser.add_argument("-p", "--port", dest="port", default="", help="port to use")

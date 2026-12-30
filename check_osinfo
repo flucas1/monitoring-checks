@@ -66,7 +66,7 @@ async def doexpectedcall(expectedarchitecture: str, expectedreleasename: str) ->
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-a", "--architecture", action="store", default="", help="expected machine architecture")
     parser.add_argument("-r", "--releasename", action="store", default="", help="expected OS release name")

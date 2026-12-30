@@ -255,7 +255,7 @@ async def dodnssecverisigncall(domain: str, proxy: str, tolerant: bool, ignoreme
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-e", "--expected", dest="expected", default="false", help="expected true/false")

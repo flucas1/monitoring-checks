@@ -142,7 +142,7 @@ async def dointerfacenetworkcheck(interface: str, segment: str, address: str, ex
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-I", "--interface", dest="interface", default="", help="interface to check")
     parser.add_argument("-s", "--segment", dest="segment", default="", help="expected network segment")

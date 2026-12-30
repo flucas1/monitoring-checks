@@ -1103,7 +1103,7 @@ def _timeout_handler(signum: int, frame: object) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Nagios disk check plugin")
     parser.add_argument("-w", "--warning", default=None, help="Warning threshold")
     parser.add_argument("-c", "--critical", default=None, help="Critical threshold")
