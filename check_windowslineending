@@ -6,6 +6,7 @@ import argparse
 import sys
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -13,22 +14,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +43,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -51,7 +52,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def check_file_has_windows_endings(filepath):
+async def check_file_has_windows_endings(filepath: str) -> bool:
     try:
         async with aiofiles.open(filepath, "rb") as handle:
             content = await handle.read()
@@ -61,7 +62,7 @@ async def check_file_has_windows_endings(filepath):
         return False
 
 
-async def scan_directory(path, ignore_files=None, ignore_folders=None, ignore_extensions=None):
+async def scan_directory(path: str, ignore_files: typing.Optional[typing.List[str]] = None, ignore_folders: typing.Optional[typing.List[str]] = None, ignore_extensions: typing.Optional[typing.List[str]] = None) -> typing.List[str]:
     """Scan a directory recursively for text files with Windows line endings."""
     found_files = []
 
@@ -114,10 +115,11 @@ async def scan_directory(path, ignore_files=None, ignore_folders=None, ignore_ex
 
     return found_files
 
+
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Detect files with Windows line endings.")
     parser.add_argument("-p", "--path", action="append", dest="paths", default=None, help="Path(s) to check (default: /etc)")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -125,7 +127,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
