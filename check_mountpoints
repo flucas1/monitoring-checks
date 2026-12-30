@@ -17,22 +17,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -46,7 +46,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -55,7 +55,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def make_mtab():
+async def make_mtab() -> str:
     fd, tmp_mtab_path = tempfile.mkstemp()
     os.close(fd)
 
@@ -84,7 +84,7 @@ async def make_mtab():
     return tmp_mtab_path
 
 
-async def run_df(mp, timeout, dfargs):
+async def run_df(mp: str, timeout: int, dfargs: str) -> None:
     try:
         cmdline = ["/usr/bin/df", "-k"]
         if dfargs:
@@ -107,7 +107,7 @@ async def run_df(mp, timeout, dfargs):
         raise Exception("df timeout")
 
 
-async def check_mountpoint(mp, args, fstab_lines, mtab_lines):
+async def check_mountpoint(mp: str, args: argparse.Namespace, fstab_lines: list, mtab_lines: list) -> list:
     err_mesg = []
 
     is_openvz = os.path.exists("/proc/vz/veinfo")
@@ -192,7 +192,7 @@ async def check_mountpoint(mp, args, fstab_lines, mtab_lines):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check if nfs/cifs/davfs mountpoints are correctly implemented and mounted.")
     parser.add_argument("-m", "--mtab", dest="mtab", default="/proc/mounts", help="Use this mtab instead")
     parser.add_argument("-f", "--fstab", dest="fstab", default="/etc/fstab", help="Use this fstab instead")
@@ -214,7 +214,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

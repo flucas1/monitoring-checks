@@ -11,22 +11,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -40,7 +40,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -49,7 +49,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def checkifaddress(test):
+def checkifaddress(test: str) -> bool:
     converted = None
     try:
         converted = ipaddress.ip_address(test)
@@ -58,9 +58,9 @@ def checkifaddress(test):
     return converted is not None
 
 
-async def donoroutehostgatewaycall(protocol, whitelist):
+async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> tuple[int, list[str]]:
     cmdline = ["/usr/bin/ip", protocol, "route"]
-    infomsg(cmdline)
+    infomsg(str(cmdline))
 
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -69,7 +69,7 @@ async def donoroutehostgatewaycall(protocol, whitelist):
     )
     stdout, stderr = await process.communicate()
     output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
+    errtext = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
 
     if exitcode != 0:
@@ -110,7 +110,7 @@ async def donoroutehostgatewaycall(protocol, whitelist):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-l", "--whitelist", action="store", dest="whitelist", default="", help="routes to whitelist")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -118,15 +118,22 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    errors = 0
     errormsgs = []
-    errormsgs = errormsgs + await donoroutehostgatewaycall("-4", args.whitelist)
-    errormsgs = errormsgs + await donoroutehostgatewaycall("-6", args.whitelist)
 
-    if len(errormsgs) == 0:
+    result = await donoroutehostgatewaycall("-4", args.whitelist)
+    errors = errors + result[0]
+    errormsgs = errormsgs + result[1]
+
+    result = await donoroutehostgatewaycall("-6", args.whitelist)
+    errors = errors + result[0]
+    errormsgs = errormsgs + result[1]
+
+    if errors == 0:
         exitnagios("OK", "routes table looks normal")
     else:
         exitnagios("CRITICAL", str(errormsgs))

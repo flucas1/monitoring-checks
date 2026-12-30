@@ -3,8 +3,11 @@
 
 import os
 import sys
+import time
+import hmac
+import hashlib
 import argparse
-import ovh
+import aiohttp
 import asyncio
 import aiofiles
 
@@ -13,22 +16,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +45,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +53,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def generateOvhClient(credentialsfile):
+async def generateOvhCredentials(credentialsfile: str) -> dict:
     infomsg("-----")
     # validity unlimited
     # GET /me
@@ -61,8 +64,8 @@ async def generateOvhClient(credentialsfile):
     try:
         lines = []
         async with aiofiles.open(credentialsfile, "rb") as f:
-            lines = await f.read()
-            lines = lines.decode("utf-8").strip().splitlines()
+            content = await f.read()
+            lines = content.decode("utf-8").strip().splitlines()
         value_application_key = ""
         value_application_secret = ""
         value_consumer_key = ""
@@ -74,31 +77,43 @@ async def generateOvhClient(credentialsfile):
                 value_application_secret = parts[1].strip()
             if parts[0].strip() == "consumer_key":
                 value_consumer_key = parts[1].strip()
-        client = ovh.Client(endpoint="ovh-eu", application_key=value_application_key, application_secret=value_application_secret, consumer_key=value_consumer_key)
-
-        # https://github.com/ovh/python-ovh
-        # Instantiate. Visit https://api.ovh.com/createToken/?GET=/me to get your credentials
-        me_info = client.get("/me")
-        infomsg("Logged in OVH as " + me_info["email"])
-        api_info = client.get("/me/api/application")
-        infomsg("List of applications in OVH as " + str(api_info))
+        credentials = {
+            "application_key": value_application_key,
+            "application_secret": value_application_secret,
+            "consumer_key": value_consumer_key,
+        }
     except Exception as e:
         infomsg("exception - " + str(e))
-        client = None
+        credentials = None
 
-    return client
-
-# -------------------------------------------------------------------------------
+    return credentials
 
 
-async def checkblockedemails(domain, client):
+async def ovh_api_get(session: aiohttp.ClientSession, url: str, credentials: dict) -> dict:
+    timestamp = str(int(time.time()))
+    body = ""
+    signature_string = "&" + credentials["application_key"] + "&" + credentials["consumer_key"] + "&" + timestamp + "&" + "GET" + "&" + url + "&" + body
+    signature = hmac.new(credentials["application_secret"].encode("utf-8"), signature_string.encode("utf-8"), hashlib.sha1).hexdigest()
+    headers = {
+        "X-Ovh-Application": credentials["application_key"],
+        "X-Ovh-Consumer": credentials["consumer_key"],
+        "X-Ovh-Timestamp": timestamp,
+        "X-Ovh-Signature": "&" + signature,
+    }
+    full_url = "https://eu.api.ovh.com/1.0" + url
+    async with session.request("GET", full_url, headers=headers) as response:
+        data = await response.json()
+        return data
+
+
+async def checkblockedemails(domain: str, session: aiohttp.ClientSession, credentials: dict) -> list:
     checkMX = False
     checkSPF = True
     checkStatus = True
     try:
         result = []
         infomsg("Retrieving accounts for " + domain)
-        domaininfo = client.get("/email/domain/" + domain)
+        domaininfo = await ovh_api_get(session, "/email/domain/" + domain, credentials)
         if checkMX and (domaininfo["isMXValid"].strip().lower() != "valid"):
             infomsg("MX invalid")
             result = False
@@ -109,10 +124,10 @@ async def checkblockedemails(domain, client):
             infomsg("status invalid")
             result = False
         else:
-            accountslist = client.get("/email/domain/" + domain + "/account")
+            accountslist = await ovh_api_get(session, "/email/domain/" + domain + "/account", credentials)
             for accountname in accountslist:
                 infomsg("Evaluating " + accountname + "@" + domain)
-                accountstatus = client.get("/email/domain/" + domain + "/account/" + accountname)
+                accountstatus = await ovh_api_get(session, "/email/domain/" + domain + "/account/" + accountname, credentials)
                 if accountstatus["isBlocked"] == True:
                     infomsg(accountstatus["email"] + " is blocked")
                     result.append(accountstatus["email"])
@@ -126,7 +141,7 @@ async def checkblockedemails(domain, client):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="target hostname")
     parser.add_argument("-f", "--filetokens", dest="filetokens", default="", help="file with tokens")
@@ -137,7 +152,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -150,44 +165,57 @@ async def main(forcedargs=None):
         dir_path = os.path.dirname(os.path.realpath(__file__))
         filetokens = os.path.join(dir_path, "ovhmailtoken")
 
-    client = None
+    credentials = None
     for counter in range(5):
-        if client == None:
-            client = await generateOvhClient(filetokens)
-        if (client == None) and (counter < 4):
+        if credentials == None:
+            credentials = await generateOvhCredentials(filetokens)
+        if (credentials == None) and (counter < 4):
             await asyncio.sleep(10)
         else:
             break
 
     listdomains = hostname.split(",")
     finallist = []
-    if client == None:
+    if credentials == None:
         infomsg("Unable to generate OVH client")
         result = False
         # raise exception only on failure, if cannot check status, let monitoring system handle notifications
     else:
         infomsg("Checking blocked emails")
         result = True
-        for domain in listdomains:
-            gotresults = False
-            for index in range(3):
-                blocked = await checkblockedemails(domain.strip(), client)
-                if blocked == None:
-                    result = False
-                elif blocked == False:
-                    gotresults = True
-                    result = False
-                elif len(blocked) > 0:
-                    finallist = finallist + blocked
-                    gotresults = True
-                    result = False
-                else:
-                    gotresults = True
-                if gotresults == False:
-                    infomsg("waiting...")
-                    await asyncio.sleep(60)
-                else:
-                    break
+        async with aiohttp.ClientSession() as session:
+            # https://github.com/ovh/python-ovh
+            # Instantiate. Visit https://api.ovh.com/createToken/?GET=/me to get your credentials
+            try:
+                me_info = await ovh_api_get(session, "/me", credentials)
+                infomsg("Logged in OVH as " + me_info["email"])
+                api_info = await ovh_api_get(session, "/me/api/application", credentials)
+                infomsg("List of applications in OVH as " + str(api_info))
+            except Exception as e:
+                infomsg("exception - " + str(e))
+                result = False
+
+            if result:
+                for domain in listdomains:
+                    gotresults = False
+                    for index in range(3):
+                        blocked = await checkblockedemails(domain.strip(), session, credentials)
+                        if blocked == None:
+                            result = False
+                        elif blocked == False:
+                            gotresults = True
+                            result = False
+                        elif len(blocked) > 0:
+                            finallist = finallist + blocked
+                            gotresults = True
+                            result = False
+                        else:
+                            gotresults = True
+                        if gotresults == False:
+                            infomsg("waiting...")
+                            await asyncio.sleep(60)
+                        else:
+                            break
 
     if (result == True):
         exitnagios("OK", "no accounts blocked")
