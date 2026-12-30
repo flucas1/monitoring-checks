@@ -10,29 +10,16 @@ import aiofiles
 # -------------------------------------------------------------------------------
 
 
-async def process_file(file_path: str, model: str, prompt: str, custom_env: dict):
+async def process_file(file_path: str, model: str, prompt: str, rules_path: str, custom_env: dict):
     file_name = os.path.basename(file_path)
     print("\n--- Processing: " + file_name + " ---")
 
-    cmdline = [
-        shutil.which("aider"),
-        file_path,
-        "--message", prompt,
-        "--model", model,
-        "--encoding", "utf8",
-        "--edit-format", "whole",
-        "--no-auto-commits",
-        "--no-stream",
-        #"--yes",
-    ]
+    cmdline = [shutil.which("aider"), "--read", rules_path, file_path, "--message", prompt, "--model", model, "--encoding", "utf8", "--edit-format", "whole", "--no-auto-commits", "--no-stream"]
 
     success = False
     try:
         print("EXECUTING -> " + " ".join(cmdline))
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            env=custom_env
-        )
+        process = await asyncio.create_subprocess_exec(*cmdline, env=custom_env)
 
         await process.communicate()
 
@@ -48,7 +35,7 @@ async def process_file(file_path: str, model: str, prompt: str, custom_env: dict
     return success
 
 
-async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str):
+async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str, rules_path: str):
     error_count = 0
 
     exclude_files = ["___run_aider.py", "___run_fix_syntax.py"]
@@ -87,7 +74,7 @@ async def run_aider(target_dir: str, file_list: list, starting_pattern: str, end
         # Process files sequentially in the async event loop
         failedfiles = []
         for file_path in target_files:
-            success = await process_file(file_path, model, prompt, custom_env)
+            success = await process_file(file_path, model, prompt, rules_path, custom_env)
             if success == False:
                 failedfiles.append(file_path)
                 error_count += 1
@@ -101,9 +88,7 @@ async def update_aider():
 
     cmdline = [sys.executable, "-m", "pip", "install", "--upgrade", "aider-chat"]
 
-    process = await asyncio.create_subprocess_exec(
-        *cmdline
-    )
+    process = await asyncio.create_subprocess_exec(*cmdline)
     await process.communicate()
 
     if process.returncode == 0:
@@ -122,6 +107,11 @@ def get_directory():
     return "."
 
 
+def get_rules_path():
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(script_dir, "PYTHON_RULES.md")
+
+
 def get_model():
     # return "ollama/qwen4:latest"
     return "ollama/mgraffam/qwen3.8-coder390:27b"
@@ -132,33 +122,9 @@ def get_model():
 def get_prompt_lines():
     prompt_lines = []
 
-    prompt_lines.append("Keep the comments.")
-    prompt_lines.append("All function signatures must include type hints for all arguments and return values (e.g., 'def func(arg: str) -> int:').")
-    prompt_lines.append("Review the attached python for issues and transform to async.")
-    prompt_lines.append("The instructions 'if' and 'for' should be multiline.")
-    prompt_lines.append("Avoid asyncio.to_thread, asyncio.get_event_loop and asyncio.get_running_loop.")
-    prompt_lines.append("File reading and writing should be always async.")
-    prompt_lines.append("For python imports do not use 'from'.")
-    prompt_lines.append("Remove legacy subprocess, urllib, requests and concurrent.futures and replace them with async alternatives.")
-    prompt_lines.append("Time evolution should be done usign 'time.monotonic()'.")
-    prompt_lines.append("Prefer \" rather than ' for string delimitator.")
-    prompt_lines.append("Avoid f\" and .format syntax, use concatenation instead.")
-    prompt_lines.append("The functions 'asyncio.create_subprocess_exec' and 'asyncio.create_subprocess_shell' should be assigned to a variable named named 'process', and the executable with arguments should be defined in a variable called cmdline.")
-    prompt_lines.append("All calls to 'asyncio.create_subprocess_exec' or 'asyncio.create_subprocess_shell' should evaluate the process returncode.")
-    prompt_lines.append("Executables should be full paths.")
-    prompt_lines.append("Console printing should be done via the funcion 'infomsg', except in function 'exitnagios'.")
-    prompt_lines.append("'aiohttp.ClientSession' and 'asyncssh.connect' should follow the selected protocol parameter (ipv4, ipv6 or undefined).")
-    # prefer shutil calls over own code
-    # all main functions should exit via sys.exit, no other sys.exit calls in the code are allowed
-
-    prompt_lines.append("The main function is always defined as 'async def main(forcedargs=None):'.")
-    prompt_lines.append("The arguments should be parsed with argparse, in a function defined as 'def parse_args(forcedargs=None):' that is invoked from main, and returning the args.")
-    prompt_lines.append("The last function in the code is 'main' and the previous one is 'parse_args'.")
-    prompt_lines.append("After the call to 'parse_args', this should be executed 'setcandebug(args.debug)'.")
-    prompt_lines.append("There is always a command line argument '-d' '--debug'.")
-    prompt_lines.append("The option '-d' is the last one of the command line arguments.")  # , but if there is a remainder of arguments, the remainder is the last one
-    prompt_lines.append("All command line arguments should have short and long form.")
-    prompt_lines.append("Prefer using the 'exitnagios' function rather than sys.exit")
+    prompt_lines.append("Follow all rules in PYTHON_RULES.md strictly (it is provided as read-only context).")
+    prompt_lines.append("Review the attached Python file for issues and transform it to async.")
+    prompt_lines.append("Preserve existing behavior, Nagios exit codes, and comments.")
 
     return prompt_lines
 
@@ -174,8 +140,13 @@ async def main():
     target_files = []
     starting_pattern = "check_"
     ending_pattern = ""
+    rules_path = get_rules_path()
 
-    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()))
+    if not os.path.isfile(rules_path):
+        print("Missing rules file: " + rules_path)
+        sys.exit(1)
+
+    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path)
 
     if sys.__stdin__.isatty():
         input("Press Enter to continue...")

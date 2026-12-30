@@ -1,6 +1,6 @@
 # Python Rules
 
-Canonical Python coding, async, CLI, and structure rules shared by `AGENTS.md` and `___run_aider.py`.
+Canonical Python coding, async, CLI, Nagios output, error-handling, and structure rules shared by `AGENTS.md` and `___run_aider.py`.
 
 ## Core Libraries & Imports
 - **Imports**: Use `import module`. Do not use `from ... import ...` or `import ... as`.
@@ -50,3 +50,22 @@ Scripts must follow this layout:
    - Act as a coordinator: parse arguments, dispatch work to focused subfunctions, and report final status.
    - Call `parse_args`, then immediately call `setcandebug(args.debug)`.
 5. **File Order**: `parse_args` must be the penultimate function; `main` must be the final function in the file.
+
+## Standard Scripts
+- **Subfunctions**: Initialize a dummy `errors = 0` variable in each subfunction. Increment it on non-zero return codes or failures, and propagate it back to `main()`.
+- **Main**: Print a final status message (success/failure) and call `sys.exit(1)` if `errors > 0`.
+
+## Nagios Standards
+All plugins must adhere to Nagios plugin specifications:
+- **Exit Codes**:
+  - `0`: OK
+  - `1`: WARNING
+  - `2`: CRITICAL
+  - `3`: UNKNOWN
+- **Output Format**: `STATUS: Text message | performance_data`
+- **Exit Function**: Prefer the provided `exitnagios(status, message)` helper instead of `sys.exit()`.
+
+## Nagios Check Wrappers & Exceptions
+- **Exceptions**: Catch exceptions in Nagios checks to print `"UNKNOWN: " + str(exc)` and exit with `exitnagios`.
+- **Output**: Do not add extra success/failure output that would pollute the plugin output.
+- **Exit Codes**: Return and pass through the exact exit code of the inner check (0, 1, 2, 3).
