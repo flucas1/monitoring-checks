@@ -74,14 +74,14 @@ def check_threshold(value: str, warn: str, crit: str) -> int:
     return status
 
 
-async def fetch_status(protocol: str, url: str, username: str, password: str, verify: bool, timeout: int) -> aiohttp.ClientResponse:
+async def fetch_status(protocol: str, url: str, username: str, password: str, verify: bool, timeout: int) -> tuple[int, str, str]:
     headers = {"Authorization": aiohttp.encode_basic_auth(username, password)}
     timeout_obj = aiohttp.ClientTimeout(total=timeout)
     connector = get_connector(protocol)
     async with aiohttp.ClientSession(headers=headers, timeout=timeout_obj, connector=connector) as session:
         async with session.get(url, ssl=verify) as response:
-            await response.read()
-            return response
+            content = await response.text()
+            return response.status, str(response.reason), content
 
 # -------------------------------------------------------------------------------
 
@@ -146,19 +146,17 @@ async def main(forcedargs: list[str] | None = None) -> None:
     verify = not args.no_validate
 
     try:
-        response = await fetch_status(protocol, url, args.username, args.password, verify, args.timeout)
-        if response.status >= 500:
+        status_code, reason, content = await fetch_status(protocol, url, args.username, args.password, verify, args.timeout)
+        if status_code >= 500:
             status_prefix = "CRITICAL" if args.unreachable else "UNKNOWN"
-            exitnagios(status_prefix, str(response.reason))
-        elif response.status != 200:
-            exitnagios("CRITICAL", str(response.reason))
+            exitnagios(status_prefix, reason)
+        elif status_code != 200:
+            exitnagios("CRITICAL", reason)
     except asyncio.TimeoutError:
         status_prefix = "CRITICAL" if args.unreachable else "UNKNOWN"
         exitnagios(status_prefix, "plugin timed out")
     except Exception as e:
         exitnagios("CRITICAL", str(e))
-
-    content = await response.text()
 
     match = re.search(r"ReqPerSec:\s([0-9\.]+).*?BytesPerSec:\s([0-9\.]+).*?BusyWorkers:\s([0-9]+).*?IdleWorkers:\s([0-9]+).*?Scoreboard:\s(\S*)", content, re.DOTALL)
     if not match:
