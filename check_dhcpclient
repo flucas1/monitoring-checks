@@ -9,7 +9,6 @@ import fcntl
 import struct
 import asyncio
 import random
-import select
 import time
 
 # -------------------------------------------------------------------------------
@@ -18,22 +17,22 @@ import time
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -47,7 +46,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -88,32 +87,32 @@ SIOCGIFADDR = 0x8915
 SO_BINDTODEVICE = 25
 
 
-def parse_mac(mac_str):
+def parse_mac(mac_str: str) -> bytes:
     cleaned = "".join(c for c in mac_str if c in "0123456789abcdefABCDEF")
     if len(cleaned) != MAC_ADDR_LEN * 2:
-        raise ValueError(f"Cannot parse MAC address: {mac_str}")
+        raise ValueError("Cannot parse MAC address: " + mac_str)
     return bytes.fromhex(cleaned)
 
 
-def create_dhcp_socket(interface):
+def create_dhcp_socket(interface: str) -> socket.socket:
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     except OSError as e:
-        raise RuntimeError(f"Could not create socket: {e}")
+        raise RuntimeError("Could not create socket: " + str(e))
 
-    infomsg(f"DHCP socket: {sock.fileno()}")
+    infomsg("DHCP socket: " + str(sock.fileno()))
 
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     except OSError as e:
         sock.close()
-        raise RuntimeError(f"Could not set SO_REUSEADDR on DHCP socket: {e}")
+        raise RuntimeError("Could not set SO_REUSEADDR on DHCP socket: " + str(e))
 
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     except OSError as e:
         sock.close()
-        raise RuntimeError(f"Could not set SO_BROADCAST on DHCP socket: {e}")
+        raise RuntimeError("Could not set SO_BROADCAST on DHCP socket: " + str(e))
 
     if sys.platform.startswith("linux") and interface:
         try:
@@ -121,18 +120,18 @@ def create_dhcp_socket(interface):
             sock.setsockopt(socket.SOL_SOCKET, SO_BINDTODEVICE, ifname)
         except OSError as e:
             sock.close()
-            raise RuntimeError(f"Could not bind socket to interface {interface} (check privileges): {e}")
+            raise RuntimeError("Could not bind socket to interface " + interface + " (check privileges): " + str(e))
 
     try:
         sock.bind(("0.0.0.0", DHCP_CLIENT_PORT))
     except OSError as e:
         sock.close()
-        raise RuntimeError(f"Could not bind to DHCP port {DHCP_CLIENT_PORT} (check privileges): {e}")
+        raise RuntimeError("Could not bind to DHCP port " + str(DHCP_CLIENT_PORT) + " (check privileges): " + str(e))
 
     return sock
 
 
-def build_discover_packet(client_mac):
+def build_discover_packet(client_mac: bytes) -> tuple:
     xid = random.getrandbits(32)
     hops = 0
     secs = 0x00FF
@@ -157,22 +156,22 @@ def build_discover_packet(client_mac):
     return header + bytes(options), xid
 
 
-def send_dhcp_discover(sock, client_mac):
+def send_dhcp_discover(sock: socket.socket, client_mac: bytes) -> int:
     packet, xid = build_discover_packet(client_mac)
     dest = ("255.255.255.255", DHCP_SERVER_PORT)
 
-    infomsg(f"DHCPDISCOVER to 255.255.255.255 port {DHCP_SERVER_PORT} (XID: 0x{xid:X})")
+    infomsg("DHCPDISCOVER to 255.255.255.255 port " + str(DHCP_SERVER_PORT) + " (XID: 0x" + hex(xid)[2:].upper() + ")")
 
     try:
         sent = sock.sendto(packet, dest)
-        infomsg(f"send_dhcp_packet result: {sent}")
+        infomsg("send_dhcp_packet result: " + str(sent))
     except OSError as e:
-        raise RuntimeError(f"Failed to send DHCP discover: {e}")
+        raise RuntimeError("Failed to send DHCP discover: " + str(e))
 
     return xid
 
 
-def parse_dhcp_options(options_bytes):
+def parse_dhcp_options(options_bytes: bytes) -> tuple:
     lease_time = 0
     renewal_time = 0
     rebinding_time = 0
@@ -213,9 +212,10 @@ def parse_dhcp_options(options_bytes):
     return lease_time, renewal_time, rebinding_time, server_id
 
 
-def get_dhcp_offers(sock, timeout, expected_xid, client_mac):
+async def get_dhcp_offers(sock: socket.socket, timeout: float, expected_xid: int, client_mac: bytes) -> list:
     start_time = time.monotonic()
     offers = []
+    sock.setblocking(False)
 
     while True:
         elapsed = time.monotonic() - start_time
@@ -223,15 +223,13 @@ def get_dhcp_offers(sock, timeout, expected_xid, client_mac):
         if remaining <= 0:
             break
 
-        readable, _, _ = select.select([sock], [], [], remaining)
-        if not readable:
-            infomsg("No (more) DHCP data received")
-            break
-
         try:
             data, (source_ip, _) = sock.recvfrom(1024)
+        except BlockingIOError:
+            await asyncio.sleep(0.1)
+            continue
         except OSError as e:
-            infomsg(f"recvfrom() failed: {e}")
+            infomsg("recvfrom() failed: " + str(e))
             continue
 
         if len(data) < 240:
@@ -240,7 +238,7 @@ def get_dhcp_offers(sock, timeout, expected_xid, client_mac):
         op, htype, hlen, hops, xid, secs, flags, ciaddr_raw, yiaddr_raw, siaddr_raw, giaddr_raw, chaddr, _sname, _file = struct.unpack("!BBBBIHH4s4s4s4s16s64s128s", data[:236])
 
         if xid != expected_xid:
-            infomsg(f"DHCPOFFER XID ({xid}) did not match DHCPDISCOVER XID ({expected_xid}) - ignoring")
+            infomsg("DHCPOFFER XID (" + str(xid) + ") did not match DHCPDISCOVER XID (" + str(expected_xid) + ") - ignoring")
             continue
 
         resp_mac = chaddr[:ETHERNET_HARDWARE_ADDRESS_LENGTH]
@@ -253,17 +251,17 @@ def get_dhcp_offers(sock, timeout, expected_xid, client_mac):
 
         offer_server = server_id if server_id else source_ip
         offers.append({"server_address": offer_server, "offered_address": yiaddr, "lease_time": lease_time, "renewal_time": renewal_time, "rebinding_time": rebinding_time})
-        infomsg(f"Added offer from server @ {offer_server} of IP address {yiaddr}")
+        infomsg("Added offer from server @ " + offer_server + " of IP address " + yiaddr)
 
     return offers
 
 
-async def discover_sync(interface, requestmac, timeout):
+async def discover(interface: str, requestmac: str, timeout: str) -> list:
     client_mac = parse_mac(requestmac)
     sock = create_dhcp_socket(interface)
     try:
         xid = send_dhcp_discover(sock, client_mac)
-        return get_dhcp_offers(sock, float(timeout), xid, client_mac)
+        return await get_dhcp_offers(sock, float(timeout), xid, client_mac)
     finally:
         sock.close()
 
@@ -271,52 +269,41 @@ async def discover_sync(interface, requestmac, timeout):
 # -------------------------------------------------------------------------------
 
 
-def allinterfaces():
+def allinterfaces() -> list:
     interfaces = []
     for card in socket.if_nameindex():
         if card[1] != "lo":
             interfaces.append(card[1])
-    infomsg(interfaces)
+    infomsg(str(interfaces))
     return interfaces
 
 
-async def get_ip_address(ifname):
+async def get_ip_address(ifname: str) -> list:
     try:
-        class DummyProtocol(asyncio.DatagramProtocol):
-            pass
-
-        loop = asyncio.get_event_loop()
-        transport, protocol = await loop.create_datagram_endpoint(DummyProtocol, family=socket.AF_INET)
-
-        sock = transport.get_extra_info("socket")
-        infomsg(sock)
-        i = fcntl.ioctl(sock.fileno(), 0x8915, struct.pack("256s", ifname[:15].encode("utf-8")))
-        infomsg(i)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        i = fcntl.ioctl(sock.fileno(), SIOCGIFADDR, struct.pack("256s", ifname[:15].encode("utf-8")))
         a = socket.inet_ntoa(i[20:24])
-        infomsg(a)
-
-        transport.close()
-
+        sock.close()
         return [a]
     except Exception:
         return []
 
 
-async def findservers(interface, requestmac, timeout):
-    infomsg(f"Probing DHCP on interface={interface} mac={requestmac} timeout={timeout}")
+async def findservers(interface: str, requestmac: str, timeout: str) -> list:
+    infomsg("Probing DHCP on interface=" + interface + " mac=" + requestmac + " timeout=" + timeout)
     try:
-        offers = await discover_sync(interface, requestmac, timeout)
+        offers = await discover(interface, requestmac, timeout)
         if not offers:
             return None
         return offers
     except Exception as e:
-        infomsg(f"Error probing {interface}: {e}")
+        infomsg("Error probing " + interface + ": " + str(e))
         return None
 
 
-async def checkdhcp(interface, chaddr, warning, ciaddr, servers, timeout):
+async def checkdhcp(interface: str, chaddr: str, warning_threshold: int, ciaddr: str, servers: str, timeout: str) -> tuple:
     interfaceaddress = await get_ip_address(interface)
-    infomsg(interfaceaddress)
+    infomsg(str(interfaceaddress))
     requestmac = chaddr
     expectedip = re.compile(ciaddr)
     validservers = servers.split(",")
@@ -325,7 +312,7 @@ async def checkdhcp(interface, chaddr, warning, ciaddr, servers, timeout):
             validservers.remove(testaddress)
 
     offers = await findservers(interface, requestmac, timeout)
-    infomsg(offers)
+    infomsg(str(offers))
 
     successes = []
     warnings = []
@@ -342,23 +329,23 @@ async def checkdhcp(interface, chaddr, warning, ciaddr, servers, timeout):
             foundip = offer["offered_address"]
             responses.append(foundserver)
             if foundserver not in validservers:
-                criticals.append("bogus IP server: " + foundserver + " answers " + foundip + " for mac " + requestmac + ' on interface "' + interface + '"')
+                criticals.append("bogus IP server: " + foundserver + " answers " + foundip + " for mac " + requestmac + " on interface \"" + interface + "\"")
             elif expectedip.match(foundip) is None:
-                criticals.append("bogus IP result: " + foundserver + " answers " + foundip + " for mac " + requestmac + ' on interface "' + interface + '"')
+                criticals.append("bogus IP result: " + foundserver + " answers " + foundip + " for mac " + requestmac + " on interface \"" + interface + "\"")
             else:
                 goodones.append(foundserver)
 
         if len(criticals) == 0:
-            if len(goodones) < warning:
-                warnings.append("difference between valid servers and found servers - validservers [" + ",".join(validservers) + "] - foundservers [" + ",".join(responses) + '] on interface "' + interface + '"')
+            if len(goodones) < warning_threshold:
+                warnings.append("difference between valid servers and found servers - validservers [" + ",".join(validservers) + "] - foundservers [" + ",".join(responses) + "] on interface \"" + interface + "\"")
             else:
-                successes.append("foundservers [" + ",".join(responses) + "] all answer " + foundip + " for mac " + requestmac + ' on interface "' + interface + '"')
+                successes.append("foundservers [" + ",".join(responses) + "] all answer " + foundip + " for mac " + requestmac + " on interface \"" + interface + "\"")
         total = len(responses)
 
     return successes, warnings, criticals, total
 
 
-async def checkall(interfaces, chaddr, warning, ciaddr, servers, timeout):
+async def checkall(interfaces: list, chaddr: str, warning_threshold: int, ciaddr: str, servers: str, timeout: str) -> None:
     infomsg("List of interfaces: " + " ".join(interfaces))
 
     successes = []
@@ -367,7 +354,7 @@ async def checkall(interfaces, chaddr, warning, ciaddr, servers, timeout):
     performance = []
     for interface in interfaces:
         infomsg("evaluating: " + interface)
-        temp_successes, temp_warnings, temp_criticals, temp_total = await checkdhcp(interface, chaddr, warning, ciaddr, servers, timeout)
+        temp_successes, temp_warnings, temp_criticals, temp_total = await checkdhcp(interface, chaddr, warning_threshold, ciaddr, servers, timeout)
         successes = successes + temp_successes
         warnings = warnings + temp_warnings
         criticals = criticals + temp_criticals
@@ -386,7 +373,7 @@ async def checkall(interfaces, chaddr, warning, ciaddr, servers, timeout):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-s", "--servers", dest="servers", default="0.0.0.0", help="DHCP server IP (default 0.0.0.0)")
     parser.add_argument("-m", "--chaddr", dest="chaddr", default="FF:FF:FF:FF:FF:FF", help="chaddr: Client's MAC address (default FF:FF:FF:FF:FF:FF)")
@@ -399,7 +386,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)

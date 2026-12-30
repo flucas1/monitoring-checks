@@ -29,7 +29,7 @@ All plugins must adhere to Nagios plugin specifications:
 ### Async & I/O
 - **Async First**: All scripts must be asynchronous. Use `asyncio.run(main())` as the entry point.
 - **Async I/O**: File reading/writing must always be async (e.g., using `aiofiles`).
-- **Prohibited Async**: Avoid `asyncio.to_thread`, `asyncio.get_event_loop`, and `asyncio.get_running_loop`.
+- **Prohibited Async**: Avoid `aiofiles.os`, `asyncio.to_thread`, `asyncio.get_event_loop`, and `asyncio.get_running_loop`.
 - **Networking**: Replace legacy `urllib`, `requests`, or `concurrent.futures` with async alternatives.
 
 ### Syntax & Formatting
@@ -37,6 +37,7 @@ All plugins must adhere to Nagios plugin specifications:
 - **Strings**: Prefer double quotes (`"`) over single quotes (`'`).
 - **Formatting**: Use string concatenation with `+` (converting non-strings with `str()`). Avoid f-strings and `.format()`.
 - **Control Flow**: `if` and `for` statements must be multiline (no one-liners).
+- **Await in Parameters**: If an `await` expression is used as an argument in a function call, it must be moved to a separate variable assignment before the call.
 - **Type Hinting**: All function signatures must include type hints for all arguments and return values (e.g., `def func(arg: str) -> int:`).
 - **Time**: Use `time.monotonic()` for elapsed time calculations.
 
