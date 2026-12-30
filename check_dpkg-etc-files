@@ -50,7 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def getfiles(basepath, extensions):
+async def getfiles(basepath: str, extensions: list) -> list:
     foundfiles = []
 
     for entry in os.listdir(basepath):

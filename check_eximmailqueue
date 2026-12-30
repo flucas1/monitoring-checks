@@ -49,30 +49,25 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="check_eximmailqueue - Nagios Exim mail queue check script")
-    parser.add_argument("-w", "--warning", dest="warning", type=int, required=True, help="Queue size at which a warning is triggered")
-    parser.add_argument("-c", "--critical", dest="critical", type=int, required=True, help="Queue size at which a critical is triggered")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    args = parser.parse_args(forcedargs)
-    return args
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    stdout_str = stdout.decode().strip() if stdout else ""
+    stderr_str = stderr.decode().strip() if stderr else ""
+    return returncode, stdout_str, stderr_str
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
+async def check_queue(args: argparse.Namespace) -> None:
     cmdline = ["/usr/sbin/exim", "-bpc"]
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            exitnagios("UNKNOWN", "exim -bpc returned exit code " + str(process.returncode))
-        output = stdout.decode().strip() if stdout else ""
+        returncode, output, _ = await run_cmd(cmdline)
+        if returncode != 0:
+            exitnagios("UNKNOWN", "exim -bpc returned exit code " + str(returncode))
     except Exception:
         output = ""
 
@@ -89,6 +84,24 @@ async def main(forcedargs: list[str] | None = None) -> None:
         exitnagios("WARNING", str(queue_size) + " messages on queue | queue=" + str(queue_size))
     else:
         exitnagios("OK", str(queue_size) + " messages on queue | queue=" + str(queue_size))
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="check_eximmailqueue - Nagios Exim mail queue check script")
+    parser.add_argument("-w", "--warning", dest="warning", type=int, required=True, help="Queue size at which a warning is triggered")
+    parser.add_argument("-c", "--critical", dest="critical", type=int, required=True, help="Queue size at which a critical is triggered")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+    args = parser.parse_args(forcedargs)
+    return args
+
+
+async def main(forcedargs: list[str] | None = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+    await check_queue(args)
 
 
 # -------------------------------------------------------------------------------

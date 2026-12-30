@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import os
 import time
-import aiofiles.os
 
 # -------------------------------------------------------------------------------
 
@@ -51,13 +50,14 @@ def exitnagios(status: str, message: str) -> None:
 
 async def walk_directory(path: str) -> list:
     files = []
-    async with aiofiles.os.scandir(path) as entries:
-        async for entry in entries:
-            if entry.is_dir():
-                subfiles = await walk_directory(entry.path)
-                files.extend(subfiles)
-            elif entry.is_file():
-                files.append(entry.path)
+    entries = os.scandir(path)
+    for entry in entries:
+        if entry.is_dir():
+            subfiles = await walk_directory(entry.path)
+            files.extend(subfiles)
+        elif entry.is_file():
+            files.append(entry.path)
+    entries.close()
     return files
 
 
@@ -78,7 +78,7 @@ async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    localnow = time.monotonic()
+    localnow = time.time()
     queue_size = 0
     oldest = 0
 
@@ -89,7 +89,7 @@ async def main(forcedargs: list = None) -> None:
         for filepath in files:
             queue_size += 1
             try:
-                stat_result = await aiofiles.os.stat(filepath)
+                stat_result = os.stat(filepath)
                 mtime = stat_result.st_mtime
                 age = int(localnow - mtime)
                 if age > oldest:

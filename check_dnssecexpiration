@@ -51,7 +51,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmdline(cmdline: list) -> str:
+async def run_cmd(cmdline: list[str]) -> str:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -69,35 +69,20 @@ async def run_cmdline(cmdline: list) -> str:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Check DNSSEC validity and remaining expiration time.")
-    parser.add_argument("-H", "--hostname", dest="zone", required=True, help="specify zone to check")
-    parser.add_argument("-w", "--warning", dest="warning", type=int, default=5, help="warning time left days")
-    parser.add_argument("-c", "--critical", dest="critical", type=int, default=2, help="critical time left days")
-    parser.add_argument("-r", "--resolver", dest="resolver", default="8.8.8.8", help="specify which resolver to use")
-    parser.add_argument("-f", "--alwaysfailingdomain", dest="always_failing_domain", default="dnssec-failed.org", help="specify a domain that will always fail DNSSEC")
-    parser.add_argument("-t", "--type", dest="record_type", default="SOA", help="specify a DNS record type to check")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    return parser.parse_args(forcedargs)
-
-
-async def main(forcedargs: list | None = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
+async def check_dnssec(args: argparse.Namespace) -> None:
     # Check the resolver to properly validate DNSSEC at all
     cmdline = ["/usr/bin/dig", "+nocmd", "+nostats", "+noquestion", args.always_failing_domain, "@" + args.resolver]
-    resolver_out = await run_cmdline(cmdline)
+    resolver_out = await run_cmd(cmdline)
     if "opcode: QUERY" not in resolver_out or "status: SERVFAIL" not in resolver_out:
         exitnagios("WARNING", "Resolver seems to not validate DNSSEC signatures - going further seems hopeless right now.")
 
     # Check if the resolver delivers an answer for the domain to test
     cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone]
-    check_resolvable_out = await run_cmdline(cmdline)
+    check_resolvable_out = await run_cmd(cmdline)
     if not check_resolvable_out:
         # Check explicit disabled validation
         cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone, "+cd"]
-        check_cd_out = await run_cmdline(cmdline)
+        check_cd_out = await run_cmd(cmdline)
         if check_cd_out:
             exitnagios("CRITICAL", "The domain " + args.zone + " can be validated without DNSSEC validation - but will fail on resolvers that do validate DNSSEC.")
         else:
@@ -105,14 +90,14 @@ async def main(forcedargs: list | None = None) -> None:
 
     # Check if the domain is DNSSEC signed at all
     cmdline = ["/usr/bin/dig", args.zone, "@" + args.resolver, "DS", "+short"]
-    check_signed_out = await run_cmdline(cmdline)
+    check_signed_out = await run_cmd(cmdline)
     if not check_signed_out:
         exitnagios("WARNING", "Zone " + args.zone + " seems to be unsigned itself (= resolvable, but no DNSSEC involved at all)")
 
     # Check if there are multiple RRSIG responses and check them one after the other
     now = datetime.datetime.now(datetime.timezone.utc).timestamp()
     cmdline = ["/usr/bin/dig", "@" + args.resolver, args.record_type, args.zone, "+dnssec"]
-    rrsig_out = await run_cmdline(cmdline)
+    rrsig_out = await run_cmd(cmdline)
     rrsig_lines = [line for line in rrsig_out.split("\n") if "RRSIG" in line and not line.startswith(";")]
 
     if not rrsig_lines:
@@ -164,6 +149,27 @@ async def main(forcedargs: list | None = None) -> None:
         exitnagios("WARNING", "DNSSEC signature for " + args.zone + " is short before expiration! (" + str(max_remaining_days) + " days remaining) " + perf_data)
     else:
         exitnagios("OK", "DNSSEC signatures for " + args.zone + " seem to be valid and not expired (" + str(max_remaining_days) + " days remaining) " + perf_data)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Check DNSSEC validity and remaining expiration time.")
+    parser.add_argument("-H", "--hostname", dest="zone", required=True, help="specify zone to check")
+    parser.add_argument("-w", "--warning", dest="warning", type=int, default=5, help="warning time left days")
+    parser.add_argument("-c", "--critical", dest="critical", type=int, default=2, help="critical time left days")
+    parser.add_argument("-r", "--resolver", dest="resolver", default="8.8.8.8", help="specify which resolver to use")
+    parser.add_argument("-f", "--alwaysfailingdomain", dest="always_failing_domain", default="dnssec-failed.org", help="specify a domain that will always fail DNSSEC")
+    parser.add_argument("-t", "--type", dest="record_type", default="SOA", help="specify a DNS record type to check")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+    return parser.parse_args(forcedargs)
+
+
+async def main(forcedargs: list | None = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+    await check_dnssec(args)
 
 
 # -------------------------------------------------------------------------------
