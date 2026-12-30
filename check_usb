@@ -4,28 +4,29 @@
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,15 +40,16 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
 
+
 # -------------------------------------------------------------------------------
 
 
-def check_the_line(lineid, linemsg, device_identifiers, device_messages):
+def check_the_line(lineid: str, linemsg: str, device_identifiers: str, device_messages: str) -> bool:
     matching = False
     infomsg(lineid)
     infomsg(linemsg)
@@ -76,7 +78,7 @@ def check_the_line(lineid, linemsg, device_identifiers, device_messages):
     return matching
 
 
-async def is_usb_connected(device_identifiers, device_messages, device_expected):
+async def is_usb_connected(device_identifiers: str, device_messages: str, device_expected: str) -> None:
     found = False
     try:
         cmdline = ["/usr/bin/lsusb"]
@@ -133,10 +135,11 @@ async def is_usb_connected(device_identifiers, device_messages, device_expected)
         else:
             exitnagios("CRITICAL", "internal error - " + str(e))
 
+
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--devices", dest="devices", default="", help="devices")
     parser.add_argument("-m", "--messages", dest="messages", default="", help="messages")
@@ -146,12 +149,13 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
 
     await is_usb_connected(args.devices, args.messages, args.expected)
+
 
 # -------------------------------------------------------------------------------
 

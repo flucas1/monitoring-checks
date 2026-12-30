@@ -6,6 +6,7 @@ import asyncio
 import collections
 import os
 import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -13,22 +14,22 @@ import sys
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +43,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -57,7 +58,7 @@ STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
 
-def parse_range_string(range_str):
+def parse_range_string(range_str: str) -> typing.Tuple[float, float, bool, bool, bool]:
     """Parses a Nagios threshold range expression (e.g., '5', '1:5', '~:10', '@10:20'). Raises ValueError if the format is invalid."""
     s = range_str.strip()
     if not s:
@@ -102,7 +103,7 @@ def parse_range_string(range_str):
     return (start, end, start_inf, end_inf, alert_on_inside)
 
 
-def check_violation(value, threshold_range):
+def check_violation(value: int, threshold_range: typing.Tuple[float, float, bool, bool, bool]) -> bool:
     """Evaluate Nagios threshold range syntax: [@][start:][end]. Standard alerts if value < start or value > end; inverted ('@') alerts if start <= value <= end."""
     start, end, start_infinity, end_infinity, alert_on_inside = threshold_range
     outside = False
@@ -116,7 +117,8 @@ def check_violation(value, threshold_range):
 
 # -------------------------------------------------------------------------------
 
-async def get_logged_in_users():
+
+async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
     """Retrieves a list of (username, origin) tuples for currently logged-in sessions across platforms."""
     if os.path.isdir("/run/systemd/seats"):
         try:
@@ -174,7 +176,7 @@ async def get_logged_in_users():
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     if forcedargs is None:
         forcedargs = sys.argv[1:]
 
@@ -193,7 +195,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

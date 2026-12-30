@@ -5,28 +5,29 @@ import sys
 import argparse
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -40,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -48,14 +49,13 @@ def exitnagios(status, message):
 
 # -------------------------------------------------------------------------------
 
-
 STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
 
-async def get_uptime_seconds():
+async def get_uptime_seconds() -> float:
     try:
         async with aiofiles.open("/proc/uptime", "r") as f:
             # /proc/uptime contains two numbers: uptime in seconds and idle time in seconds.
@@ -66,7 +66,7 @@ async def get_uptime_seconds():
         raise Exception("Could not retrieve uptime from /proc/uptime - " + str(e))
 
 
-def parse_uptime(uptime_seconds):
+def parse_uptime(uptime_seconds: float) -> typing.Tuple[int, str, str]:
     # Convert total seconds to total minutes
     uptime_minutes = int(uptime_seconds // 60)
 
@@ -77,7 +77,7 @@ def parse_uptime(uptime_seconds):
     minutes = remaining_minutes % 60
 
     raw_days = uptime_minutes / 1440.0
-    uptime_days = "%.4f" % raw_days
+    uptime_days = str(round(raw_days, 4))
 
     msg_parts = []
     if days:
@@ -93,7 +93,7 @@ def parse_uptime(uptime_seconds):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check system uptime and return standard plugin exit codes.")
     parser.add_argument("-c", "--min-critical", type=int, dest="min_critical", help="Minimum critical uptime (minutes)")
     parser.add_argument("-w", "--min-warning", type=int, dest="min_warning", help="Minimum warning uptime (minutes)")
@@ -104,7 +104,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
