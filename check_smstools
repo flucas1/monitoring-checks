@@ -12,22 +12,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -41,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def dosmstoolscall(modem):
+async def dosmstoolscall(modem: str) -> None:
     filename = "/var/log/smstools/smsd_stats/status"
     resultstatus = ""
     resultmsg = ""
@@ -124,7 +124,7 @@ async def dosmstoolscall(modem):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--modem", dest="modem", default="", help="modem ID")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -132,7 +132,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     await dosmstoolscall(args.modem)

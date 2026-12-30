@@ -19,22 +19,22 @@ import cryptography.x509
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -48,7 +48,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -60,7 +60,7 @@ def exitnagios(status, message):
 original_getaddrinfo = socket.getaddrinfo
 
 
-def forced_ipv6_gai_family(*args, **kwargs):
+def forced_ipv6_gai_family(*args: object, **kwargs: object) -> list:
     global original_getaddrinfo
     responses = original_getaddrinfo(*args, **kwargs)
     return [response
@@ -68,7 +68,7 @@ def forced_ipv6_gai_family(*args, **kwargs):
             if response[0] == socket.AF_INET6]
 
 
-def forced_ipv4_gai_family(*args, **kwargs):
+def forced_ipv4_gai_family(*args: object, **kwargs: object) -> list:
     global original_getaddrinfo
     responses = original_getaddrinfo(*args, **kwargs)
     return [response
@@ -79,7 +79,7 @@ def forced_ipv4_gai_family(*args, **kwargs):
 # -------------------------------------------------------------------------------
 
 
-async def dosmtpcheck(protocol, hostname, port, sslmode, warning, critical, timeoutvalue, timeoutstatus, certificatedays, relay, blocked, source):
+async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, warning: float, critical: float, timeoutvalue: int, timeoutstatus: str, certificatedays: str, relay: str, blocked: bool, source: str | None) -> None:
     if protocol == "-4":
         socket.getaddrinfo = forced_ipv4_gai_family
     elif protocol == "-6":
@@ -125,11 +125,11 @@ async def dosmtpcheck(protocol, hostname, port, sslmode, warning, critical, time
             try:
                 # 1. Try standard decoded peercert dict (populated when certificate is validated)
                 cert_data = smtpconnection.transport.get_extra_info("peercert")
-                infomsg(f"Peer cert: {cert_data}")
+                infomsg("Peer cert: " + str(cert_data))
 
                 if cert_data and isinstance(cert_data, dict) and "notAfter" in cert_data:
                     certexpirationraw = cert_data.get("notAfter")
-                    infomsg(f"Expiry date (raw): {certexpirationraw}")
+                    infomsg("Expiry date (raw): " + str(certexpirationraw))
                     certexpirationparsed = dateutil.parser.parse(certexpirationraw)
                 else:
                     # 2. Fallback: handles CERT_NONE / self-signed / unvalidated certificates
@@ -140,7 +140,7 @@ async def dosmtpcheck(protocol, hostname, port, sslmode, warning, critical, time
                             cert = cryptography.x509.load_der_x509_certificate(der_cert)
                             certexpirationparsed = cert.not_valid_after_utc
                             certexpirationraw = str(certexpirationparsed)
-                            infomsg(f"Expiry date (from binary DER): {certexpirationparsed}")
+                            infomsg("Expiry date (from binary DER): " + str(certexpirationparsed))
             except Exception:
                 infomsg(str(traceback.format_exc()))
         else:
@@ -216,7 +216,7 @@ async def dosmtpcheck(protocol, hostname, port, sslmode, warning, critical, time
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -236,7 +236,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
