@@ -86,10 +86,12 @@ def check_status(value: float, warn_low: int | None, warn_high: int | None, crit
 
 
 async def douptimecall(protocol: str, hostname: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str) -> None:
+    value = None
     try:
         command = "awk '{print $1}' /proc/uptime"
         result = await doasusroutercall(protocol, hostname, username, password, timeoutvalue, command)
-        value = round(float(result))
+        if result is not None:
+            value = round(float(result))
     except Exception:
         value = None
     infomsg(str(value))
@@ -100,14 +102,16 @@ async def douptimecall(protocol: str, hostname: str, username: str, password: st
 
 
 async def domemorycall(protocol: str, hostname: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str) -> None:
+    value = None
     try:
         command = "free"
         result = await doasusroutercall(protocol, hostname, username, password, timeoutvalue, command)
-        lines = result.splitlines()
-        parts = lines[1].split()
-        total = int(parts[1])
-        used = int(parts[2])
-        value = round((used / total) * 100, 2)
+        if result is not None:
+            lines = result.splitlines()
+            parts = lines[1].split()
+            total = int(parts[1])
+            used = int(parts[2])
+            value = round((used / total) * 100, 2)
     except Exception:
         value = None
     infomsg(str(value))
@@ -118,10 +122,12 @@ async def domemorycall(protocol: str, hostname: str, username: str, password: st
 
 
 async def docpucall(protocol: str, hostname: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str) -> None:
+    value = None
     try:
         command = "cat /proc/stat | grep cpu | tail -1 | awk '{print ($5*100)/($2+$3+$4+$5+$6+$7+$8+$9+$10)}' | awk '{print 100-$1}'"
         result = await doasusroutercall(protocol, hostname, username, password, timeoutvalue, command)
-        value = round(float(result), 2)
+        if result is not None:
+            value = round(float(result), 2)
     except Exception:
         value = None
     infomsg(str(value))
@@ -133,7 +139,7 @@ async def docpucall(protocol: str, hostname: str, username: str, password: str, 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -149,7 +155,7 @@ def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None) -> None:
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -164,9 +170,9 @@ async def main(forcedargs: list[str] | None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
+    if exclist > 1:
         exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
+    elif exclist < 1:
         exitnagios("CRITICAL", "no protocol selected")
 
     if args.hostname is None or args.hostname == "":
