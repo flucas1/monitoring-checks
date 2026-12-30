@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
 import argparse
@@ -19,22 +19,22 @@ import selenium.webdriver.support.expected_conditions
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -48,7 +48,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -57,7 +57,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def generatedriver(proxy):
+async def generatedriver(proxy: str) -> selenium.webdriver.Chrome:
     chrome_options = selenium.webdriver.chrome.options.Options()
     # chrome_options.add_argument("--incognito")
     # chrome_options.add_argument("--enable-features=EphemeralGuestProfilesOnStartup")
@@ -84,13 +84,13 @@ async def generatedriver(proxy):
     return driver
 
 
-def check_page_loaded(driver):
+def check_page_loaded(driver: selenium.webdriver.Chrome) -> bool:
     # self.log.info("Checking if {} page is loaded.".format(self.driver.current_url))
     page_state = driver.execute_script("return document.readyState;")
     return page_state == "complete"
 
 
-async def wait_page_loaded(driver):
+async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
     timestamp = time.monotonic()
     while True:
         if check_page_loaded(driver):
@@ -103,7 +103,7 @@ async def wait_page_loaded(driver):
 # -------------------------------------------------------------------------------
 
 
-async def resolve_hostname_to_ip(hostname, protocol):
+async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
     family = socket.AF_UNSPEC
     if protocol == "-4":
         family = socket.AF_INET
@@ -117,7 +117,7 @@ async def resolve_hostname_to_ip(hostname, protocol):
         return ""
 
 
-async def dogocoaxspeedcall(protocol, proxy, username, password, warning, critical, hostname, timeoutvalue, timeoutstatus):
+async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: str, warning: str, critical: str, hostname: str, timeoutvalue: int, timeoutstatus: str) -> None:
     driver = None
     ip = None
 
@@ -220,7 +220,7 @@ async def dogocoaxspeedcall(protocol, proxy, username, password, warning, critic
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -236,7 +236,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

@@ -16,22 +16,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -45,7 +45,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -54,7 +54,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol):
+def get_connector(protocol: str) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -70,13 +70,13 @@ PLUGIN_ERROR = 2
 PLUGIN_UNKNOWN = 3
 
 
-def find_xml_value(xml_str, value):
+def find_xml_value(xml_str: str, value: str) -> str:
     """Mimics the sed XML value extraction."""
     match = re.search("<" + value + ">(.*?)</" + value + ">", xml_str)
     return match.group(1).strip() if match else ""
 
 
-def check_number(val):
+def check_number(val: str) -> None:
     """Validates if the input can be treated as a number."""
     if not val:
         exitnagios("UNKNOWN", "Could not parse output")
@@ -86,7 +86,7 @@ def check_number(val):
         exitnagios("UNKNOWN", "Could not parse output")
 
 
-def check_greater(value, warn, crit, msg, perfdata):
+def check_greater(value: float, warn: float, crit: float, msg: str, perfdata: str) -> None:
     """Threshold logic for values where higher is worse."""
     if warn == 0 or crit == 0:
         exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";;;;")
@@ -98,7 +98,7 @@ def check_greater(value, warn, crit, msg, perfdata):
         exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
 
 
-def check_lower(value, warn, crit, msg, perfdata):
+def check_lower(value: float, warn: float, crit: float, msg: str, perfdata: str) -> None:
     """Threshold logic for values where lower is worse."""
     if warn == 0 or crit == 0:
         exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";;;;")
@@ -110,7 +110,7 @@ def check_lower(value, warn, crit, msg, perfdata):
         exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
 
 
-def format_uptime(seconds):
+def format_uptime(seconds: int) -> tuple:
     """Converts seconds into days, hours, minutes, seconds."""
     days = seconds // 86400
     hours = (seconds // 3600) - (days * 24)
@@ -122,7 +122,7 @@ def format_uptime(seconds):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -141,7 +141,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

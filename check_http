@@ -21,22 +21,22 @@ import dateutil.parser
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -50,7 +50,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(exitinfo, silent):
+def exitnagios(exitinfo: dict, silent: bool) -> None:
     status = exitinfo["status"]
     message = exitinfo["message"]
     exitcode = mapstatustoexitcode(status)
@@ -62,7 +62,7 @@ def exitnagios(exitinfo, silent):
 # -------------------------------------------------------------------------------
 
 
-def build_exitinfo(status, message):
+def build_exitinfo(status: str, message: str) -> dict:
     exitinfo = {}
     exitinfo["status"] = status
     exitinfo["message"] = message
@@ -77,7 +77,7 @@ _preheaders = []
 _headers = {}
 
 
-def _debug_function(debug_type, debug_msg):
+def _debug_function(debug_type: int, debug_msg: bytes) -> None:
     global _debuginfo
     try:
         debug_msg = debug_msg.decode().strip()
@@ -86,7 +86,7 @@ def _debug_function(debug_type, debug_msg):
         pass
 
 
-def _header_function(header_line):
+def _header_function(header_line: bytes) -> None:
     global _preheaders
     global _headers
 
@@ -121,7 +121,7 @@ def _header_function(header_line):
     _headers[name] = value
 
 
-async def generate_resolves(hostname, ipprotocol, port, dnsservers):
+async def generate_resolves(hostname: str, ipprotocol: str, port: int, dnsservers: str) -> list:
     result = []
 
     infomsg("generate_resolves: " + str(dnsservers))
@@ -156,7 +156,7 @@ async def generate_resolves(hostname, ipprotocol, port, dnsservers):
     return result
 
 
-async def dolibcurlcheck_retries(ipprotocol, hostname, port, path, timeoutvalue, timeoutstatus, httpversion, sslversion, expect, unknown, headerstring, certificatedays, interface, dnsservers, retries, useragent, proxy):
+async def dolibcurlcheck_retries(ipprotocol: str, hostname: str, port: int, path: str, timeoutvalue: int, timeoutstatus: str, httpversion: str, sslversion: str, expect: list, unknown: str, headerstring: list, certificatedays: str, interface: str, dnsservers: str, retries: int, useragent: str, proxy: str) -> dict:
     exitlevel = "UNKNOWN"
     exitmessage = "not executed"
     counter = 0
@@ -179,7 +179,7 @@ async def dolibcurlcheck_retries(ipprotocol, hostname, port, path, timeoutvalue,
     return build_exitinfo(exitlevel, exitmessage)
 
 
-async def dolibcurlcheck_simple(ipprotocol, hostname, port, path, timeoutvalue, timeoutstatus, httpversion, sslversion, expect, unknown, headerstring, certificatedays, interface, dnsservers, useragent, proxy):
+async def dolibcurlcheck_simple(ipprotocol: str, hostname: str, port: int, path: str, timeoutvalue: int, timeoutstatus: str, httpversion: str, sslversion: str, expect: list, unknown: str, headerstring: list, certificatedays: str, interface: str, dnsservers: str, useragent: str, proxy: str) -> tuple:
     global _debuginfo
     global _preheaders
     global _headers
@@ -440,7 +440,7 @@ async def dolibcurlcheck_simple(ipprotocol, hostname, port, path, timeoutvalue, 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -466,7 +466,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

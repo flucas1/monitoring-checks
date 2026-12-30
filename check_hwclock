@@ -13,22 +13,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +42,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def list_rtc_devices():
+async def list_rtc_devices() -> list[str]:
     rtc_path = "/sys/class/rtc"
     devices = []
     if os.path.exists(rtc_path):
@@ -60,7 +60,7 @@ async def list_rtc_devices():
     return devices
 
 
-async def read_rtc(rtc_name):
+async def read_rtc(rtc_name: str) -> tuple[str | None, str | None]:
     if rtc_name.startswith("/sys/class/rtc/"):
         rtc_device = rtc_name
     else:
@@ -92,7 +92,7 @@ async def read_rtc(rtc_name):
     return (date_str, time_str)
 
 
-async def check_rtc_device(rtc_name):
+async def check_rtc_device(rtc_name: str) -> bool:
     date1, time1 = await read_rtc(rtc_name)
     if date1 is None or time1 is None:
         return False
@@ -109,7 +109,7 @@ async def check_rtc_device(rtc_name):
         return False
 
 
-async def finddevice():
+async def finddevice() -> str | None:
     alldevices = await list_rtc_devices()
     infomsg("The list of found devices is " + str(alldevices))
     if len(alldevices) == 0:
@@ -124,7 +124,7 @@ async def finddevice():
 # -------------------------------------------------------------------------------
 
 
-async def check_rtc_utc():
+async def check_rtc_utc() -> None:
     adjfilename = "/etc/adjtime"
     if os.path.isfile(adjfilename):
         hwclockdata = None
@@ -141,7 +141,7 @@ async def check_rtc_utc():
                 exitnagios("CRITICAL", "hwclock is not UTC")
 
 
-async def get_rtc_data(device):
+async def get_rtc_data(device: str) -> float:
     # Validate device
     rtc_sys_path = "/sys/class/rtc/" + device
     if not os.path.exists(rtc_sys_path):
@@ -187,7 +187,7 @@ async def get_rtc_data(device):
         exitnagios("CRITICAL", "Error reading RTC data for " + device + ": " + str(e))
 
 
-def evaluate(device, difference, warning, critical):
+def evaluate(device: str, difference: int, warning: int, critical: int) -> None:
     if (difference >= critical):
         exitnagios("CRITICAL", "The hwclock offset using device " + device + " is " + str(difference) + "s | difference=" + str(difference))
     elif (difference >= warning):
@@ -199,7 +199,7 @@ def evaluate(device, difference, warning, critical):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", action="store", type=int, default=5, help="if this number or more, it becomes warning state (default 5)")
     parser.add_argument("-c", "--critical", action="store", type=int, default=10, help="if this number or more, it becomes critical state (default 10)")
@@ -209,7 +209,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

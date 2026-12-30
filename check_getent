@@ -10,22 +10,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,7 +39,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -48,7 +48,8 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def checkgetent(database, key, value, partial, outputlevel):
+async def checkgetent(database: str, key: str, value: str | None, partial: bool, outputlevel: str) -> None:
+    errors = 0
     cmdline = ["/usr/bin/getent", database]
     infomsg(str(cmdline))
     output = ""
@@ -60,14 +61,17 @@ async def checkgetent(database, key, value, partial, outputlevel):
         )
         stdout, stderr = await process.communicate()
         output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
+        erroutput = stderr.decode("utf-8").strip() if stderr else ""
         exitcode = process.returncode
         if exitcode != 0:
+            errors = errors + 1
             exitnagios("CRITICAL", "non-zero exit code from getent")
     except Exception as e:
+        errors = errors + 1
         exitnagios("CRITICAL", "exception during getent call: " + str(e))
 
     if output in ["", None]:
+        errors = errors + 1
         exitnagios("CRITICAL", "no output from getent")
     else:
         lines = output.splitlines()
@@ -83,16 +87,18 @@ async def checkgetent(database, key, value, partial, outputlevel):
                 elif partial and (line.startswith(key + value)):
                     exitnagios("OK", "found partial match with expected line " + line)
                 else:
+                    errors = errors + 1
                     exitnagios(outputlevel, "found unexpected line " + line + " but it was expected " + key + value)
                 break
         if found == False:
+            errors = errors + 1
             exitnagios("CRITICAL", "key not found " + key)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-b", "--database", dest="database", required=True, help="database to use (passwd, group, ...)")
     parser.add_argument("-k", "--key", dest="key", required=True, help="key to search")
@@ -105,7 +111,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

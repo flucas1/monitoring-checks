@@ -17,22 +17,22 @@ import time
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -46,7 +46,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -58,7 +58,7 @@ def exitnagios(status, message):
 original_getaddrinfo = socket.getaddrinfo
 
 
-def forced_ipv6_gai_family(*args, **kwargs):
+def forced_ipv6_gai_family(*args: tuple, **kwargs: dict) -> list:
     global original_getaddrinfo
     responses = original_getaddrinfo(*args, **kwargs)
     return [response
@@ -66,7 +66,7 @@ def forced_ipv6_gai_family(*args, **kwargs):
             if response[0] == socket.AF_INET6]
 
 
-def forced_ipv4_gai_family(*args, **kwargs):
+def forced_ipv4_gai_family(*args: tuple, **kwargs: dict) -> list:
     global original_getaddrinfo
     responses = original_getaddrinfo(*args, **kwargs)
     return [response
@@ -77,7 +77,7 @@ def forced_ipv4_gai_family(*args, **kwargs):
 # -------------------------------------------------------------------------------
 
 
-async def doimapcheck(protocol, hostname, port, dossl, warning, critical, timeoutvalue, timeoutstatus, certificatedays):
+async def doimapcheck(protocol: str, hostname: str, port: int, dossl: bool, warning: float, critical: float, timeoutvalue: int, timeoutstatus: str, certificatedays: str) -> None:
     if protocol == "-4":
         socket.getaddrinfo = forced_ipv4_gai_family
     elif protocol == "-6":
@@ -153,7 +153,7 @@ async def doimapcheck(protocol, hostname, port, dossl, warning, critical, timeou
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -170,7 +170,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
