@@ -276,7 +276,7 @@ def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
