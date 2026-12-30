@@ -184,7 +184,7 @@ def format_nagios_details(status: str, report_output: str, counts: typing.Dict[s
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
 
     parser.add_argument("-f", dest="fixed_warn", type=non_negative_int, default=20, help="warning value for fixed packages | default = 20")
@@ -206,8 +206,8 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main():
-    args = parse_args()
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
     setcandebug(args.debug)
     infomsg("-d given, enabling debug")
 
