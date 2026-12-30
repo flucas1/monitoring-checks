@@ -37,6 +37,7 @@ All plugins must adhere to Nagios plugin specifications:
 - **Strings**: Prefer double quotes (`"`) over single quotes (`'`).
 - **Formatting**: Use string concatenation with `+` (converting non-strings with `str()`). Avoid f-strings and `.format()`.
 - **Control Flow**: `if` and `for` statements must be multiline (no one-liners).
+- **Type Hinting**: All function signatures must include type hints for all arguments and return values (e.g., `def func(arg: str) -> int:`).
 - **Time**: Use `time.monotonic()` for elapsed time calculations.
 
 ### Subprocesses & `run_cmd`
