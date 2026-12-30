@@ -66,6 +66,5 @@ All plugins must adhere to Nagios plugin specifications:
 - **Exit Function**: Prefer the provided `exitnagios(status, message)` helper instead of `sys.exit()`.
 
 ## Nagios Check Wrappers & Exceptions
-- **Exceptions**: Catch exceptions in Nagios checks to print `"UNKNOWN: " + str(exc)` and exit with `exitnagios`.
 - **Output**: Do not add extra success/failure output that would pollute the plugin output.
 - **Exit Codes**: Return and pass through the exact exit code of the inner check (0, 1, 2, 3).
