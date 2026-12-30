@@ -11,22 +11,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug() is True:
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -40,7 +40,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -49,7 +49,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def checkbootstatus(cluster):
+async def checkbootstatus(cluster: str) -> int | None:
     result = None
 
     cmdline = ["/usr/bin/efivar", "--name=10f41c33-a468-42cd-85ee-7043213f73a3-CpuPerf_CPU" + cluster + "ClusterClockPreset", "-d"]
@@ -73,7 +73,7 @@ async def checkbootstatus(cluster):
     return result
 
 
-async def checkcpuid():
+async def checkcpuid() -> str | None:
     result = None
 
     cmdline = ["/usr/bin/lscpu"]
@@ -106,7 +106,7 @@ async def checkcpuid():
     return result
 
 
-async def doopicpucall(expected):
+async def doopicpucall(expected: str) -> None:
     try:
         cpufinal = await checkcpuid()
         if (expected != "") and (cpufinal != expected):
@@ -132,7 +132,7 @@ async def doopicpucall(expected):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-e", "--expected", dest="expected", default="", help="expected cpu values")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -140,7 +140,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     await doopicpucall(args.expected)

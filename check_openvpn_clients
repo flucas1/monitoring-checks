@@ -16,22 +16,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -45,7 +45,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -54,7 +54,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def read_until(reader, expected, timeout=10):
+async def read_until(reader: telnetlib3.TelnetReader, expected: str, timeout: int = 10) -> str:
     buffer = ""
     try:
         while expected not in buffer:
@@ -67,10 +67,10 @@ async def read_until(reader, expected, timeout=10):
     return buffer
 
 
-async def interact(hostname, port, password, request):
+async def interact(hostname: str, port: int, password: str, request: str) -> str:
     timeout = 5
-    tnreader = None
-    tnwriter = None
+    tnreader: telnetlib3.TelnetReader | None = None
+    tnwriter: telnetlib3.TelnetWriter | None = None
     try:
         tnreader, tnwriter = await telnetlib3.open_connection(hostname, port)
         await read_until(tnreader, "ENTER PASSWORD:")
@@ -90,7 +90,7 @@ async def interact(hostname, port, password, request):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--target", dest="target", default="", help="target hostname")
     parser.add_argument("-p", "--port", dest="port", default="", help="port to use")
@@ -102,7 +102,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
