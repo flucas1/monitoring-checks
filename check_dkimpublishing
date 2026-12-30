@@ -17,22 +17,22 @@ import cryptography.hazmat.primitives.asymmetric.rsa
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug() is True:
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -46,7 +46,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -55,7 +55,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def _parse_public_key(pem_data):
+def _parse_public_key(pem_data: bytes) -> str | None:
     private_key = cryptography.hazmat.primitives.serialization.load_pem_private_key(pem_data, password=None)
     public_key_obj = private_key.public_key()
 
@@ -65,7 +65,7 @@ def _parse_public_key(pem_data):
     return base64.b64encode(der_bytes).decode("utf-8")
 
 
-async def buildpublickey(candidate):
+async def buildpublickey(candidate: str) -> str | None:
     datestr = "2026120101"
 
     publickey = None
@@ -82,7 +82,7 @@ async def buildpublickey(candidate):
     return publickey
 
 
-async def getpublishedkey(dnsentry):
+async def getpublishedkey(dnsentry: str) -> str | None:
     txtfullrecord = ""
     try:
         resolver = dns.asyncresolver.Resolver()
@@ -107,7 +107,7 @@ async def getpublishedkey(dnsentry):
     return publishedkey
 
 
-async def testdkimpublishing(candidate, dnsentry):
+async def testdkimpublishing(candidate: str, dnsentry: str) -> bool:
     publickey = await buildpublickey(candidate)
     publishedkey = await getpublishedkey(dnsentry)
     equals = (publickey == publishedkey) and (publickey is not None) and (publishedkey is not None) and (publickey != "") and (publishedkey != "")
@@ -115,7 +115,7 @@ async def testdkimpublishing(candidate, dnsentry):
     return equals
 
 
-async def check_dkimpublishing(dkimpath):
+async def check_dkimpublishing(dkimpath: str) -> tuple[list[list[str]], list[list[str]]]:
     candidates = []
     for item in os.listdir(dkimpath):
         fullname = os.path.join(dkimpath, item)
@@ -151,7 +151,7 @@ async def check_dkimpublishing(dkimpath):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-k", "--dkimpath", dest="dkimpath", default="", help="path where the dkim keys are stored")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -159,7 +159,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)

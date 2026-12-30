@@ -12,22 +12,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -41,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,11 +50,11 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def get_fail2ban_client_path():
+def get_fail2ban_client_path() -> str:
     return "/usr/bin/fail2ban-client"
 
 
-async def run_cmdline(cmdline):
+async def run_cmdline(cmdline: list) -> str | None:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -73,29 +73,29 @@ async def run_cmdline(cmdline):
         else:
             return output
     except Exception as e:
-        infosmg("exception - " + str(e))
+        infomsg("exception - " + str(e))
     return None
 
 
-async def check_fail2ban_status(max_retries=5, delay=1):
+async def check_fail2ban_status(max_retries: int, delay: int) -> bool:
     cmdline = [get_fail2ban_client_path(), "ping"]
     for attempt in range(max_retries):
-        infomsg(f"Running command (Attempt {attempt + 1}/{max_retries}): {cmdline}")
+        infomsg("Running command (Attempt " + str(attempt + 1) + "/" + str(max_retries) + "): " + str(cmdline))
         output = await run_cmdline(cmdline)
-        infomsg(f"Fail2Ban server response: {output}")
+        infomsg("Fail2Ban server response: " + str(output))
         if output is not None and "Server replied: pong" in output:
             return True
         if attempt < max_retries - 1:
-            infomsg(f"Fail2Ban not ready (output was None or missing pong). Retrying in {delay} seconds...")
+            infomsg("Fail2Ban not ready (output was None or missing pong). Retrying in " + str(delay) + " seconds...")
             await asyncio.sleep(delay)
     return False
 
 
-async def get_jail_list():
+async def get_jail_list() -> list | None:
     cmdline = [get_fail2ban_client_path(), "status"]
     infomsg("Running command: " + str(cmdline))
     output = await run_cmdline(cmdline)
-    if output != None:
+    if output is not None:
         for line in output.splitlines():
             if "Jail list:" in line:
                 jail_list = [jail.strip() for jail in line.split("Jail list:")[-1].strip().split(",")]
@@ -104,11 +104,11 @@ async def get_jail_list():
     return None
 
 
-async def get_banned_ips(jail_name):
+async def get_banned_ips(jail_name: str) -> list | None:
     cmdline = [get_fail2ban_client_path(), "status", jail_name]
     infomsg("Running command: " + str(cmdline))
     output = await run_cmdline(cmdline)
-    if output != None:
+    if output is not None:
         for line in output.splitlines():
             if "Banned IP list:" in line:
                 banned_ips = [ip.strip() for ip in line.split("Banned IP list:")[-1].strip().split()]
@@ -117,7 +117,7 @@ async def get_banned_ips(jail_name):
     return None
 
 
-def is_ipv6(ip):
+def is_ipv6(ip: str) -> bool:
     try:
         ip_obj = ipaddress.ip_address(ip)
         return isinstance(ip_obj, ipaddress.IPv6Address)
@@ -125,7 +125,7 @@ def is_ipv6(ip):
         return False
 
 
-async def get_city_country(ip_address):
+async def get_city_country(ip_address: str) -> tuple:
     if is_ipv6(ip_address):
         database = "/usr/share/GeoIP/GeoIPv6.dat"
     else:
@@ -143,7 +143,7 @@ async def get_city_country(ip_address):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-j", "--jail", dest="jail", help="Specify a specific jail to check.")
     parser.add_argument("-w", "--warning", dest="warning", default="1", help="Warning threshold for banned IPs.")
@@ -153,7 +153,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -172,13 +172,13 @@ async def main(forcedargs=None):
         jails = await get_jail_list()
 
     error_count = 0
-    if jails == None:
+    if jails is None:
         exitnagios("CRITICAL", "Unable to retrieve the jail list.")
     else:
         dict_banned = {}
         for jail_name in jails:
             banned_ips = await get_banned_ips(jail_name)
-            if banned_ips != None:
+            if banned_ips is not None:
                 infomsg("Jail " + jail_name + " has " + str(len(banned_ips)) + " banned IP(s): " + ", ".join(banned_ips))
                 for banned_ip in banned_ips:
                     if banned_ip not in dict_banned.keys():

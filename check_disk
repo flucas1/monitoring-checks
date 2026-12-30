@@ -17,22 +17,22 @@ import sys
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -46,7 +46,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -126,7 +126,7 @@ REMOTE_FS_TYPES = {
 level_of_detail = MP_DETAIL_ALL
 
 
-def humanize_byte_value(value, si=False):
+def humanize_byte_value(value: int, si: bool) -> str:
     base = 1000.0 if si else 1024.0
     units = ["B", "kB", "MB", "GB", "TB", "PB", "EB"] if si else ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
     val = float(value)
@@ -139,11 +139,11 @@ def humanize_byte_value(value, si=False):
     return str(int(value)) + "B"
 
 
-def get_unit_string(unit):
+def get_unit_string(unit: int) -> str:
     return UNIT_LABELS.get(unit, "MiB")
 
 
-def create_range(start=0.0, end=0.0, start_infinity=False, end_infinity=False, alert_on_inside_range=False):
+def create_range(start: float = 0.0, end: float = 0.0, start_infinity: bool = False, end_infinity: bool = False, alert_on_inside_range: bool = False) -> dict:
     return {
         "start": start,
         "end": end,
@@ -153,7 +153,7 @@ def create_range(start=0.0, end=0.0, start_infinity=False, end_infinity=False, a
     }
 
 
-def check_range(rng, value):
+def check_range(rng: dict, value: float) -> bool:
     if rng["alert_on_inside_range"]:
         lower_ok = True if rng["start_infinity"] else value >= rng["start"]
         upper_ok = True if rng["end_infinity"] else value <= rng["end"]
@@ -164,7 +164,7 @@ def check_range(rng, value):
         return lower_bad or upper_bad
 
 
-def multiply_range(rng, factor):
+def multiply_range(rng: dict, factor: float) -> dict:
     new_start = rng["start"] if rng["start_infinity"] else rng["start"] * factor
     new_end = rng["end"] if rng["end_infinity"] else rng["end"] * factor
     return create_range(
@@ -176,7 +176,7 @@ def multiply_range(rng, factor):
     )
 
 
-def range_to_string(rng):
+def range_to_string(rng: dict) -> str:
     prefix = "@" if rng["alert_on_inside_range"] else ""
     if rng["start_infinity"] and rng["end_infinity"]:
         return prefix + "~:"
@@ -192,7 +192,7 @@ def range_to_string(rng):
         return prefix + ("%g" % rng["start"]) + ":" + ("%g" % rng["end"])
 
 
-def parse_range_string(range_str):
+def parse_range_string(range_str: str) -> dict | None:
     if not range_str:
         return None
     s = range_str.strip()
@@ -236,7 +236,7 @@ def parse_range_string(range_str):
     return create_range(start=start_val, end=end_val, start_infinity=start_inf, end_infinity=end_inf, alert_on_inside_range=alert_inside)
 
 
-def create_thresholds(warning=None, critical=None, warning_is_set=False, critical_is_set=False):
+def create_thresholds(warning: dict | None = None, critical: dict | None = None, warning_is_set: bool = False, critical_is_set: bool = False) -> dict:
     return {
         "warning": warning,
         "critical": critical,
@@ -245,17 +245,17 @@ def create_thresholds(warning=None, critical=None, warning_is_set=False, critica
     }
 
 
-def set_warn_threshold(thresholds, rng):
+def set_warn_threshold(thresholds: dict, rng: dict) -> None:
     thresholds["warning"] = rng
     thresholds["warning_is_set"] = True
 
 
-def set_crit_threshold(thresholds, rng):
+def set_crit_threshold(thresholds: dict, rng: dict) -> None:
     thresholds["critical"] = rng
     thresholds["critical_is_set"] = True
 
 
-def create_perfdata(label="", value=0.0, uom="", thresholds=None, min_val=None, max_val=None):
+def create_perfdata(label: str = "", value: float = 0.0, uom: str = "", thresholds: dict | None = None, min_val: float | None = None, max_val: float | None = None) -> dict:
     return {
         "label": label,
         "value": value,
@@ -266,7 +266,7 @@ def create_perfdata(label="", value=0.0, uom="", thresholds=None, min_val=None, 
     }
 
 
-def get_perfdata_status(pd):
+def get_perfdata_status(pd: dict) -> int:
     th = pd["thresholds"]
     if th["critical_is_set"] and check_range(th["critical"], pd["value"]):
         return STATE_CRITICAL
@@ -275,7 +275,7 @@ def get_perfdata_status(pd):
     return STATE_OK
 
 
-def format_perfdata(pd):
+def format_perfdata(pd: dict) -> str:
     label = pd["label"]
     lbl = "\"" + label + "\"" if any(c in label for c in " =;\"'") else label
     val_str = ("%g" % pd["value"]) + pd["uom"]
@@ -287,7 +287,7 @@ def format_perfdata(pd):
     return lbl + "=" + val_str + ";" + warn_str + ";" + crit_str + ";" + min_str + ";" + max_str
 
 
-def create_subcheck(output="", state=STATE_UNKNOWN, perfdata=None, subchecks=None):
+def create_subcheck(output: str = "", state: int = STATE_UNKNOWN, perfdata: list | None = None, subchecks: list | None = None) -> dict:
     return {
         "output": output,
         "state": state,
@@ -296,7 +296,7 @@ def create_subcheck(output="", state=STATE_UNKNOWN, perfdata=None, subchecks=Non
     }
 
 
-def get_subcheck_effective_state(sc):
+def get_subcheck_effective_state(sc: dict) -> int:
     if not sc["subchecks"]:
         return sc["state"]
     st = STATE_OK
@@ -311,21 +311,21 @@ def get_subcheck_effective_state(sc):
     return st
 
 
-def collect_subcheck_perfdata(sc):
+def collect_subcheck_perfdata(sc: dict) -> list:
     pds = list(sc["perfdata"])
     for sub in sc["subchecks"]:
         pds.extend(collect_subcheck_perfdata(sub))
     return pds
 
 
-def create_check(ok_summary="OK", subchecks=None):
+def create_check(ok_summary: str = "OK", subchecks: list | None = None) -> dict:
     return {
         "ok_summary": ok_summary,
         "subchecks": subchecks if subchecks is not None else [],
     }
 
 
-def get_overall_check_state(check):
+def get_overall_check_state(check: dict) -> int:
     if not check["subchecks"]:
         return STATE_UNKNOWN
     overall = STATE_OK
@@ -340,7 +340,7 @@ def get_overall_check_state(check):
     return overall
 
 
-def mp_exit(overall):
+def mp_exit(overall: dict) -> None:
     state = get_overall_check_state(overall)
     state_names = {
         STATE_OK: "OK",
@@ -378,7 +378,7 @@ def mp_exit(overall):
         # exitnagios(state_str, detail_text)
 
 
-def create_mount_entry(me_devname, me_mountdir, me_type, me_dummy=False, me_remote=False):
+def create_mount_entry(me_devname: str, me_mountdir: str, me_type: str, me_dummy: bool = False, me_remote: bool = False) -> dict:
     return {
         "me_devname": me_devname,
         "me_mountdir": me_mountdir,
@@ -388,7 +388,7 @@ def create_mount_entry(me_devname, me_mountdir, me_type, me_dummy=False, me_remo
     }
 
 
-def create_parameter_list_elem(name, best_match=None, group=None):
+def create_parameter_list_elem(name: str, best_match: dict | None = None, group: str | None = None) -> dict:
     return {
         "name": name,
         "best_match": best_match,
@@ -406,7 +406,7 @@ def create_parameter_list_elem(name, best_match=None, group=None):
     }
 
 
-def create_measurement_unit(name, filesystem_type="", is_group=False, used_bytes=0, free_bytes=0, total_bytes=0, inodes_free=0, inodes_used=0, inodes_total=0, freespace_bytes_thresholds=None, freespace_percent_thresholds=None, freeinodes_percent_thresholds=None):
+def create_measurement_unit(name: str, filesystem_type: str = "", is_group: bool = False, used_bytes: int = 0, free_bytes: int = 0, total_bytes: int = 0, inodes_free: int = 0, inodes_used: int = 0, inodes_total: int = 0, freespace_bytes_thresholds: dict | None = None, freespace_percent_thresholds: dict | None = None, freeinodes_percent_thresholds: dict | None = None) -> dict:
     return {
         "name": name,
         "filesystem_type": filesystem_type,
@@ -423,7 +423,7 @@ def create_measurement_unit(name, filesystem_type="", is_group=False, used_bytes
     }
 
 
-def create_check_disk_config():
+def create_check_disk_config() -> dict:
     return {
         "mount_list": [],
         "path_select_list": [],
@@ -444,7 +444,7 @@ def create_check_disk_config():
     }
 
 
-async def read_file_system_list():
+async def read_file_system_list() -> list:
     mounts = []
     if os.path.exists("/proc/mounts"):
         try:
@@ -479,7 +479,7 @@ async def read_file_system_list():
     return mounts
 
 
-def set_best_match(path_select_list, mount_list, exact_match):
+def set_best_match(path_select_list: list, mount_list: list, exact_match: bool) -> None:
     for elem in path_select_list:
         best = None
         best_len = -1
@@ -500,24 +500,24 @@ def set_best_match(path_select_list, mount_list, exact_match):
         elem["best_match"] = best
 
 
-def find_path_elem(path_select_list, name):
+def find_path_elem(path_select_list: list, name: str) -> dict | None:
     for elem in path_select_list:
         if elem["name"] == name:
             return elem
     return None
 
 
-def regex_match_mount_entry(me, pattern):
+def regex_match_mount_entry(me: dict, pattern: re.Pattern) -> bool:
     return bool(pattern.search(me["me_devname"]) or pattern.search(me["me_mountdir"]))
 
 
-def calculate_percent(value, total):
+def calculate_percent(value: int, total: int) -> float:
     if total != 0:
         return (float(value) / float(total)) * 100.0
     return -1.0
 
 
-def is_integer(val):
+def is_integer(val: str) -> bool:
     try:
         int(val)
         return True
@@ -525,14 +525,14 @@ def is_integer(val):
         return False
 
 
-def is_intnonneg(val):
+def is_intnonneg(val: str) -> bool:
     try:
         return int(val) >= 0
     except (ValueError, TypeError):
         return False
 
 
-def is_numeric(val):
+def is_numeric(val: str) -> bool:
     if not val:
         return False
     s = val.lstrip("@")
@@ -542,7 +542,7 @@ def is_numeric(val):
     return _is_float(s)
 
 
-def _is_float(s):
+def _is_float(s: str) -> bool:
     try:
         val = float(s)
         return not math.isnan(val)
@@ -550,14 +550,14 @@ def _is_float(s):
         return False
 
 
-def is_percentage_expression(val):
+def is_percentage_expression(val: str) -> bool:
     if not val or "%" not in val:
         return False
     cleaned = val.replace("%", "")
     return is_numeric(cleaned)
 
 
-def set_all_thresholds(path, warn_freespace_units, crit_freespace_units, warn_freespace_percent, crit_freespace_percent, warn_freeinodes_percent, crit_freeinodes_percent):
+def set_all_thresholds(path: dict, warn_freespace_units: str | None, crit_freespace_units: str | None, warn_freespace_percent: str | None, crit_freespace_percent: str | None, warn_freeinodes_percent: str | None, crit_freeinodes_percent: str | None) -> None:
     if warn_freespace_units:
         rng = parse_range_string(warn_freespace_units)
         if rng:
@@ -601,7 +601,7 @@ def set_all_thresholds(path, warn_freespace_units, crit_freespace_units, warn_fr
             set_crit_threshold(path["freeinodes_percent"], rng)
 
 
-def stat_path(parameters, ignore_missing):
+def stat_path(parameters: dict, ignore_missing: bool) -> bool:
     infomsg("calling stat on " + parameters["name"])
     try:
         os.stat(parameters["name"])
@@ -613,7 +613,7 @@ def stat_path(parameters, ignore_missing):
     return True
 
 
-def get_path_stats(parameters, st, freespace_ignore_reserved):
+def get_path_stats(parameters: dict, st: os.statvfs_result, freespace_ignore_reserved: bool) -> dict:
     blocksize = st.f_frsize if st.f_frsize else st.f_bsize
     blocks = st.f_blocks
     bfree = st.f_bfree
@@ -648,7 +648,7 @@ def get_path_stats(parameters, st, freespace_ignore_reserved):
     return parameters
 
 
-def create_measurement_unit_from_filesystem(fs, display_mntp):
+def create_measurement_unit_from_filesystem(fs: dict, display_mntp: bool) -> dict:
     name = fs["best_match"]["me_devname"] if display_mntp else fs["best_match"]["me_mountdir"]
     return create_measurement_unit(
         name=name,
@@ -666,7 +666,7 @@ def create_measurement_unit_from_filesystem(fs, display_mntp):
     )
 
 
-def add_filesystem_to_measurement_unit(unit, fs):
+def add_filesystem_to_measurement_unit(unit: dict, fs: dict) -> dict:
     unit["used_bytes"] += fs["used_bytes"]
     unit["free_bytes"] += fs["free_bytes"]
     unit["total_bytes"] += fs["total_bytes"]
@@ -676,7 +676,7 @@ def add_filesystem_to_measurement_unit(unit, fs):
     return unit
 
 
-def _invert_free_range_to_used(rng, total_bytes):
+def _invert_free_range_to_used(rng: dict, total_bytes: float) -> dict:
     new_start = 0.0 if rng["end_infinity"] else max(0.0, total_bytes - rng["end"])
     new_end = total_bytes if rng["start_infinity"] else max(0.0, total_bytes - rng["start"])
     return create_range(
@@ -688,7 +688,7 @@ def _invert_free_range_to_used(rng, total_bytes):
     )
 
 
-def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
+def evaluate_filesystem(measurement_unit: dict, display_inodes_perfdata: bool, unit: int | None) -> dict:
     result = create_subcheck(state=STATE_UNKNOWN)
     result["output"] = measurement_unit["name"]
 
@@ -812,7 +812,7 @@ def evaluate_filesystem(measurement_unit, display_inodes_perfdata, unit):
     return result
 
 
-def build_config(args, mount_list=None):
+def build_config(args: argparse.Namespace, mount_list: list | None = None) -> dict:
     config = create_check_disk_config()
     if mount_list is not None:
         config["mount_list"] = mount_list
@@ -1097,14 +1097,14 @@ def build_config(args, mount_list=None):
     return config
 
 
-def _timeout_handler(signum, frame):
+def _timeout_handler(signum: int, frame: object) -> None:
     exitnagios("CRITICAL", "DISK CRITICAL - Plugin timed out")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Nagios disk check plugin")
     parser.add_argument("-w", "--warning", default=None, help="Warning threshold")
     parser.add_argument("-c", "--critical", default=None, help="Critical threshold")
@@ -1146,7 +1146,7 @@ def parse_args(forcedargs=None):
     return parser.parse_args()
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     global level_of_detail
 
     args = parse_args(forcedargs)

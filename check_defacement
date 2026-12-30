@@ -12,22 +12,22 @@ import aiohttp
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug() is True:
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -41,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol):
+def get_connector(protocol: str) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -59,7 +59,7 @@ def get_connector(protocol):
         return aiohttp.TCPConnector()
 
 
-async def dodefacementcheck(url, ignore, excludelist, keywordlist, protocol, session):
+async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordlist: list, session: aiohttp.ClientSession) -> None:
     try:
         async with session.get(url) as resp:
             text = await resp.text()
@@ -111,7 +111,7 @@ async def dodefacementcheck(url, ignore, excludelist, keywordlist, protocol, ses
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -125,7 +125,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -162,7 +162,7 @@ async def main(forcedargs=None):
     client_timeout = aiohttp.ClientTimeout(total=2)
     connector = get_connector(protocol)
     async with aiohttp.ClientSession(timeout=client_timeout, connector=connector) as session:
-        await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, args.protocol, session)
+        await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
 
 
 # -------------------------------------------------------------------------------

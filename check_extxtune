@@ -10,22 +10,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,7 +39,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -48,16 +48,16 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def extractlinevalue(line, test):
+def extractlinevalue(line: str, test: str) -> str | None:
     result = None
     infomsg(line)
     if line.startswith(test):
         result = line[len(test):].strip()
-    infomsg(result)
+    infomsg(str(result))
     return result
 
 
-async def checktune(partition, mountcount, mountperiod):
+async def checktune(partition: str, mountcount: int, mountperiod: int) -> bool:
     cmdline = ["/usr/sbin/dumpe2fs", "-h", partition]
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -85,8 +85,8 @@ async def checktune(partition, mountcount, mountperiod):
         if testinterval is not None:
             currentperiod = testinterval.split()[0]
 
-    infomsg(currentcount)
-    infomsg(currentperiod)
+    infomsg(str(currentcount))
+    infomsg(str(currentperiod))
 
     validcount = str(currentcount) == str(mountcount)
     validperiod = str(currentperiod) == str(mountperiod)
@@ -96,7 +96,7 @@ async def checktune(partition, mountcount, mountperiod):
     return result
 
 
-async def doexttunecall(mountcount, mountperiod):
+async def doexttunecall(mountcount: int, mountperiod: int) -> None:
     cmdline = ["/usr/bin/findmnt", "--real", "--types=ext2,ext3,ext4", "--noheadings", "--list", "--uniq", "--nofsroot", "--notruncate", "--output=SOURCE"]
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -115,7 +115,7 @@ async def doexttunecall(mountcount, mountperiod):
             test = line.strip()
             if test not in filesystems:
                 filesystems.append(test)
-        infomsg(filesystems)
+        infomsg(str(filesystems))
 
         issues = []
         for partition in filesystems:
@@ -134,14 +134,14 @@ async def doexttunecall(mountcount, mountperiod):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

@@ -14,22 +14,22 @@ import nodriver
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -43,7 +43,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -52,7 +52,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def generatedriver(proxy):
+async def generatedriver(proxy: str) -> nodriver.Browser:
     browserargs = []
     # browserargs.append("--incognito")
     # browserargs.append("--enable-features=EphemeralGuestProfilesOnStartup")
@@ -80,7 +80,7 @@ async def generatedriver(proxy):
     return driver
 
 
-async def get_html_source(page):
+async def get_html_source(page: nodriver.Tab) -> str:
     js = """
     (() => {
         return document.documentElement.outerHTML;
@@ -91,7 +91,7 @@ async def get_html_source(page):
     return html
 
 
-async def get_page_title(page):
+async def get_page_title(page: nodriver.Tab) -> str:
     js = """
     (() => {
         return document.title;
@@ -102,7 +102,7 @@ async def get_page_title(page):
     return title
 
 
-async def check_page_loaded(page):
+async def check_page_loaded(page: nodriver.Tab) -> bool:
     js = """
     (() => {
         return document.readyState;
@@ -115,7 +115,7 @@ async def check_page_loaded(page):
     return result
 
 
-async def wait_page_loaded(page):
+async def wait_page_loaded(page: nodriver.Tab) -> None:
     timestamp = time.monotonic()
     while True:
         loaded = await check_page_loaded(page)
@@ -129,7 +129,7 @@ async def wait_page_loaded(page):
 # -------------------------------------------------------------------------------
 
 
-async def tryfindbyid(page, idname):
+async def tryfindbyid(page: nodriver.Tab, idname: str) -> list:
     result = []
     try:
         result = await page.select_all("#" + idname)
@@ -138,7 +138,7 @@ async def tryfindbyid(page, idname):
     return result
 
 
-async def tryfindbytagname(page, tagname):
+async def tryfindbytagname(page: nodriver.Tab, tagname: str) -> list:
     result = []
     try:
         result = await page.select_all(tagname)
@@ -150,7 +150,7 @@ async def tryfindbytagname(page, tagname):
 # -------------------------------------------------------------------------------
 
 
-async def resolverecord(protocol, hostname):
+async def resolverecord(protocol: str, hostname: str) -> list:
     result = []
     try:
         record = None
@@ -168,7 +168,7 @@ async def resolverecord(protocol, hostname):
     return result
 
 
-async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
+async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
     page = None
     try:
         ips = await resolverecord(protocol, hostname)
@@ -264,7 +264,7 @@ async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
                 if listed.lower() == "yes":
                     if provider in ignorelist:
                         infomsg("ignoring " + provider)
-                        ignored.apped(provider)
+                        ignored.append(provider)
                     else:
                         infomsg("adding " + provider)
                         issues.append(provider)
@@ -278,11 +278,12 @@ async def dodnscheckercall(protocol, hostname, ignorelist, tolerance, proxy):
 
     except Exception as e:
         if page is not None:
-            infomsg(get_html_source(page))
+            source = await get_html_source(page)
+            infomsg(source)
         exitnagios("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def domailmeteorcall(protocol, hostname, ignorelist, tolerance, proxy):
+async def domailmeteorcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
@@ -327,7 +328,7 @@ async def domailmeteorcall(protocol, hostname, ignorelist, tolerance, proxy):
         exitnagios("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doblacklistcheckercall(protocol, hostname, ignorelist, tolerance, proxy):
+async def doblacklistcheckercall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
@@ -372,7 +373,7 @@ async def doblacklistcheckercall(protocol, hostname, ignorelist, tolerance, prox
         exitnagios("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def dodnsblcall(protocol, hostname, ignorelist, tolerance, proxy):
+async def dodnsblcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
@@ -417,7 +418,7 @@ async def dodnsblcall(protocol, hostname, ignorelist, tolerance, proxy):
         exitnagios("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy):
+async def domxtoolboxcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
@@ -525,7 +526,7 @@ async def domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy):
         exitnagios("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doemailblacklistscall(protocol, hostname, ignorelist, tolerance, proxy):
+async def doemailblacklistscall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
     result = await domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy)
     return result
 
@@ -533,7 +534,7 @@ async def doemailblacklistscall(protocol, hostname, ignorelist, tolerance, proxy
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -547,7 +548,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

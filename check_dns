@@ -23,22 +23,22 @@ import time
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -52,7 +52,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(exitinfo):
+def exitnagios(exitinfo: dict) -> None:
     status = exitinfo["status"]
     message = exitinfo["message"]
     exitcode = mapstatustoexitcode(status)
@@ -60,7 +60,7 @@ def exitnagios(exitinfo):
     sys.exit(exitcode)
 
 
-def build_exitinfo(status, message):
+def build_exitinfo(status: str, message: str) -> dict:
     exitinfo = {}
     exitinfo["status"] = status
     exitinfo["message"] = message
@@ -69,7 +69,7 @@ def build_exitinfo(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def resolvewithretries(customresolver, zone, field, useTcp, retries=3):
+async def resolvewithretries(customresolver: dns.asyncresolver.Resolver, zone: str, field: str, useTcp: bool, retries: int = 3) -> list:
     responses = None
     # [] means that the record does not exists
     # None means error contacting the server
@@ -96,14 +96,14 @@ async def resolvewithretries(customresolver, zone, field, useTcp, retries=3):
     return responses
 
 
-def build_name(entry, zone):
+def build_name(entry: str, zone: str) -> str:
     if entry.endswith("."):
         return entry[0:-1]
     else:
         return entry + "." + zone
 
 
-async def get_address(protocol, serverinfo):
+async def get_address(protocol: str, serverinfo: str) -> str:
     infomsg("get_address using " + protocol + " for " + str(serverinfo))
 
     parts = serverinfo.split("@")
@@ -159,7 +159,7 @@ async def get_address(protocol, serverinfo):
     return result
 
 
-async def get_zone(useTcp, addressinfo, timeoutvalue, zone):
+async def get_zone(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> str:
     parts = addressinfo.split("@")
     address = parts[0]
     # Map your boolean to the new enum
@@ -193,7 +193,7 @@ async def get_zone(useTcp, addressinfo, timeoutvalue, zone):
     return text
 
 
-async def get_mname(useTcp, addressinfo, timeoutvalue, zone):
+async def get_mname(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> str:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "SOA", useTcp, retries=9)
     if responses is None or len(responses) == 0:
@@ -202,7 +202,7 @@ async def get_mname(useTcp, addressinfo, timeoutvalue, zone):
         return (responses[0]).mname.to_text()
 
 
-async def get_serial(useTcp, addressinfo, timeoutvalue, zone):
+async def get_serial(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> int:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "SOA", useTcp)
     if responses is None or len(responses) == 0:
@@ -211,7 +211,7 @@ async def get_serial(useTcp, addressinfo, timeoutvalue, zone):
         return (responses[0]).serial
 
 
-async def get_retry(useTcp, addressinfo, timeoutvalue, zone):
+async def get_retry(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> int:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "SOA", useTcp)
     if responses is None or len(responses) == 0:
@@ -220,7 +220,7 @@ async def get_retry(useTcp, addressinfo, timeoutvalue, zone):
         return (responses[0]).retry
 
 
-async def get_ns(useTcp, addressinfo, timeoutvalue, zone):
+async def get_ns(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> list:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "NS", useTcp)
     if responses is None:
@@ -235,7 +235,7 @@ async def get_ns(useTcp, addressinfo, timeoutvalue, zone):
         return result
 
 
-async def get_records(useTcp, addressinfo, timeoutvalue, record, kind):
+async def get_records(useTcp: bool, addressinfo: str, timeoutvalue: int, record: str, kind: str) -> str:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, record, kind, useTcp)
     if responses is None:
@@ -257,7 +257,7 @@ async def get_records(useTcp, addressinfo, timeoutvalue, record, kind):
         return result
 
 
-async def get_query(useTcp, protocol, addressinfo, timeoutvalue, entry):
+async def get_query(useTcp: bool, protocol: str, addressinfo: str, timeoutvalue: int, entry: str) -> str:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     canonical_name = entry
     counter = 0
@@ -309,7 +309,7 @@ async def get_query(useTcp, protocol, addressinfo, timeoutvalue, entry):
         return result
 
 
-async def get_resolver(addressinfo, timeoutvalue):
+async def get_resolver(addressinfo: str, timeoutvalue: int) -> dns.asyncresolver.Resolver:
     parts = addressinfo.split("@")
     address = parts[0]
     if len(parts) > 1:
@@ -329,7 +329,7 @@ async def get_resolver(addressinfo, timeoutvalue):
 # -------------------------------------------------------------------------------
 
 
-async def check_record(useTcp, protocol, server, timeoutvalue, timeoutstatus, authoritative, record, kind, expected, alternativeslogic, recmissingwarn, recmissingcrit, recmincountwarn, recmincountcrit):
+async def check_record(useTcp: bool, protocol: str, server: str, timeoutvalue: int, timeoutstatus: str, authoritative: bool, record: str, kind: str, expected: str, alternativeslogic: bool, recmissingwarn: int, recmissingcrit: int, recmincountwarn: int, recmincountcrit: int) -> dict:
     addressinfo = ""
     try:
         addressinfo = await get_address(protocol, server)
@@ -400,7 +400,7 @@ async def check_record(useTcp, protocol, server, timeoutvalue, timeoutstatus, au
 # -------------------------------------------------------------------------------
 
 
-async def _check_single_ns_consistency(test, useTcp, protocol, addressinfo, timeoutvalue, zone, text_server):
+async def _check_single_ns_consistency(test: str, useTcp: bool, protocol: str, addressinfo: str, timeoutvalue: int, zone: str, text_server: str) -> tuple:
     try:
         querydata = await get_query(useTcp, protocol, addressinfo, timeoutvalue, build_name(test, zone))
         text_test = await get_zone(useTcp, querydata, timeoutvalue, zone)
@@ -414,7 +414,7 @@ async def _check_single_ns_consistency(test, useTcp, protocol, addressinfo, time
         return test, "error"
 
 
-async def check_consistency(useTcp, protocol, server, timeoutvalue, timeoutstatus, authoritative, zone, mincountwarn, mincountcrit):
+async def check_consistency(useTcp: bool, protocol: str, server: str, timeoutvalue: int, timeoutstatus: str, authoritative: bool, zone: str, mincountwarn: int, mincountcrit: int) -> dict:
     addressinfo = ""
     try:
         addressinfo = await get_address(protocol, server)
@@ -478,7 +478,7 @@ async def check_consistency(useTcp, protocol, server, timeoutvalue, timeoutstatu
         return build_exitinfo("CRITICAL", "error during check consistency - " + type(e).__name__ + " - " + str(e))
 
 
-async def _check_single_ns_serial(test, useTcp, protocol, addressinfo, timeoutvalue, zone):
+async def _check_single_ns_serial(test: str, useTcp: bool, protocol: str, addressinfo: str, timeoutvalue: int, zone: str) -> tuple:
     try:
         querydata = await get_query(useTcp, protocol, addressinfo, timeoutvalue, build_name(test, zone))
         serial_test = await get_serial(useTcp, querydata, timeoutvalue, zone)
@@ -489,7 +489,7 @@ async def _check_single_ns_serial(test, useTcp, protocol, addressinfo, timeoutva
         return test, "error", None
 
 
-async def check_serial(useTcp, protocol, server, timeoutvalue, timeoutstatus, authoritative, zone, tolerancewarn, tolerancecrit, mincountwarn, mincountcrit):
+async def check_serial(useTcp: bool, protocol: str, server: str, timeoutvalue: int, timeoutstatus: str, authoritative: bool, zone: str, tolerancewarn: int, tolerancecrit: int, mincountwarn: int, mincountcrit: int) -> dict:
     addressinfo = ""
     try:
         addressinfo = await get_address(protocol, server)
@@ -591,7 +591,7 @@ async def check_serial(useTcp, protocol, server, timeoutvalue, timeoutstatus, au
         return build_exitinfo("CRITICAL", "error during check serial - " + type(e).__name__ + " - " + str(e))
 
 
-async def check_transfer(useTcp, protocol, server, timeoutvalue, timeoutstatus, authoritative, zone):
+async def check_transfer(useTcp: bool, protocol: str, server: str, timeoutvalue: int, timeoutstatus: str, authoritative: bool, zone: str) -> dict:
     addressinfo = ""
     try:
         addressinfo = await get_address(protocol, server)
@@ -619,7 +619,7 @@ async def check_transfer(useTcp, protocol, server, timeoutvalue, timeoutstatus, 
         return build_exitinfo("CRITICAL", "error during check transfer - " + type(e).__name__ + " - " + str(e))
 
 
-async def check_zone(useTcp, protocol, server, timeoutvalue, timeoutstatus, authoritative, zone, consistency, serial, transfer, tolerancewarn, tolerancecrit, mincountwarn, mincountcrit):
+async def check_zone(useTcp: bool, protocol: str, server: str, timeoutvalue: int, timeoutstatus: str, authoritative: bool, zone: str, consistency: bool, serial: bool, transfer: bool, tolerancewarn: int, tolerancecrit: int, mincountwarn: int, mincountcrit: int) -> dict:
     if consistency:
         return await check_consistency(useTcp, protocol, server, timeoutvalue, timeoutstatus, authoritative, zone, mincountwarn, mincountcrit)
     elif serial:
@@ -632,7 +632,7 @@ async def check_zone(useTcp, protocol, server, timeoutvalue, timeoutstatus, auth
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -662,7 +662,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

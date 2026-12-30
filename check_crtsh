@@ -17,6 +17,7 @@ import socket
 import random
 import asyncio
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -24,22 +25,22 @@ import time
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -53,7 +54,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -95,8 +96,7 @@ async def ipv4_default_route_exists() -> bool:
 # -------------------------------------------------------------------------------
 
 
-async def load_json(mode, proxy, retries, timeoutvalue, item_url, apikey):
-
+async def load_json(mode: typing.Optional[str], proxy: typing.Optional[str], retries: int, timeoutvalue: int, item_url: str, apikey: str) -> typing.Tuple[typing.Optional[dict], bool]:
     headers = {
         "Authorization": "Bearer " + apikey,
         "Upgrade-Insecure-Requests": "1",
@@ -183,7 +183,7 @@ async def load_json(mode, proxy, retries, timeoutvalue, item_url, apikey):
     return object_json, too_many
 
 
-async def doctlogscall(mode, proxy, hostname, apikey, validcas, ignorecerts, timeoutvalue, retries):
+async def doctlogscall(mode: typing.Optional[str], proxy: typing.Optional[str], hostname: str, apikey: str, validcas: str, ignorecerts: str, timeoutvalue: int, retries: int) -> bool:
     if mode:
         mode = mode.lower()
     if mode not in ("ipv6", "ipv4", None):
@@ -234,7 +234,7 @@ async def doctlogscall(mode, proxy, hostname, apikey, validcas, ignorecerts, tim
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[list]) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="domain to check")
     parser.add_argument("-v", "--valid", dest="valid", default="", help="valid CA ids")
@@ -246,7 +246,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-def parse_and_validate_args(forcedargs=None):
+async def main(forcedargs: typing.Optional[list]) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -259,21 +259,14 @@ def parse_and_validate_args(forcedargs=None):
     timeout_value = int(parts[0])
     timeout_status = parts[1] if len(parts) > 1 else "WARNING"
 
-    return args, timeout_value, timeout_status
-
-
-async def main(forcedargs=None):
-    args, timeout_value, timeout_status = parse_and_validate_args(forcedargs)
-    proxies = []
-
     start = time.monotonic()
     too_many = await doctlogscall(None, None, args.hostname, args.apikey, args.valid, args.ignore, timeout_value, 5)
     duration = time.monotonic() - start
 
     if too_many:
-        exitnagios(timeout_status, f"too many certificates requests | found=0 duration={round(duration, 2)}")
+        exitnagios(timeout_status, "too many certificates requests | found=0 duration=" + str(round(duration, 2)))
     else:
-        exitnagios(timeout_status, f"cannot get certificates data | found=0 duration={round(duration, 2)}")
+        exitnagios(timeout_status, "cannot get certificates data | found=0 duration=" + str(round(duration, 2)))
 
 
 # -------------------------------------------------------------------------------
