@@ -48,10 +48,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doarpcall(exclusion: list[str]) -> None:
-    infomsg(str(exclusion))
-
-    cmdline = ["/usr/bin/ip", "neighbour", "show"]
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     infomsg(str(cmdline))
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -63,6 +60,14 @@ async def doarpcall(exclusion: list[str]) -> None:
     stderrtext = stderr.decode("utf-8").strip() if stderr else ""
     infomsg(stderrtext)
     exitcode = process.returncode
+    return exitcode, output, stderrtext
+
+
+async def doarpcall(exclusion: list[str]) -> None:
+    infomsg(str(exclusion))
+
+    cmdline = ["/usr/bin/ip", "neighbour", "show"]
+    exitcode, output, stderrtext = await run_cmd(cmdline)
     if exitcode != 0:
         exitnagios("CRITICAL", "cannot read ARP table | total_v6=-1 total_v4=-1 duplicated_v6=-1 duplicated_v4=-1")
 
