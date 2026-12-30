@@ -59,7 +59,7 @@ MEDIUM_PATTERN = re.compile(r"[( ]medium urgency[), ]")
 HIGH_PATTERN = re.compile(r"[( ]high urgency[), ]")
 
 
-async def run_command(cmdline: typing.List[str], env: typing.Optional[typing.Dict[str, str]] = None) -> typing.Tuple[int, str, str]:
+async def run_cmd(cmdline: typing.List[str], env: typing.Optional[typing.Dict[str, str]] = None) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -74,7 +74,7 @@ async def run_command(cmdline: typing.List[str], env: typing.Optional[typing.Dic
 async def get_default_suite() -> str:
     try:
         cmdline = ["/usr/bin/lsb_release", "-sc"]
-        returncode, stdout, stderr = await run_command(cmdline)
+        returncode, stdout, stderr = await run_cmd(cmdline)
     except FileNotFoundError as exc:
         exitnagios("UNKNOWN", "Could not determine Debian suite via lsb_release: " + str(exc))
 
@@ -121,7 +121,7 @@ async def run_debsecan(suite: str, proxy: typing.Optional[str]) -> str:
         env["http_proxy"] = proxy
         env["https_proxy"] = proxy
     cmdline = ["/usr/bin/debsecan", "--suite", suite, "--only-fixed"]
-    returncode, report_output, stderr_output = await run_command(cmdline, env=env)
+    returncode, report_output, stderr_output = await run_cmd(cmdline, env=env)
     if returncode != 0:
         infomsg("debsecan stderr: " + stderr_output.strip())
         exitnagios("UNKNOWN", "Problem executing debsecan. Check if your host is allowed to connect to the internet. If a proxy server should be used please export the http_proxy variable or pass -P.")

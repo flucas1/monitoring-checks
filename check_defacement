@@ -1,4 +1,4 @@
-#! /usr/bin/env python3
+#!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
 import sys
@@ -50,7 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol: str) -> aiohttp.TCPConnector:
+def get_connector(protocol: str = None) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
