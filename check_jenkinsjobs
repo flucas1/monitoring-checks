@@ -13,22 +13,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +42,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -51,7 +51,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def isvalidjob(jobspath, entry):
+async def isvalidjob(jobspath: str, entry: str) -> bool:
     infomsg("Checking for " + entry)
 
     permalinks = os.path.join(jobspath, entry, "builds", "permalinks")
@@ -81,7 +81,7 @@ async def isvalidjob(jobspath, entry):
         return isOK
 
 
-async def docheckjenkinsjobs(directory, critical):
+async def docheckjenkinsjobs(directory: str, critical: list) -> None:
     jobspath = os.path.join(directory, "jobs")
     if not os.path.isdir(jobspath):
         exitnagios("CRITICAL", "the jobs path " + directory + " does not exists")
@@ -115,7 +115,7 @@ async def docheckjenkinsjobs(directory, critical):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-r", "--directory", action="store", default="/var/lib/jenkins", help="path for the jenkins working folder")
     parser.add_argument("-c", "--critical", action="store", default="", help="jobs that will raise a critical")
@@ -124,7 +124,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

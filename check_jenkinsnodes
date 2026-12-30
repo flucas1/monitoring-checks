@@ -13,22 +13,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +42,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -51,7 +51,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def isvalidnode(nodespath, entry):
+async def isvalidnode(nodespath: str, entry: str) -> bool:
     configfile = os.path.join(nodespath, entry, "config.xml")
     if os.path.isfile(configfile) == False:
         return False
@@ -72,7 +72,7 @@ async def isvalidnode(nodespath, entry):
         return isOK
 
 
-async def docheckjenkinsnodes(directory, critical):
+async def docheckjenkinsnodes(directory: str, critical: list[str]) -> None:
     nodespath = os.path.join(directory, "nodes")
     if os.path.isdir(nodespath) == False:
         exitnagios("CRITICAL", "the nodes path " + nodespath + " does not exists")
@@ -86,7 +86,8 @@ async def docheckjenkinsnodes(directory, critical):
     issuesnodes = []
     alertsnodes = []
     for entry in listnodes:
-        if await isvalidnode(nodespath, entry) == False:
+        isvalid = await isvalidnode(nodespath, entry)
+        if isvalid == False:
             if entry in critical:
                 alertsnodes.append(entry)
             else:
@@ -106,7 +107,7 @@ async def docheckjenkinsnodes(directory, critical):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--directory", action="store", default="/var/lib/jenkins", help="path for the jenkins working folder")
     parser.add_argument("-c", "--critical", action="store", default="", help="nodes that will raise a critical")
@@ -115,7 +116,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)

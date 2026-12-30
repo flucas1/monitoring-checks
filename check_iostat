@@ -13,22 +13,22 @@ import os
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +42,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -51,7 +51,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def run_iostat(disk, extended, samples):
+async def run_iostat(disk: str, extended: bool, samples: str) -> list[str]:
     """Executes iostat asynchronously and returns the last line matching the disk."""
     cmdline = ["/usr/bin/iostat", "-k", "-d", "10", str(samples)]
     if extended:
@@ -82,7 +82,7 @@ async def run_iostat(disk, extended, samples):
         exitnagios("UNKNOWN", "Failed to run iostat command: " + str(e))
 
 
-def parse_thresholds(thresh_str, default_val=99999):
+def parse_thresholds(thresh_str: str, default_val: float = 99999) -> list[float]:
     """Parses comma-separated thresholds and pads them to 5 values."""
     if not thresh_str:
         return [default_val] * 5
@@ -90,7 +90,7 @@ def parse_thresholds(thresh_str, default_val=99999):
     parts = thresh_str.split(",")
     # Pad the list to ensure it has 5 elements for the comparisons
     while len(parts) < 5:
-        parts.append(default_val)
+        parts.append(str(default_val))
 
     return [float(p) for p in parts[:5]]
 
@@ -98,7 +98,7 @@ def parse_thresholds(thresh_str, default_val=99999):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-k", "--disk", dest="disk", default="sda", help="Device to be checked")
     parser.add_argument("-w", "--warning", dest="warning", default="", help="Warning levels")
@@ -113,7 +113,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
