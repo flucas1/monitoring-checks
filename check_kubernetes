@@ -12,22 +12,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -41,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def mostseverestatus(current, candidate):
+def mostseverestatus(current: str, candidate: str) -> str:
     if current == "":
         return candidate
     if current == "CRITICAL" or candidate == "CRITICAL":
@@ -65,7 +65,7 @@ def mostseverestatus(current, candidate):
         return "UNKNOWN"
 
 
-async def run_command(cmdline):
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -78,7 +78,7 @@ async def run_command(cmdline):
     return exitcode, output, errors
 
 
-async def generic_compare_columns(kubeconfig, namespace, resource, columns):
+async def generic_compare_columns(kubeconfig: str, namespace: str, resource: str, columns: list[int]) -> tuple[str, str, str]:
     status = ""
     message = ""
     perf = ""
@@ -86,7 +86,7 @@ async def generic_compare_columns(kubeconfig, namespace, resource, columns):
     try:
         cmdline = ["/usr/bin/kubectl", "get", resource, "--all-namespaces", "--kubeconfig", kubeconfig]
         # infomsg(" ".join(cmdline))
-        exitcode, output, errors = await run_command(cmdline)
+        exitcode, output, errors = await run_cmd(cmdline)
 
         if exitcode == 0:
             counterrors = 0
@@ -149,7 +149,7 @@ async def generic_compare_columns(kubeconfig, namespace, resource, columns):
     return status, message, perf
 
 
-async def test_kubernetes_version(kubeconfig):
+async def test_kubernetes_version(kubeconfig: str) -> tuple[str, str, str]:
     status = ""
     message = ""
     perf = ""
@@ -157,7 +157,7 @@ async def test_kubernetes_version(kubeconfig):
     try:
         cmdline = ["/usr/bin/kubectl", "version", "--kubeconfig", kubeconfig]
         # infomsg(" ".join(cmdline))
-        exitcode, output, errors = await run_command(cmdline)
+        exitcode, output, errors = await run_cmd(cmdline)
 
         if exitcode == 0:
             status = "OK"
@@ -175,7 +175,7 @@ async def test_kubernetes_version(kubeconfig):
     return status, message, perf
 
 
-async def test_kubernetes_nodes(kubeconfig):
+async def test_kubernetes_nodes(kubeconfig: str) -> tuple[str, str, str]:
     status = ""
     message = ""
     perf = ""
@@ -183,7 +183,7 @@ async def test_kubernetes_nodes(kubeconfig):
     try:
         cmdline = ["/usr/bin/kubectl", "get", "nodes", "--kubeconfig", kubeconfig]
         # infomsg(" ".join(cmdline))
-        exitcode, output, errors = await run_command(cmdline)
+        exitcode, output, errors = await run_cmd(cmdline)
 
         if exitcode == 0:
             lines = output.splitlines()
@@ -226,7 +226,7 @@ async def test_kubernetes_nodes(kubeconfig):
     return status, message, perf
 
 
-async def test_kubernetes_pods(kubeconfig, namespace):
+async def test_kubernetes_pods(kubeconfig: str, namespace: str) -> tuple[str, str, str]:
     status = ""
     message = ""
     perf = ""
@@ -234,7 +234,7 @@ async def test_kubernetes_pods(kubeconfig, namespace):
     try:
         cmdline = ["/usr/bin/kubectl", "get", "pods", "--all-namespaces", "--kubeconfig", kubeconfig]
         # infomsg(" ".join(cmdline))
-        exitcode, output, errors = await run_command(cmdline)
+        exitcode, output, errors = await run_cmd(cmdline)
 
         if exitcode == 0:
             lines = output.splitlines()
@@ -283,15 +283,15 @@ async def test_kubernetes_pods(kubeconfig, namespace):
     return status, message, perf
 
 
-async def test_kubernetes_replicasets(kubeconfig, namespace):
+async def test_kubernetes_replicasets(kubeconfig: str, namespace: str) -> tuple[str, str, str]:
     return await generic_compare_columns(kubeconfig, namespace, "replicasets", [2, 3, 4])
 
 
-async def test_kubernetes_daemonsets(kubeconfig, namespace):
+async def test_kubernetes_daemonsets(kubeconfig: str, namespace: str) -> tuple[str, str, str]:
     return await generic_compare_columns(kubeconfig, namespace, "daemonsets", [2, 3, 4, 5, 6])
 
 
-async def test_kubernetes_deployments(kubeconfig, namespace):
+async def test_kubernetes_deployments(kubeconfig: str, namespace: str) -> tuple[str, str, str]:
     return await generic_compare_columns(kubeconfig, namespace, "deployments", [2, 3, 4])
 
 
@@ -304,7 +304,7 @@ async def test_kubernetes_deployments(kubeconfig, namespace):
 # -------------------------------------------------------------------------------
 
 
-async def dokubernetescall(kubeconfig, namespace):
+async def dokubernetescall(kubeconfig: str, namespace: str) -> None:
     status = ""
     message = ""
     perf = ""
@@ -355,7 +355,7 @@ async def dokubernetescall(kubeconfig, namespace):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--mode", action="store", dest="mode", default="pipeline", help="choose one of: monitoring,pipeline")
     parser.add_argument("-k", "--kubeconfig", action="store", dest="kubeconfig", default="/etc/kubernetes/admin.conf", help="path to kubeconfig admin file")
@@ -365,7 +365,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

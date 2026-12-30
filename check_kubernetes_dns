@@ -12,22 +12,22 @@ import asyncssh
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -41,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def doremotecommand(protocol, hostname, timeoutvalue, remotecmdline, key, login, autoaccept):
+async def doremotecommand(protocol: str, hostname: str, timeoutvalue: int, remotecmdline: str, key: str, login: str, autoaccept: bool) -> str | None:
     exitmsg = None
 
     retries = 3
@@ -108,7 +108,7 @@ async def doremotecommand(protocol, hostname, timeoutvalue, remotecmdline, key, 
     return exitmsg
 
 
-async def run_dns_check(protocol, nodename, timeoutvalue, server, key, login, autoaccept, ip_version):
+async def run_dns_check(protocol: str, nodename: str, timeoutvalue: int, server: str, key: str, login: str, autoaccept: bool, ip_version: str) -> str | None:
     remotecmdline = "/usr/bin/nslookup www.google.com " + server
     output = await doremotecommand(protocol, nodename, timeoutvalue, remotecmdline, key, login, autoaccept)
     if output is None:
@@ -116,7 +116,7 @@ async def run_dns_check(protocol, nodename, timeoutvalue, server, key, login, au
     return None
 
 
-async def dokubernetesdnscheck(protocol, hostname, timeoutvalue, timeoutstatus, key, login, autoaccept):
+async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, key: str, login: str, autoaccept: bool) -> tuple[int, str, int]:
     serverv4 = None
     serverv6 = None
 
@@ -167,7 +167,7 @@ async def dokubernetesdnscheck(protocol, hostname, timeoutvalue, timeoutstatus, 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -182,7 +182,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
