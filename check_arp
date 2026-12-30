@@ -60,7 +60,8 @@ async def doarpcall(exclusion: list[str]) -> None:
     )
     stdout, stderr = await process.communicate()
     output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
+    stderrtext = stderr.decode("utf-8").strip() if stderr else ""
+    infomsg(stderrtext)
     exitcode = process.returncode
     if exitcode != 0:
         exitnagios("CRITICAL", "cannot read ARP table | total_v6=-1 total_v4=-1 duplicated_v6=-1 duplicated_v4=-1")
@@ -76,6 +77,7 @@ async def doarpcall(exclusion: list[str]) -> None:
                 value = parts[0].lower()
                 infomsg(key + " " + value)
 
+                parsed: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
                 try:
                     parsed = ipaddress.ip_address(value)
                 except Exception:
@@ -122,12 +124,13 @@ async def doarpcall(exclusion: list[str]) -> None:
     elif len(duplicated6) > 0:
         map6: dict[str, int] = {}
         for candidate6 in duplicated6:
+            basenetwork: str | None = None
             try:
                 basenetwork = str(ipaddress.ip_network(candidate6 + "/64", strict=False))
             except Exception:
                 basenetwork = None
             if basenetwork is not None:
-                if basenetwork not in map6.keys():
+                if basenetwork not in map6:
                     map6[basenetwork] = 1
                 else:
                     map6[basenetwork] = map6[basenetwork] + 1
@@ -138,9 +141,9 @@ async def doarpcall(exclusion: list[str]) -> None:
             elif count > 1:
                 iswarning = True
 
-    if iscritical == True:
+    if iscritical:
         exitnagios("CRITICAL", "duplicated ARP IPv4 entries " + str(duplicated4) + " - duplicated ARP IPv6 entries " + str(duplicated6) + " | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=" + str(len(duplicated6)) + " duplicated_v4=" + str(len(duplicated4)))
-    elif iswarning == True:
+    elif iswarning:
         exitnagios("WARNING", "duplicated ARP IPv4 entries " + str(duplicated4) + " - duplicated ARP IPv6 entries " + str(duplicated6) + " | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=" + str(len(duplicated6)) + " duplicated_v4=" + str(len(duplicated4)))
     else:
         exitnagios("OK", "ARP table looks normal | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=0 duplicated_v4=0")

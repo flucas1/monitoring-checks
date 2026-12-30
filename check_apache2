@@ -50,7 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol: str) -> aiohttp.TCPConnector:
+def get_connector(protocol: str | None) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -74,8 +74,10 @@ def check_threshold(value: str, warn: str, crit: str) -> int:
     return status
 
 
-async def fetch_status(protocol: str, url: str, username: str, password: str, verify: bool, timeout: int) -> tuple[int, str, str]:
-    headers = {"Authorization": aiohttp.encode_basic_auth(username, password)}
+async def fetch_status(protocol: str | None, url: str, username: str, password: str, verify: bool, timeout: int) -> tuple[int, str, str]:
+    headers = {}
+    if username:
+        headers["Authorization"] = aiohttp.encode_basic_auth(username, password)
     timeout_obj = aiohttp.ClientTimeout(total=timeout)
     connector = get_connector(protocol)
     async with aiohttp.ClientSession(headers=headers, timeout=timeout_obj, connector=connector) as session:
@@ -122,10 +124,12 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
+    if exclist > 1:
         exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
+    elif exclist < 1:
         exitnagios("CRITICAL", "no protocol selected")
+
+    infomsg("protocol: " + str(protocol))
 
     warnings_list = args.warning.split(",") if args.warning else []
     criticals = args.critical.split(",") if args.critical else []
@@ -145,8 +149,13 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     verify = not args.no_validate
 
+    infomsg("url: " + url)
+    infomsg("verify: " + str(verify))
+    infomsg("timeout: " + str(args.timeout))
+
     try:
         status_code, reason, content = await fetch_status(protocol, url, args.username, args.password, verify, args.timeout)
+        infomsg("http status: " + str(status_code) + " " + reason)
         if status_code >= 500:
             status_prefix = "CRITICAL" if args.unreachable else "UNKNOWN"
             exitnagios(status_prefix, reason)
@@ -190,6 +199,7 @@ async def main(forcedargs: list[str] | None = None) -> None:
         overall_status = max(overall_status, st)
         w_str = w if w else ""
         c_str = c if c else ""
+        infomsg("metric " + name + "=" + str(val) + uom + " warn=" + str(w_str) + " crit=" + str(c_str) + " status=" + str(st))
         perfdata.append(name + "=" + str(val) + uom + ";" + str(w_str) + ";" + str(c_str) + ";;")
 
     output = "OpenSlots:" + str(open_slots) + " BusyWorkers:" + str(busy_workers) + " IdleWorkers:" + str(idle_workers) + " ReqPerSec:" + str(req_per_sec) + " BytesPerSec:" + str(bytes_per_sec) + " BytesPerReq:" + str(bytes_per_req)
