@@ -10,22 +10,22 @@ import asyncio
 _candebug = False
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,7 +39,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -47,7 +47,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def doarpingcall(hostname, packets, timeout):
+async def doarpingcall(hostname: str, packets: int, timeout: int) -> None:
     cmdline = ["/usr/sbin/arping", "-C", str(packets), "-w", str(timeout), hostname]
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -73,7 +73,7 @@ async def doarpingcall(hostname, packets, timeout):
                     mac = parts[3]
                     if mac not in allmacs:
                         allmacs.append(mac)
-        infomsg(allmacs)
+        infomsg(str(allmacs))
 
         if len(allmacs) == 1:
             linems = alllines[-1]
@@ -90,7 +90,7 @@ async def doarpingcall(hostname, packets, timeout):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", action="store", help="target IP or hostname")
     parser.add_argument("-p", "--packets", action="store", type=int, default=5, help="number of pings")
@@ -100,7 +100,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
