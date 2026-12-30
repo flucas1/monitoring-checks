@@ -23,22 +23,22 @@ import dateutil.relativedelta
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -52,7 +52,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -61,7 +61,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol):
+def get_connector(protocol: str) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -70,7 +70,7 @@ def get_connector(protocol):
         return aiohttp.TCPConnector()
 
 
-def parse_iso8601(value, forward):
+def parse_iso8601(value: str, forward: bool) -> datetime.datetime:
     iso8601_duration_re = re.compile(r"""^P(?:(?:(\d+)Y)?
                         (?:(\d+)M)?
                         (?:(\d+)D)?
@@ -87,7 +87,7 @@ def parse_iso8601(value, forward):
     return dateutil.parser.parse(value, default=datetime.datetime(1, 1, 1))
 
 
-def split_threshold(value, level, convert):
+def split_threshold(value: str, level: str, convert: callable) -> tuple:
     if value in [None, "", ":"]:
         return (None, None)
     items = value.split(":")
@@ -101,7 +101,7 @@ def split_threshold(value, level, convert):
         exitnagios("CRITICAL", "invalid value passed as " + str(level) + " parameter: " + str(value))
 
 
-def check_limits(state, low, high, name, return_code):
+def check_limits(state: float, low: float, high: float, name: str, return_code: str) -> tuple:
     if low is not None and state < low:
         return (return_code, name + " state (" + str(state) + ") is less than " + str(low) + " | value=" + str(state))
     elif high is not None and state > high:
@@ -110,7 +110,7 @@ def check_limits(state, low, high, name, return_code):
         return (None, None)
 
 
-def build_thresholds(args):
+def build_thresholds(args: argparse.Namespace) -> dict:
     thresholds = {}
 
     thresholds["numeric_limits"] = args.number_warn is not None or args.number_crit is not None or args.number_unkn is not None
@@ -155,7 +155,7 @@ def build_thresholds(args):
     return thresholds
 
 
-def check_thresholds(thresholds, state, name):
+def check_thresholds(thresholds: dict, state: str, name: str) -> tuple:
     if thresholds.get("numeric_limits"):
         try:
             state_float = float(state.split()[0])
@@ -202,14 +202,14 @@ def check_thresholds(thresholds, state, name):
     return ("OK", name + " state within fallback situation: " + str(state) + " | value=" + str(state))
 
 
-async def check_item(object_json, thresholds):
+async def check_item(object_json: dict, thresholds: dict) -> tuple:
     if object_json["state"] in ("Uninitialized", "Undefined", "UNDEF", "NULL"):
         return ("WARNING", object_json["name"] + " is uninitialized.")
     else:
         return check_thresholds(thresholds, object_json["state"], object_json["name"])
 
 
-async def check_thing(object_json):
+async def check_thing(object_json: dict) -> tuple:
     status = object_json["statusInfo"]["status"]
     if status == "ONLINE":
         rc = "OK"
@@ -220,7 +220,7 @@ async def check_thing(object_json):
     return (rc, object_json["UID"] + " is " + status + ".")
 
 
-async def check_group(protocol, group_json, thresholds, args, timeoutstatus):
+async def check_group(protocol: str, group_json: dict, thresholds: dict, args: argparse.Namespace, timeoutstatus: str) -> tuple:
     final_rc = "OK"
     final_messages = []
     perfdata = ""
@@ -249,7 +249,7 @@ async def check_group(protocol, group_json, thresholds, args, timeoutstatus):
     return (final_rc, final_messages, perfdata)
 
 
-async def fetch_object(protocol, item_url, args, timeoutstatus):
+async def fetch_object(protocol: str, item_url: str, args: argparse.Namespace, timeoutstatus: str) -> dict:
     infomsg("# " + str(item_url))
 
     if args.exclude is True:
@@ -306,7 +306,7 @@ async def fetch_object(protocol, item_url, args, timeoutstatus):
     exitnagios(timeoutstatus, "exception fetching item data - Max retries exceeded.")
 
 
-async def readtextfile(file_path):
+async def readtextfile(file_path: str) -> list:
     async with aiofiles.open(file_path, mode="rb") as f:
         content = await f.read()
     return content.decode("utf-8").strip().splitlines()
@@ -315,7 +315,7 @@ async def readtextfile(file_path):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -345,7 +345,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
