@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import math
-import os
 import re
 import socket
 import struct
@@ -15,22 +14,22 @@ import sys
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -44,7 +43,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -100,23 +99,23 @@ PEER_INCLUDED = 0x04
 PEER_SYNCSOURCE = 0x06
 
 
-def li(flags):
+def li(flags: int) -> int:
     return (flags & LI_MASK) >> 6
 
 
-def vn(flags):
+def vn(flags: int) -> int:
     return (flags & VN_MASK) >> 3
 
 
-def mode(flags):
+def mode(flags: int) -> int:
     return flags & MODE_MASK
 
 
-def peer_sel(status):
+def peer_sel(status: int) -> int:
     return (status >> 8) & 0x07
 
 
-def parse_range_string(range_str):
+def parse_range_string(range_str: str) -> dict:
     if not range_str:
         return None
     s = range_str.strip()
@@ -178,7 +177,7 @@ def parse_range_string(range_str):
     }
 
 
-def check_range(value, rng):
+def check_range(value: float, rng: dict) -> bool:
     if rng is None:
         return False
 
@@ -191,7 +190,7 @@ def check_range(value, rng):
     return (not outside) if rng["alert_inside"] else outside
 
 
-def evaluate_thresholds(value, warn_rng, crit_rng):
+def evaluate_thresholds(value: float, warn_rng: dict, crit_rng: dict) -> int:
     if crit_rng is not None and check_range(value, crit_rng):
         return STATE_CRITICAL
     if warn_rng is not None and check_range(value, warn_rng):
@@ -199,7 +198,7 @@ def evaluate_thresholds(value, warn_rng, crit_rng):
     return STATE_OK
 
 
-def format_threshold(rng):
+def format_threshold(rng: dict) -> str:
     if rng is None:
         return ""
     prefix = "@" if rng["alert_inside"] else ""
@@ -213,7 +212,7 @@ def format_threshold(rng):
     return prefix + start_s + end_s
 
 
-def format_perfdata(label, value, uom="", warn_rng=None, crit_rng=None, min_val=None, max_val=None):
+def format_perfdata(label: str, value: float, uom: str, warn_rng: dict, crit_rng: dict, min_val: int, max_val: int) -> str:
     if isinstance(value, float):
         val_str = str(round(value, 6))
     else:
@@ -225,7 +224,7 @@ def format_perfdata(label, value, uom="", warn_rng=None, crit_rng=None, min_val=
     return label + "=" + val_str + uom + ";" + warn_s + ";" + crit_s + ";" + min_s + ";" + max_s
 
 
-def pack_control_message(msg):
+def pack_control_message(msg: dict) -> bytes:
     data_bytes = msg.get("data", b"")
     if isinstance(data_bytes, str):
         data_bytes = data_bytes.encode("ascii", errors="ignore")
@@ -245,7 +244,7 @@ def pack_control_message(msg):
     return header + data_bytes + (b"\x00" * pad_len)
 
 
-def unpack_control_message(raw_bytes):
+def unpack_control_message(raw_bytes: bytes) -> dict:
     if len(raw_bytes) < 12:
         return None
     flags, op, seq, status, assoc, offset, count = struct.unpack("!BBHHHHH", raw_bytes[:12])
@@ -262,7 +261,7 @@ def unpack_control_message(raw_bytes):
     }
 
 
-def print_ntp_control_message(message):
+def print_ntp_control_message(message: dict) -> None:
     infomsg("control packet contents:")
     infomsg("\tflags: 0x" + format(message["flags"], "02x") + " , 0x" + format(message["op"], "02x"))
     infomsg("\t  li=" + str(li(message["flags"])) + " (0x" + format(message["flags"] & LI_MASK, "02x") + ")")
@@ -296,7 +295,7 @@ def print_ntp_control_message(message):
             infomsg(line)
 
 
-def setup_control_request(opcode, seq):
+def setup_control_request(opcode: int, seq: int) -> dict:
     flags = 0
     flags |= (LI_NOWARNING << 6) & LI_MASK
     flags |= (VN_RESERVED << 3) & VN_MASK
@@ -314,7 +313,7 @@ def setup_control_request(opcode, seq):
     }
 
 
-def np_extract_ntpvar(data, var_name):
+def np_extract_ntpvar(data: str, var_name: str) -> str:
     pattern = "(?:^|,|\\s)" + re.escape(var_name) + "\\s*=\\s*([^,\\r\\n]+)"
     match = re.search(pattern, data)
     if match:
@@ -322,7 +321,7 @@ def np_extract_ntpvar(data, var_name):
     return None
 
 
-async def udp_connect(host, port, family, timeout):
+async def udp_connect(host: str, port: int, family: int, timeout: int) -> socket.socket:
     try:
         infos = socket.getaddrinfo(host, port, family, socket.SOCK_DGRAM)
     except socket.gaierror as exc:
@@ -340,7 +339,7 @@ async def udp_connect(host, port, family, timeout):
     exitnagios("CRITICAL", "NTP CRITICAL: Could not connect to " + host + ":" + str(port) + ": " + str(last_err))
 
 
-async def ntp_request(config):
+async def ntp_request(config: dict) -> dict:
     result = {
         "state": STATE_OK,
         "offset_result": STATE_UNKNOWN,
@@ -539,7 +538,7 @@ async def ntp_request(config):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--use-ipv4", action="store_true")
     parser.add_argument("-6", "--use-ipv6", action="store_true")
@@ -570,7 +569,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -669,7 +668,7 @@ async def main(forcedargs=None):
         messages.append("truechimers: " + str(ntp_res["num_truechimers"]))
         tc_status = evaluate_thresholds(ntp_res["num_truechimers"], config["truechimers_warn"], config["truechimers_crit"])
         overall_state = max(overall_state, tc_status)
-        perfdata.append(format_perfdata("truechimers", ntp_res["num_truechimers"], "", config["truechimers_warn"], config["truechimers_crit"], min_val=0))
+        perfdata.append(format_perfdata("truechimers", ntp_res["num_truechimers"], "", config["truechimers_warn"], config["truechimers_crit"], min_val=0, max_val=None))
 
     # Stratum subcheck
     if config["do_stratum"]:
@@ -683,7 +682,7 @@ async def main(forcedargs=None):
         messages.append("jitter: " + str(ntp_res["jitter"]))
         jt_status = evaluate_thresholds(ntp_res["jitter"], config["jitter_warn"], config["jitter_crit"])
         overall_state = max(overall_state, jt_status)
-        perfdata.append(format_perfdata("jitter", ntp_res["jitter"], "", config["jitter_warn"], config["jitter_crit"], min_val=0))
+        perfdata.append(format_perfdata("jitter", ntp_res["jitter"], "", config["jitter_warn"], config["jitter_crit"], min_val=0, max_val=None))
 
     # Sync source & LI_ALARM checks
     if not ntp_res["syncsource_found"]:
