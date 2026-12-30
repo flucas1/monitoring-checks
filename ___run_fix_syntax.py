@@ -11,14 +11,14 @@ import shutil
 async def run_autopep8():
     error_count = 0
 
-    AUTOPEP8_PATH = shutil.which("autopep8")
-    if not AUTOPEP8_PATH:
+    autopep8_path = shutil.which("autopep8")
+    if not autopep8_path:
         print("autopep8 not found in PATH")
         return 1
     
-    print("Using autopep8: " + AUTOPEP8_PATH)
+    print("Using autopep8: " + autopep8_path)
     cmdline = [
-        AUTOPEP8_PATH,
+        autopep8_path,
         "--in-place",
         "--recursive",
         "--ignore=E501",
@@ -48,14 +48,14 @@ async def run_autopep8():
 async def run_flake8():
     error_count = 0
 
-    PYTHON_PATH = shutil.which("python")
-    if not PYTHON_PATH:
+    python_path = shutil.which("python")
+    if not python_path:
         print("python not found in PATH")
         return 1
 
-    print("Using python: " + PYTHON_PATH)
+    print("Using python: " + python_path)
     cmdline = [
-        PYTHON_PATH,
+        python_path,
         "-m",
         "flake8",
         "--select=E9,F821,F823,F831,F406,F407,F701,F702,F704,F706",

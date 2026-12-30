@@ -16,9 +16,15 @@ All plugins must adhere to Nagios plugin specifications:
   - `3`: UNKNOWN
 - **Output Format**: `STATUS: Text message | performance_data`
 - **Exit Function**: Use the provided `exitnagios(status, message)` helper instead of `sys.exit()`.
+- **Exceptions**: Catch exceptions in Nagios checks to print `"UNKNOWN: " + str(exc)` and exit with `exitnagios`.
 
-## Strict Coding Conventions
-When creating or updating plugins, follow these specific constraints:
+## Python Style & Conventions
+
+### Core Libraries & Imports
+- **Imports**: Use `import module`. Do not use `from ... import ...` or `import ... as`.
+- **Libraries**: Use `asyncio` and `aiofiles` for subprocesses and file I/O.
+- **CLI**: Use `argparse` for all command-line argument parsing.
+- **Native over Shell**: Prefer native Python libraries over shelling out (e.g., use `os`, `shutil`, `json`, `re`, `tempfile` instead of `rm`, `mkdir`, `jq`, `grep`, `awk`, `mktemp`).
 
 ### Async & I/O
 - **Async First**: All scripts must be asynchronous. Use `asyncio.run(main())` as the entry point.
@@ -26,15 +32,16 @@ When creating or updating plugins, follow these specific constraints:
 - **Prohibited Async**: Avoid `asyncio.to_thread`, `asyncio.get_event_loop`, and `asyncio.get_running_loop`.
 - **Networking**: Replace legacy `urllib`, `requests`, or `concurrent.futures` with async alternatives.
 
-### Syntax & Style
-- **Imports**: Do not use `from ... import ...` or `import ... as`. Use `import module`.
+### Syntax & Formatting
+- **Line Length**: No maximum line length; avoid unnecessary line wrapping.
 - **Strings**: Prefer double quotes (`"`) over single quotes (`'`).
-- **Formatting**: Avoid f-strings and `.format()`. Use string concatenation instead.
-- **Control Flow**: `if` and `for` statements must be multiline.
+- **Formatting**: Use string concatenation with `+` (converting non-strings with `str()`). Avoid f-strings and `.format()`.
+- **Control Flow**: `if` and `for` statements must be multiline (no one-liners).
 - **Time**: Use `time.monotonic()` for elapsed time calculations.
 
-### Subprocesses
+### Subprocesses & `run_cmd`
 - **Execution**: Use `asyncio.create_subprocess_exec` or `asyncio.create_subprocess_shell`.
+- **Pattern**: Use a `run_cmd` pattern that takes a `cmdline: list[str]` argument and unpacks it: `asyncio.create_subprocess_exec(*cmdline, ...)`.
 - **Variable Naming**: 
   - Define the command and arguments in a variable named `cmdline`.
   - Assign the resulting process to a variable named `process`.
@@ -54,8 +61,17 @@ Scripts must follow a strict layout:
    - Requirement: `-d` / `--debug` must be the last defined argument.
 4. **Main Entry**: 
    - Function: `async def main(forcedargs=None):`
-   - Sequence: Call `parse_args`, then immediately call `setcandebug(args.debug)`.
+   - **Focus**: `main()` should be a coordinator: parse arguments, dispatch work to focused subfunctions, and report final status.
+   - **Sequence**: Call `parse_args`, then immediately call `setcandebug(args.debug)`.
 5. **File Order**: `parse_args` must be the penultimate function; `main` must be the final function in the file.
+
+### Standard Scripts
+- **Subfunctions**: Initialize a dummy `errors = 0` variable in each subfunction. Increment it on non-zero return codes or failures, and propagate it back to `main()`.
+- **Main**: Print a final status message (success/failure) and call `sys.exit(1)` if `errors > 0`.
+
+### Nagios Check Wrappers
+- **Output**: Do not add extra success/failure output that would pollute the plugin output.
+- **Exit Codes**: Return and pass through the exact exit code of the inner check (0, 1, 2, 3).
 
 ## Tooling & Maintenance
 - **Syntax/Linting**: Use `___run_fix_syntax.py` to run `autopep8` and `flake8`.
