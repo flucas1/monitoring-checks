@@ -1,0 +1,52 @@
+# Python Rules
+
+Canonical Python coding, async, CLI, and structure rules shared by `AGENTS.md` and `___run_aider.py`.
+
+## Core Libraries & Imports
+- **Imports**: Use `import module`. Do not use `from ... import ...` or `import ... as`.
+- **Libraries**: Use `asyncio` and `aiofiles` for subprocesses and file I/O.
+- **CLI**: Use `argparse` for all command-line argument parsing.
+- **Native over Shell**: Prefer native Python libraries over shelling out (for example, `os`, `shutil`, `json`, `re`, `tempfile` instead of `rm`, `mkdir`, `jq`, `grep`, `awk`, `mktemp`).
+
+## Async & I/O
+- **Async First**: All scripts must be asynchronous, using `asyncio.run(main())` as the entry point.
+- **Async I/O**: File reading and writing must always be async (using `aiofiles`).
+- **Prohibited Async**: Avoid `aiofiles.os`, `asyncio.to_thread`, `asyncio.get_event_loop`, and `asyncio.get_running_loop`.
+- **Networking & Concurrency**: Replace legacy `subprocess`, `urllib`, `requests`, and `concurrent.futures` with async alternatives.
+- **Protocol Selection**: `aiohttp.ClientSession` and `asyncssh.connect` must follow the selected protocol parameter (`ipv4`, `ipv6`, or undefined).
+
+## Syntax & Formatting
+- **Comments**: Keep existing comments.
+- **Line Length**: No maximum line length; avoid unnecessary line wrapping.
+- **Strings**: Prefer double quotes (`"`) over single quotes (`'`).
+- **Formatting**: Use string concatenation with `+` (converting non-strings with `str()`). Avoid f-strings and `.format()`.
+- **Control Flow**: `if` and `for` statements must be multiline (no one-liners).
+- **Await in Parameters**: If an `await` expression is used as an argument in a function call, move it to a separate variable assignment before the call.
+- **Type Hinting**: All function signatures must include type hints for all arguments and return values (for example, `def func(arg: str) -> int:`).
+- **Time**: Use `time.monotonic()` for elapsed time calculations.
+
+## Subprocesses & `run_cmd`
+- **Execution**: Use `asyncio.create_subprocess_exec` or `asyncio.create_subprocess_shell`.
+- **Pattern**: Use a `run_cmd` pattern that takes a `cmdline: list[str]` argument and unpacks it: `asyncio.create_subprocess_exec(*cmdline, ...)`.
+- **Variable Naming**:
+  - Define the command and arguments in a variable named `cmdline`.
+  - Assign the resulting process to a variable named `process`.
+- **Validation**: Always evaluate `process.returncode`.
+- **Paths**: Use full paths for executables.
+
+## Printing & Logging
+- **Custom Print**: Use the `infomsg()` function for console output (except inside `exitnagios`).
+
+## Script Structure
+Scripts must follow this layout:
+1. **Shebang**: `#!/usr/bin/env -S python3 -I`
+2. **Helper Functions**: Defined before `parse_args`.
+3. **Argument Parsing**:
+   - Function: `def parse_args(forcedargs=None):`
+   - All arguments must have both short and long forms.
+   - `-d` / `--debug` must be the last defined argument.
+4. **Main Entry**:
+   - Function: `async def main(forcedargs=None):`
+   - Act as a coordinator: parse arguments, dispatch work to focused subfunctions, and report final status.
+   - Call `parse_args`, then immediately call `setcandebug(args.debug)`.
+5. **File Order**: `parse_args` must be the penultimate function; `main` must be the final function in the file.
