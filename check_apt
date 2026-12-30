@@ -18,22 +18,22 @@ import time
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -47,7 +47,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -69,17 +69,17 @@ STATE_NAMES = {
 }
 
 
-def timeout_alarm_handler(timeout_interval, signum, frame):
+def timeout_alarm_handler(timeout_interval: int, signum: int, frame: object) -> None:
     exitnagios("UNKNOWN", "Plugin timed out after " + str(timeout_interval) + " seconds")
 
 
-def add_to_regexp(expr, next_expr):
+def add_to_regexp(expr: str | None, next_expr: str) -> str:
     if expr is None:
         return "(" + next_expr + ")"
     return expr[:-1] + "|" + next_expr + ")"
 
 
-def pkg_name(line, pkginst_prefix="Inst "):
+def pkg_name(line: str, pkginst_prefix: str) -> str:
     start = line[len(pkginst_prefix):]
     space_idx = start.find(" ")
     if space_idx != -1:
@@ -87,7 +87,7 @@ def pkg_name(line, pkginst_prefix="Inst "):
     return start
 
 
-def construct_cmdline(upgrade_mode, opts):
+def construct_cmdline(upgrade_mode: str, opts: str | None) -> list[str]:
     if upgrade_mode == "upgrade":
         opts_str = "-o 'Debug::NoLocking=true' -o 'APT::Cmd::Disable-Script-Warning=true' -o 'APT::Get::Show-User-Simulation-Note=false' -s -qq" if opts is None else opts
         aptcmd = "upgrade"
@@ -101,7 +101,7 @@ def construct_cmdline(upgrade_mode, opts):
     return ["/usr/bin/apt-get"] + shlex.split(opts_str) + [aptcmd]
 
 
-async def run_command(cmdline, timeout_interval=10, start_time=None):
+async def run_command(cmdline: list[str], timeout_interval: int, start_time: float | None) -> tuple[int, list[str], list[str], int]:
     try:
         process = await asyncio.create_subprocess_exec(
             cmdline[0], *cmdline[1:],
@@ -116,7 +116,7 @@ async def run_command(cmdline, timeout_interval=10, start_time=None):
         return 1, [], [str(exc)], len(str(exc))
 
 
-async def run_update(update_opts, timeout_interval=10, start_time=None):
+async def run_update(update_opts: str | None, timeout_interval: int, start_time: float | None) -> dict[str, object]:
     exec_warning = False
     stderr_warning = False
 
@@ -153,7 +153,7 @@ async def run_update(update_opts, timeout_interval=10, start_time=None):
     }
 
 
-async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval=10, start_time=None):
+async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str | None, do_critical: str | None, upgrade_opts: str | None, input_filename: str | None, timeout_interval: int, start_time: float | None) -> dict[str, object]:
     stderr_warning = False
     pkginst_prefix = "Inst "
     security_re = r"^[^\(]*\(.* (Debian-Security:|Ubuntu:[^/]*/[^-]*-security)"
@@ -233,7 +233,7 @@ async def run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade
     return result
 
 
-def build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages):
+def build_security_updates_subcheck(number_of_security_updates: int, secpackages_list: list[str], list_packages: bool) -> dict[str, object]:
     pd_security_updates = {
         "label": "critical_updates",
         "value": number_of_security_updates,
@@ -251,7 +251,7 @@ def build_security_updates_subcheck(number_of_security_updates, secpackages_list
     return sc_security_updates
 
 
-def build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages):
+def build_other_updates_subcheck(packages_available: int, packages_list: list[str], packages_warning: int, only_critical: bool, list_packages: bool) -> dict[str, object]:
     pd_other_updates = {
         "label": "available_upgrades",
         "value": packages_available,
@@ -272,7 +272,7 @@ def build_other_updates_subcheck(packages_available, packages_list, packages_war
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=int)
     parser.add_argument("-u", "--update", nargs="?", const="", default=None)
@@ -298,7 +298,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

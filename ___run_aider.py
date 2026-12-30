@@ -133,6 +133,7 @@ def get_prompt_lines():
     prompt_lines = []
 
     prompt_lines.append("Keep the comments.")
+    prompt_lines.append("All function signatures must include type hints for all arguments and return values (e.g., 'def func(arg: str) -> int:').")
     prompt_lines.append("Review the attached python for issues and transform to async.")
     prompt_lines.append("The instructions 'if' and 'for' should be multiline.")
     prompt_lines.append("Avoid asyncio.to_thread, asyncio.get_event_loop and asyncio.get_running_loop.")
@@ -170,7 +171,7 @@ async def main():
     # error_count += await update_aider()
 
     # Hardcoded list of files in the target directory (leave empty [] to scan by pattern)
-    target_files = ["check_smtp_from"]
+    target_files = []
     starting_pattern = "check_"
     ending_pattern = ""
 
