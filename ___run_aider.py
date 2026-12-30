@@ -5,6 +5,7 @@ import sys
 import os
 import asyncio
 import shutil
+import argparse
 import aiofiles
 
 # -------------------------------------------------------------------------------
@@ -146,19 +147,16 @@ def get_prompt_lines():
 
 
 def parse_args(argv: list):
-    yes = False
-    for arg in argv:
-        if arg == "--yes":
-            yes = True
-    return yes
-
+    parser = argparse.ArgumentParser(description="Run aider across matching Python files.")
+    parser.add_argument("--yes", action="store_true", help="Pass --yes to aider to auto-confirm prompts.")
+    return parser.parse_args(argv)
 
 # -------------------------------------------------------------------------------
 
 
 async def main():
     error_count = 0
-    yes = parse_args(sys.argv[1:])
+    args = parse_args(sys.argv[1:])
 
     target_files = []
     starting_pattern = "check_"
@@ -169,7 +167,7 @@ async def main():
         print("Missing rules file: " + rules_path)
         sys.exit(1)
 
-    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, yes)
+    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, args.yes)
 
     if sys.__stdin__.isatty():
         input("Press Enter to continue...")
