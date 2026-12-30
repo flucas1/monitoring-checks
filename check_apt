@@ -5,7 +5,6 @@ import argparse
 import asyncio
 import aiofiles
 import functools
-import json
 import re
 import shlex
 import signal
@@ -272,7 +271,7 @@ def build_other_updates_subcheck(packages_available: int, packages_list: list[st
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=int)
     parser.add_argument("-u", "--update", nargs="?", const="", default=None)
@@ -298,7 +297,7 @@ def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None) -> None:
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
