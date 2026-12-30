@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -14,22 +15,22 @@ import sys
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -43,7 +44,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -59,34 +60,39 @@ MEDIUM_PATTERN = re.compile(r"[( ]medium urgency[), ]")
 HIGH_PATTERN = re.compile(r"[( ]high urgency[), ]")
 
 
-async def run_command(cmd, env=None):
-    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
-    stdout_bytes, stderr_bytes = await proc.communicate()
-    returncode = proc.returncode if proc.returncode is not None else 3
+async def run_command(cmdline: typing.List[str], env: typing.Optional[typing.Dict[str, str]] = None) -> typing.Tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env
+    )
+    stdout_bytes, stderr_bytes = await process.communicate()
+    returncode = process.returncode if process.returncode is not None else 3
     return returncode, stdout_bytes.decode("utf-8", errors="replace"), stderr_bytes.decode("utf-8", errors="replace")
 
 
-async def get_default_suite():
+async def get_default_suite() -> str:
     try:
         cmdline = ["/usr/bin/lsb_release", "-sc"]
         returncode, stdout, stderr = await run_command(cmdline)
     except FileNotFoundError as exc:
-        exitnagios("UNKNOWN", f"Could not determine Debian suite via lsb_release: {exc}")
+        exitnagios("UNKNOWN", "Could not determine Debian suite via lsb_release: " + str(exc))
 
     if returncode != 0 or not stdout.strip():
-        exitnagios("UNKNOWN", f"Could not determine Debian suite via lsb_release (exit {returncode}): {stderr.strip()}")
+        exitnagios("UNKNOWN", "Could not determine Debian suite via lsb_release (exit " + str(returncode) + "): " + stderr.strip())
     return stdout.strip()
 
 
-def non_negative_int(value):
+def non_negative_int(value: str) -> int:
     if not value.isdigit():
-        infomsg(f"Argument {value} is not numeric but has to be")
-        raise argparse.ArgumentTypeError(f"Argument {value} has to be numeric")
-    infomsg(f"Argument {value} checked and is numeric")
+        infomsg("Argument " + value + " is not numeric but has to be")
+        raise argparse.ArgumentTypeError("Argument " + value + " has to be numeric")
+    infomsg("Argument " + value + " checked and is numeric")
     return int(value)
 
 
-def check_thresholds(args):
+def check_thresholds(args: argparse.Namespace) -> None:
     infomsg("Running argument check")
     checks = [
         ("fixed", "-f", "-F", args.fixed_warn, args.fixed_crit),
@@ -97,33 +103,33 @@ def check_thresholds(args):
     ]
 
     for name, warn_flag, crit_flag, warn_val, crit_val in checks:
-        infomsg(f"{name}_warn is set to {warn_val}, {name}_crit is set to {crit_val}")
+        infomsg(name + "_warn is set to " + str(warn_val) + ", " + name + "_crit is set to " + str(crit_val))
         if warn_val > crit_val:
-            exitnagios("UNKNOWN", f"Value of {crit_flag} needs to be bigger or equal than value of {warn_flag} (Warning can't be bigger than critical)")
+            exitnagios("UNKNOWN", "Value of " + crit_flag + " needs to be bigger or equal than value of " + warn_flag + " (Warning can't be bigger than critical)")
 
 
-async def resolve_suite(args):
+async def resolve_suite(args: argparse.Namespace) -> str:
     if args.suite:
-        infomsg(f"Forcing suite to {args.suite} because parameter was given")
+        infomsg("Forcing suite to " + args.suite + " because parameter was given")
         return args.suite
     return await get_default_suite()
 
 
-async def run_debsecan(suite, proxy):
+async def run_debsecan(suite: str, proxy: typing.Optional[str]) -> str:
     env = os.environ.copy()
     if proxy:
-        infomsg(f"Forcing proxy-setting to {proxy}")
+        infomsg("Forcing proxy-setting to " + proxy)
         env["http_proxy"] = proxy
         env["https_proxy"] = proxy
     cmdline = ["/usr/bin/debsecan", "--suite", suite, "--only-fixed"]
     returncode, report_output, stderr_output = await run_command(cmdline, env=env)
     if returncode != 0:
-        infomsg(f"debsecan stderr: {stderr_output.strip()}")
+        infomsg("debsecan stderr: " + stderr_output.strip())
         exitnagios("UNKNOWN", "Problem executing debsecan. Check if your host is allowed to connect to the internet. If a proxy server should be used please export the http_proxy variable or pass -P.")
     return report_output
 
 
-def parse_debsecan_report(report_output):
+def parse_debsecan_report(report_output: str) -> typing.Dict[str, int]:
     lines = report_output.splitlines()
     return {
         "fixed": sum(1 for line in lines if FIXED_PATTERN.search(line)),
@@ -134,40 +140,40 @@ def parse_debsecan_report(report_output):
     }
 
 
-def evaluate_status(counts, args):
-    numbers_str = f"(F:{counts['fixed']};O:{counts['obsolete']};H:{counts['high_urgency']};M:{counts['medium_urgency']};L:{counts['low_urgency']})"
+def evaluate_status(counts: typing.Dict[str, int], args: argparse.Namespace) -> typing.Tuple[str, str]:
+    numbers_str = "(F:" + str(counts["fixed"]) + ";O:" + str(counts["obsolete"]) + ";H:" + str(counts["high_urgency"]) + ";M:" + str(counts["medium_urgency"]) + ";L:" + str(counts["low_urgency"]) + ")"
 
     rules = [
-        ("CRITICAL", counts["fixed"], args.fixed_crit, f"{numbers_str} - {counts['fixed']} security fixes ready to install found!"),
-        ("CRITICAL", counts["obsolete"], args.obsolete_crit, f"{numbers_str} - {counts['obsolete']} obsolete package(s) found!"),
-        ("CRITICAL", counts["high_urgency"], args.high_urgency_crit, f"{numbers_str} - {counts['high_urgency']} high urgency fixes ready to install found!"),
-        ("CRITICAL", counts["medium_urgency"], args.medium_urgency_crit, f"{numbers_str} - {counts['medium_urgency']} medium urgency fixes ready to install found!"),
-        ("CRITICAL", counts["low_urgency"], args.low_urgency_crit, f"{numbers_str} - {counts['low_urgency']} low urgency fixes ready to install found!"),
-        ("WARNING", counts["fixed"], args.fixed_warn, f"{numbers_str} - {counts['fixed']} security fixes ready to install found!"),
-        ("WARNING", counts["obsolete"], args.obsolete_warn, f"{numbers_str} - {counts['obsolete']} obsolete package(s) found!"),
-        ("WARNING", counts["high_urgency"], args.high_urgency_warn, f"{numbers_str} - {counts['high_urgency']} high urgency fixes ready to install found!"),
-        ("WARNING", counts["medium_urgency"], args.medium_urgency_warn, f"{numbers_str} - {counts['medium_urgency']} medium urgency fixes ready to install found!"),
-        ("WARNING", counts["low_urgency"], args.low_urgency_warn, f"{numbers_str} - {counts['low_urgency']} low urgency fixes ready to install found!"),
+        ("CRITICAL", counts["fixed"], args.fixed_crit, numbers_str + " - " + str(counts["fixed"]) + " security fixes ready to install found!"),
+        ("CRITICAL", counts["obsolete"], args.obsolete_crit, numbers_str + " - " + str(counts["obsolete"]) + " obsolete package(s) found!"),
+        ("CRITICAL", counts["high_urgency"], args.high_urgency_crit, numbers_str + " - " + str(counts["high_urgency"]) + " high urgency fixes ready to install found!"),
+        ("CRITICAL", counts["medium_urgency"], args.medium_urgency_crit, numbers_str + " - " + str(counts["medium_urgency"]) + " medium urgency fixes ready to install found!"),
+        ("CRITICAL", counts["low_urgency"], args.low_urgency_crit, numbers_str + " - " + str(counts["low_urgency"]) + " low urgency fixes ready to install found!"),
+        ("WARNING", counts["fixed"], args.fixed_warn, numbers_str + " - " + str(counts["fixed"]) + " security fixes ready to install found!"),
+        ("WARNING", counts["obsolete"], args.obsolete_warn, numbers_str + " - " + str(counts["obsolete"]) + " obsolete package(s) found!"),
+        ("WARNING", counts["high_urgency"], args.high_urgency_warn, numbers_str + " - " + str(counts["high_urgency"]) + " high urgency fixes ready to install found!"),
+        ("WARNING", counts["medium_urgency"], args.medium_urgency_warn, numbers_str + " - " + str(counts["medium_urgency"]) + " medium urgency fixes ready to install found!"),
+        ("WARNING", counts["low_urgency"], args.low_urgency_warn, numbers_str + " - " + str(counts["low_urgency"]) + " low urgency fixes ready to install found!"),
     ]
 
     for status, count, threshold, summary in rules:
         if count >= threshold:
             return status, summary
 
-    return "OK", f"{numbers_str} - There are {counts['fixed']} security fixes to install and {counts['obsolete']} obsolete packages to remove"
+    return "OK", numbers_str + " - There are " + str(counts["fixed"]) + " security fixes to install and " + str(counts["obsolete"]) + " obsolete packages to remove"
 
 
-def format_perfdata(counts, args):
+def format_perfdata(counts: typing.Dict[str, int], args: argparse.Namespace) -> str:
     return (
-        f"'fixed'={counts['fixed']};{args.fixed_warn};{args.fixed_crit};0;{args.fixed_crit} "
-        f"'obsolete'={counts['obsolete']};{args.obsolete_warn};{args.obsolete_crit};0;{args.obsolete_crit} "
-        f"'high-urgency'={counts['high_urgency']};{args.high_urgency_warn};{args.high_urgency_crit};0;{args.high_urgency_crit} "
-        f"'medium-urgency'={counts['medium_urgency']};{args.medium_urgency_warn};{args.medium_urgency_crit};0;{args.medium_urgency_crit} "
-        f"'low-urgency'={counts['low_urgency']};{args.low_urgency_warn};{args.low_urgency_crit};0;{args.low_urgency_crit}"
+        "'fixed'=" + str(counts["fixed"]) + ";" + str(args.fixed_warn) + ";" + str(args.fixed_crit) + ";0;" + str(args.fixed_crit) + " " +
+        "'obsolete'=" + str(counts["obsolete"]) + ";" + str(args.obsolete_warn) + ";" + str(args.obsolete_crit) + ";0;" + str(args.obsolete_crit) + " " +
+        "'high-urgency'=" + str(counts["high_urgency"]) + ";" + str(args.high_urgency_warn) + ";" + str(args.high_urgency_crit) + ";0;" + str(args.high_urgency_crit) + " " +
+        "'medium-urgency'=" + str(counts["medium_urgency"]) + ";" + str(args.medium_urgency_warn) + ";" + str(args.medium_urgency_crit) + ";0;" + str(args.medium_urgency_crit) + " " +
+        "'low-urgency'=" + str(counts["low_urgency"]) + ";" + str(args.low_urgency_warn) + ";" + str(args.low_urgency_crit) + ";0;" + str(args.low_urgency_crit)
     )
 
 
-def format_nagios_details(status, report_output, counts, args):
+def format_nagios_details(status: str, report_output: str, counts: typing.Dict[str, int], args: argparse.Namespace) -> str:
     output_lines = []
     if status in ("WARNING", "CRITICAL") and not args.no_report and report_output:
         output_lines.append(report_output.rstrip("\n"))
