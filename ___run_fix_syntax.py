@@ -10,7 +10,7 @@ import sys
 async def run_autopep8():
     error_count = 0
 
-    AUTOPEP8_PATH = "C:\\Program Files\\Python314\\Scripts\\autopep8.exe"
+    AUTOPEP8_PATH = "autopep8"
     cmdline = [
         AUTOPEP8_PATH,
         "--in-place",
@@ -42,7 +42,7 @@ async def run_autopep8():
 async def run_flake8():
     error_count = 0
 
-    PYTHON_PATH = "C:\\Program Files\\Python314\\python.exe"
+    PYTHON_PATH = "python"
     cmdline = [
         PYTHON_PATH,
         "-m",

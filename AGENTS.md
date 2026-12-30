@@ -59,5 +59,4 @@ Scripts must follow a strict layout:
 
 ## Tooling & Maintenance
 - **Syntax/Linting**: Use `___run_fix_syntax.py` to run `autopep8` and `flake8`.
-- **Note**: Syntax tools currently contain hardcoded Windows paths to Python 3.14 (`C:\Program Files\Python314\`).
 - **Development**: `___run_aider.py` is used for automated refactoring via AI.
