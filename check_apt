@@ -103,7 +103,7 @@ def construct_cmdline(upgrade_mode: str, opts: str | None) -> list[str]:
 async def run_command(cmdline: list[str], timeout_interval: int, start_time: float | None) -> tuple[int, list[str], list[str], int]:
     try:
         process = await asyncio.create_subprocess_exec(
-            cmdline[0], *cmdline[1:],
+            *cmdline,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )

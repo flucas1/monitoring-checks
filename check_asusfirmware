@@ -170,7 +170,7 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
         await asyncio.sleep(5)
         await wait_page_loaded(driver)
     except Exception as e:
-        exitnagios("CRITICAL", "exception during logging-in " + str(e))
+        exitnagios("UNKNOWN", str(e))
 
     # end login
 
@@ -310,7 +310,7 @@ async def main(forcedargs: list | None = None) -> None:
             proxy = args.proxy
             await do_is_newest(proxy, username, password, address, timeoutvalue, timeoutstatus)
         except Exception as e:
-            exitnagios("CRITICAL", "exception during browsing " + str(e))
+            exitnagios("UNKNOWN", str(e))
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 
