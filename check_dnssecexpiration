@@ -52,16 +52,14 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> str:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await process.communicate()
-    if process.returncode != 0:
-        raise RuntimeError("Command failed with code " + str(process.returncode) + ": " + stderr.decode().strip())
-    return stdout.decode().strip()
+    return (process.returncode, stdout.decode().strip(), stderr.decode().strip())
 
 
 # -------------------------------------------------------------------------------
@@ -71,17 +69,23 @@ async def check_dnssec(args: argparse.Namespace) -> tuple[str, str]:
     try:
         # Check the resolver to properly validate DNSSEC at all
         cmdline = ["/usr/bin/dig", "+nocmd", "+nostats", "+noquestion", args.always_failing_domain, "@" + args.resolver]
-        resolver_out = await run_cmd(cmdline)
+        exitcode, resolver_out, resolver_err = await run_cmd(cmdline)
+        if exitcode != 0:
+            return ("UNKNOWN", "Failed to check resolver DNSSEC validation: " + resolver_err)
         if "opcode: QUERY" not in resolver_out or "status: SERVFAIL" not in resolver_out:
             return ("WARNING", "Resolver seems to not validate DNSSEC signatures - going further seems hopeless right now.")
 
         # Check if the resolver delivers an answer for the domain to test
         cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone]
-        check_resolvable_out = await run_cmd(cmdline)
+        exitcode, check_resolvable_out, check_resolvable_err = await run_cmd(cmdline)
+        if exitcode != 0:
+            return ("UNKNOWN", "Failed to resolve " + args.zone + ": " + check_resolvable_err)
         if not check_resolvable_out:
             # Check explicit disabled validation
             cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone, "+cd"]
-            check_cd_out = await run_cmd(cmdline)
+            exitcode, check_cd_out, check_cd_err = await run_cmd(cmdline)
+            if exitcode != 0:
+                return ("UNKNOWN", "Failed to resolve " + args.zone + " with +cd: " + check_cd_err)
             if check_cd_out:
                 return ("CRITICAL", "The domain " + args.zone + " can be validated without DNSSEC validation - but will fail on resolvers that do validate DNSSEC.")
             else:
@@ -89,14 +93,18 @@ async def check_dnssec(args: argparse.Namespace) -> tuple[str, str]:
 
         # Check if the domain is DNSSEC signed at all
         cmdline = ["/usr/bin/dig", args.zone, "@" + args.resolver, "DS", "+short"]
-        check_signed_out = await run_cmd(cmdline)
+        exitcode, check_signed_out, check_signed_err = await run_cmd(cmdline)
+        if exitcode != 0:
+            return ("UNKNOWN", "Failed to check DNSSEC signing of " + args.zone + ": " + check_signed_err)
         if not check_signed_out:
             return ("WARNING", "Zone " + args.zone + " seems to be unsigned itself (= resolvable, but no DNSSEC involved at all)")
 
         # Check if there are multiple RRSIG responses and check them one after the other
         now = datetime.datetime.now(datetime.timezone.utc).timestamp()
         cmdline = ["/usr/bin/dig", "@" + args.resolver, args.record_type, args.zone, "+dnssec"]
-        rrsig_out = await run_cmd(cmdline)
+        exitcode, rrsig_out, rrsig_err = await run_cmd(cmdline)
+        if exitcode != 0:
+            return ("UNKNOWN", "Failed to fetch RRSIG records for " + args.zone + ": " + rrsig_err)
         rrsig_lines = [line for line in rrsig_out.split("\n") if "RRSIG" in line and not line.startswith(";")]
 
         if not rrsig_lines:
@@ -148,7 +156,7 @@ async def check_dnssec(args: argparse.Namespace) -> tuple[str, str]:
             return ("WARNING", "DNSSEC signature for " + args.zone + " is short before expiration! (" + str(max_remaining_days) + " days remaining) " + perf_data)
         else:
             return ("OK", "DNSSEC signatures for " + args.zone + " seem to be valid and not expired (" + str(max_remaining_days) + " days remaining) " + perf_data)
-    except RuntimeError as e:
+    except Exception as e:
         return ("UNKNOWN", str(e))
 
 

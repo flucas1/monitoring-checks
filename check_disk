@@ -1099,51 +1099,6 @@ def _timeout_handler(signum: int, frame: object) -> None:
     raise TimeoutError("DISK CRITICAL - Plugin timed out")
 
 
-# -------------------------------------------------------------------------------
-
-
-def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Nagios disk check plugin")
-    parser.add_argument("-w", "--warning", default=None, help="Warning threshold")
-    parser.add_argument("-c", "--critical", default=None, help="Critical threshold")
-    parser.add_argument("-W", "--iwarning", default=None, help="Inode warning threshold")
-    parser.add_argument("-K", "--icritical", default=None, help="Inode critical threshold")
-    parser.add_argument("-u", "--units", default=None, help="Units for thresholds")
-    parser.add_argument("-p", "--path", action="append", default=None, help="Path to check")
-    parser.add_argument("-x", "--exclude-device", action="append", default=None, help="Exclude device")
-    parser.add_argument("-X", "--exclude-type", action="append", default=None, help="Exclude filesystem type")
-    parser.add_argument("-N", "--include-type", action="append", default=None, help="Include filesystem type")
-    parser.add_argument("-g", "--group", default=None, help="Group name")
-    parser.add_argument("-R", "--eregi-path", action="append", default=None, help="Eregi path pattern")
-    parser.add_argument("-r", "--ereg-path", action="append", default=None, help="Ereg path pattern")
-    parser.add_argument("-i", "--ignore-ereg-path", action="append", default=None, help="Ignore ereg path")
-    parser.add_argument("-I", "--ignore-eregi-path", action="append", default=None, help="Ignore eregi path")
-    parser.add_argument("-k", "--kilobytes", action="store_true", default=False, help="Use kilobytes")
-    parser.add_argument("-m", "--megabytes", action="store_true", default=False, help="Use megabytes")
-    parser.add_argument("-f", "--freespace-ignore-reserved", action="store_true", default=False, help="Ignore reserved space")
-    parser.add_argument("-n", "--ignore-missing", action="store_true", default=False, help="Ignore missing paths")
-    parser.add_argument("-l", "--local", action="store_true", default=False, help="Check local filesystems only")
-    parser.add_argument("-L", "--stat-remote-fs", action="store_true", default=False, help="Stat remote filesystems")
-    parser.add_argument("-P", "--iperfdata", action="store_true", default=False, help="Display inode perfdata")
-    parser.add_argument("-M", "--mountpoint", action="store_true", default=False, help="Display mountpoint")
-    parser.add_argument("-e", "--errors-only", action="store_true", default=False, help="Show errors only")
-    parser.add_argument("-E", "--exact-match", action="store_true", default=False, help="Exact match")
-    parser.add_argument("-A", "--all", action="store_true", default=False, help="Check all filesystems")
-    parser.add_argument("-q", "--quiet", action="store_true", default=False, help="Quiet mode")
-    parser.add_argument("-C", "--clear", action="store_true", default=False, help="Clear previous selections")
-    parser.add_argument("-o", "--output-format", default=None, help="Output format")
-    parser.add_argument("-U", "--display-unit", default=None, help="Display unit")
-    parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Timeout interval")
-    parser.add_argument("-a", "--warn-percent", type=int, default=None, help="Warning percentage (positional equivalent)")
-    parser.add_argument("-b", "--crit-percent", type=int, default=None, help="Critical percentage (positional equivalent)")
-    parser.add_argument("-s", "--filesystem", default=None, help="Filesystem path (positional equivalent)")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-
-    if forcedargs is not None:
-        return parser.parse_args(forcedargs)
-    return parser.parse_args()
-
-
 def _resolve_matches(config: dict) -> tuple[str | None, str | None]:
     if not config["path_ignored"]:
         set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
@@ -1255,6 +1210,51 @@ def _evaluate_measurements(config: dict, overall: dict, measurements: list) -> t
         overall["subchecks"].append(none_sc)
 
     return build_nagios_output(overall)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Nagios disk check plugin")
+    parser.add_argument("-w", "--warning", default=None, help="Warning threshold")
+    parser.add_argument("-c", "--critical", default=None, help="Critical threshold")
+    parser.add_argument("-W", "--iwarning", default=None, help="Inode warning threshold")
+    parser.add_argument("-K", "--icritical", default=None, help="Inode critical threshold")
+    parser.add_argument("-u", "--units", default=None, help="Units for thresholds")
+    parser.add_argument("-p", "--path", action="append", default=None, help="Path to check")
+    parser.add_argument("-x", "--exclude-device", action="append", default=None, help="Exclude device")
+    parser.add_argument("-X", "--exclude-type", action="append", default=None, help="Exclude filesystem type")
+    parser.add_argument("-N", "--include-type", action="append", default=None, help="Include filesystem type")
+    parser.add_argument("-g", "--group", default=None, help="Group name")
+    parser.add_argument("-R", "--eregi-path", action="append", default=None, help="Eregi path pattern")
+    parser.add_argument("-r", "--ereg-path", action="append", default=None, help="Ereg path pattern")
+    parser.add_argument("-i", "--ignore-ereg-path", action="append", default=None, help="Ignore ereg path")
+    parser.add_argument("-I", "--ignore-eregi-path", action="append", default=None, help="Ignore eregi path")
+    parser.add_argument("-k", "--kilobytes", action="store_true", default=False, help="Use kilobytes")
+    parser.add_argument("-m", "--megabytes", action="store_true", default=False, help="Use megabytes")
+    parser.add_argument("-f", "--freespace-ignore-reserved", action="store_true", default=False, help="Ignore reserved space")
+    parser.add_argument("-n", "--ignore-missing", action="store_true", default=False, help="Ignore missing paths")
+    parser.add_argument("-l", "--local", action="store_true", default=False, help="Check local filesystems only")
+    parser.add_argument("-L", "--stat-remote-fs", action="store_true", default=False, help="Stat remote filesystems")
+    parser.add_argument("-P", "--iperfdata", action="store_true", default=False, help="Display inode perfdata")
+    parser.add_argument("-M", "--mountpoint", action="store_true", default=False, help="Display mountpoint")
+    parser.add_argument("-e", "--errors-only", action="store_true", default=False, help="Show errors only")
+    parser.add_argument("-E", "--exact-match", action="store_true", default=False, help="Exact match")
+    parser.add_argument("-A", "--all", action="store_true", default=False, help="Check all filesystems")
+    parser.add_argument("-q", "--quiet", action="store_true", default=False, help="Quiet mode")
+    parser.add_argument("-C", "--clear", action="store_true", default=False, help="Clear previous selections")
+    parser.add_argument("-o", "--output-format", default=None, help="Output format")
+    parser.add_argument("-U", "--display-unit", default=None, help="Display unit")
+    parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Timeout interval")
+    parser.add_argument("-a", "--warn-percent", type=int, default=None, help="Warning percentage (positional equivalent)")
+    parser.add_argument("-b", "--crit-percent", type=int, default=None, help="Critical percentage (positional equivalent)")
+    parser.add_argument("-s", "--filesystem", default=None, help="Filesystem path (positional equivalent)")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+
+    if forcedargs is not None:
+        return parser.parse_args(forcedargs)
+    return parser.parse_args()
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:

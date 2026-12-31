@@ -201,7 +201,7 @@ async def get_mname(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str
         return (responses[0]).mname.to_text()
 
 
-async def get_serial(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> int:
+async def get_serial(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> typing.Union[int, str]:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "SOA", useTcp)
     if responses is None or len(responses) == 0:
@@ -210,7 +210,7 @@ async def get_serial(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: st
         return (responses[0]).serial
 
 
-async def get_retry(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> int:
+async def get_retry(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> typing.Union[int, str]:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "SOA", useTcp)
     if responses is None or len(responses) == 0:
@@ -219,7 +219,7 @@ async def get_retry(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str
         return (responses[0]).retry
 
 
-async def get_ns(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> list:
+async def get_ns(useTcp: bool, addressinfo: str, timeoutvalue: int, zone: str) -> typing.Union[list, str]:
     customresolver = await get_resolver(addressinfo, timeoutvalue)
     responses = await resolvewithretries(customresolver, zone, "NS", useTcp)
     if responses is None:
@@ -726,6 +726,9 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             exitinfo = build_exitinfo("CRITICAL", "no zone or record defined")
     else:
         exitinfo = build_exitinfo("CRITICAL", "timeout status is not valid")
+
+    if exitinfo is None:
+        exitinfo = build_exitinfo("UNKNOWN", "no status determined")
 
     exitnagios(exitinfo["status"], exitinfo["message"])
 
