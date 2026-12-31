@@ -78,7 +78,7 @@ async def generatedriver(proxy: str) -> selenium.webdriver.Chrome:
     return driver
 
 
-def check_page_loaded(driver: selenium.webdriver.Chrome) -> bool:
+async def check_page_loaded(driver: selenium.webdriver.Chrome) -> bool:
     page_state = driver.execute_script("return document.readyState;")
     return page_state == "complete"
 
@@ -86,7 +86,8 @@ def check_page_loaded(driver: selenium.webdriver.Chrome) -> bool:
 async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
     timestamp = time.monotonic()
     while True:
-        if check_page_loaded(driver) is True:
+        page_loaded = await check_page_loaded(driver)
+        if page_loaded is True:
             break
         if time.monotonic() - timestamp > 20:
             break
