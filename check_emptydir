@@ -85,7 +85,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     infomsg("Checking queue directory: " + args.path)
 
-    exit_status = "OK"
+    exit_status = "UNKNOWN"
     exit_message = ""
 
     try:

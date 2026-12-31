@@ -559,6 +559,9 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -571,17 +574,20 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif (args.hostname == ""):
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
+    else:
+        proxy = args.proxy
+        ignorelist = args.ignore.split(",")
+        tolerance = int(args.tolerance)
+        exit_status, exit_message = await doemailblacklistscall(protocol, args.hostname, ignorelist, tolerance, proxy)
 
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
-
-    proxy = args.proxy
-    ignorelist = args.ignore.split(",")
-    tolerance = int(args.tolerance)
-    exit_status, exit_message = await doemailblacklistscall(protocol, args.hostname, ignorelist, tolerance, proxy)
     exitnagios(exit_status, exit_message)
 
 
