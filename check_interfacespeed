@@ -47,17 +47,22 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doethtoolcall(interface: str, expectedspeeds: list, warningspeeds: list, expectedduplex: list, warningduplex: list) -> None:
-    cmdline = ["/usr/sbin/ethtool", interface]
+async def run_cmd(cmdline: list[str]) -> tuple:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return (stdout, stderr, returncode)
+
+
+async def doethtoolcall(interface: str, expectedspeeds: list, warningspeeds: list, expectedduplex: list, warningduplex: list) -> None:
+    cmdline = ["/usr/sbin/ethtool", interface]
+    stdout, stderr, exitcode = await run_cmd(cmdline)
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
 
     if exitcode == 0:
         foundspeed = ""

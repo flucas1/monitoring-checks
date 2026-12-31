@@ -51,6 +51,17 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return returncode, stdout.decode("utf-8"), stderr.decode("utf-8")
+
+
 async def run_iostat(disk: str, extended: bool, samples: str) -> list[str]:
     """Executes iostat asynchronously and returns the last line matching the disk."""
     cmdline = ["/usr/bin/iostat", "-k", "-d", "10", str(samples)]
@@ -59,19 +70,13 @@ async def run_iostat(disk: str, extended: bool, samples: str) -> list[str]:
     cmdline.append(disk)
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
+        returncode, stdout, stderr = await run_cmd(cmdline)
 
-        if process.returncode != 0:
+        if returncode != 0:
             exitnagios("UNKNOWN", "Failed to run iostat command")
 
-        output = stdout.decode("utf-8")
         # grep $disk | tail -1
-        matching_lines = [line.strip() for line in output.splitlines() if disk in line]
+        matching_lines = [line.strip() for line in stdout.splitlines() if disk in line]
         if not matching_lines:
             return []
 

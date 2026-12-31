@@ -50,6 +50,19 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    exitcode = process.returncode
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    return exitcode, output, errors
+
+
 async def read_grub_file(filepath: str) -> list[str]:
     try:
         async with aiofiles.open(filepath, "rb") as handle:
@@ -83,15 +96,7 @@ async def dogrubentrycall(expectedpos: int) -> None:
         infomsg("expected -> " + expectedstring)
 
         cmdline = ["/usr/bin/uname", "--kernel-release"]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        exitcode, output, errors = await run_cmd(cmdline)
         version = ""
         if exitcode == 0:
             version = output.strip()
