@@ -52,10 +52,6 @@ def exitnagios(status: str, message: str) -> None:
     sys.exit(exitcode)
 
 
-class DiskTimeoutError(Exception):
-    pass
-
-
 # -------------------------------------------------------------------------------
 
 
@@ -1100,7 +1096,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> tu
 
 
 def _timeout_handler(signum: int, frame: object) -> None:
-    raise DiskTimeoutError("DISK CRITICAL - Plugin timed out")
+    raise TimeoutError("DISK CRITICAL - Plugin timed out")
 
 
 # -------------------------------------------------------------------------------
@@ -1298,7 +1294,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
                         exit_status, exit_message = build_nagios_output(overall)
 
-    except DiskTimeoutError as e:
+    except TimeoutError as e:
         exit_status = "CRITICAL"
         exit_message = str(e)
 
