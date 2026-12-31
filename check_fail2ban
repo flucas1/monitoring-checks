@@ -54,7 +54,7 @@ def get_fail2ban_client_path() -> str:
     return "/usr/bin/fail2ban-client"
 
 
-async def run_cmdline(cmdline: list) -> str | None:
+async def run_cmd(cmdline: list[str]) -> str | None:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -81,7 +81,7 @@ async def check_fail2ban_status(max_retries: int, delay: int) -> bool:
     cmdline = [get_fail2ban_client_path(), "ping"]
     for attempt in range(max_retries):
         infomsg("Running command (Attempt " + str(attempt + 1) + "/" + str(max_retries) + "): " + str(cmdline))
-        output = await run_cmdline(cmdline)
+        output = await run_cmd(cmdline)
         infomsg("Fail2Ban server response: " + str(output))
         if output is not None and "Server replied: pong" in output:
             return True
@@ -94,7 +94,7 @@ async def check_fail2ban_status(max_retries: int, delay: int) -> bool:
 async def get_jail_list() -> list | None:
     cmdline = [get_fail2ban_client_path(), "status"]
     infomsg("Running command: " + str(cmdline))
-    output = await run_cmdline(cmdline)
+    output = await run_cmd(cmdline)
     if output is not None:
         for line in output.splitlines():
             if "Jail list:" in line:
@@ -107,7 +107,7 @@ async def get_jail_list() -> list | None:
 async def get_banned_ips(jail_name: str) -> list | None:
     cmdline = [get_fail2ban_client_path(), "status", jail_name]
     infomsg("Running command: " + str(cmdline))
-    output = await run_cmdline(cmdline)
+    output = await run_cmd(cmdline)
     if output is not None:
         for line in output.splitlines():
             if "Banned IP list:" in line:
