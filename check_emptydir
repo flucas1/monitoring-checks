@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import os
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,13 +43,13 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
-async def walk_directory(path: str) -> list:
+async def walk_directory(path: str) -> list[str]:
     files = []
     entries = os.scandir(path)
     for entry in entries:
@@ -64,7 +65,7 @@ async def walk_directory(path: str) -> list:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="check_emptydir - Nagios empty directory check script")
     parser.add_argument("-w", "--warning", dest="warning", type=int, required=True, help="If files are older than this age in seconds raise a warning")
     parser.add_argument("-c", "--critical", dest="critical", type=int, required=True, help="If files are older than this age in seconds raise a critical")
@@ -74,7 +75,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -83,6 +84,9 @@ async def main(forcedargs: list = None) -> None:
     oldest = 0
 
     infomsg("Checking queue directory: " + args.path)
+
+    exit_status = "OK"
+    exit_message = ""
 
     try:
         files = await walk_directory(args.path)
@@ -97,17 +101,20 @@ async def main(forcedargs: list = None) -> None:
             except OSError as err:
                 infomsg("Could not stat file " + filepath + ": " + str(err))
     except OSError as err:
-        exitnagios("UNKNOWN", "Failed to read path '" + args.path + "': " + str(err))
+        exit_status = "UNKNOWN"
+        exit_message = "Failed to read path '" + args.path + "': " + str(err)
 
-    infomsg("Queue size: " + str(queue_size) + ", Oldest message age: " + str(oldest) + "s")
+    if exit_status != "UNKNOWN":
+        infomsg("Queue size: " + str(queue_size) + ", Oldest message age: " + str(oldest) + "s")
 
-    # Evaluate thresholds and return information and exit status
-    if oldest >= args.critical:
-        exitnagios("CRITICAL", str(queue_size) + " messages on queue | queue=" + str(queue_size))
-    elif oldest >= args.warning:
-        exitnagios("WARNING", str(queue_size) + " messages on queue | queue=" + str(queue_size))
-    else:
-        exitnagios("OK", str(queue_size) + " messages on queue | queue=" + str(queue_size))
+        # Evaluate thresholds and return information and exit status
+        if oldest >= args.critical:
+            exit_status = "CRITICAL"
+        elif oldest >= args.warning:
+            exit_status = "WARNING"
+        exit_message = str(queue_size) + " messages on queue | queue=" + str(queue_size)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

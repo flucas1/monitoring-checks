@@ -4,6 +4,7 @@
 import sys
 import argparse
 import time
+import typing
 import dns.asyncresolver
 import asyncio
 import nodriver
@@ -43,9 +44,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -168,14 +169,14 @@ async def resolverecord(protocol: str, hostname: str) -> list:
     return result
 
 
-async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
+async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> tuple:
     page = None
     try:
         ips = await resolverecord(protocol, hostname)
         if len(ips) == 0:
-            exitnagios("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
+            return ("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
         if len(ips) > 1:
-            exitnagios("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
+            return ("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
         targetip = ips[0]
         infomsg("The IP to test is " + targetip)
 
@@ -214,7 +215,7 @@ async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, toler
             if (pagetitle in ["New tab", "", None]) or ("Access denied" in pagetitle) or ("Cloudflare" in pagetitle):
                 infomsg("Aborting...")
                 infomsg(sourceraw)
-                exitnagios("CRITICAL", "could not get effective page, maybe antibot protection")
+                return ("CRITICAL", "could not get effective page, maybe antibot protection")
             else:
                 infomsg("page OK")
                 infomsg(sourceraw)
@@ -228,7 +229,7 @@ async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, toler
         infomsg("finding textbox element")
         elements = await tryfindbyid(page, "ipbc_host")
         if len(elements) == 0:
-            exitnagios("CRITICAL", "cannot find textbox")
+            return ("CRITICAL", "cannot find textbox")
         else:
             infomsg("sending ip")
             await elements[0].send_keys(targetip)
@@ -243,7 +244,7 @@ async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, toler
         infomsg("extracting listed")
         blocks = await tryfindbyid(page, "ipbc_results_dnsbl")
         if len(blocks) == 0:
-            exitnagios("CRITICAL", "cannot find results table")
+            return ("CRITICAL", "cannot find results table")
         lists = await tryfindbytagname(blocks[0], "tr")
         infomsg("row candidates: " + str(len(lists)))
         ignored = []
@@ -270,27 +271,27 @@ async def dodnscheckercall(protocol: str, hostname: str, ignorelist: list, toler
                         issues.append(provider)
 
         if len(issues) > tolerance:
-            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            return ("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         elif len(issues) > 0:
-            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            return ("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         else:
-            exitnagios("OK", "No issues found for the IP " + targetip + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            return ("OK", "No issues found for the IP " + targetip + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
 
     except Exception as e:
         if page is not None:
             source = await get_html_source(page)
             infomsg(source)
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def domailmeteorcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
+async def domailmeteorcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> tuple:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
         if len(ips) == 0:
-            exitnagios("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
+            return ("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
         if len(ips) > 1:
-            exitnagios("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
+            return ("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
         targetip = ips[0]
         infomsg("The IP to test is " + targetip)
 
@@ -317,25 +318,27 @@ async def domailmeteorcall(protocol: str, hostname: str, ignorelist: list, toler
             if (pagetitle in ["New tab", "", None]) or ("Access denied" in pagetitle) or ("Cloudflare" in pagetitle):
                 infomsg("Aborting...")
                 infomsg(sourceraw)
-                exitnagios("CRITICAL", "could not get effective page, maybe antibot protection")
+                return ("CRITICAL", "could not get effective page, maybe antibot protection")
             else:
                 infomsg("page OK")
                 infomsg(sourceraw)
 
+        return ("OK", "mailmeteor check completed for " + targetip)
+
     except Exception as e:
         if driver is not None:
             infomsg(driver.page_source)
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doblacklistcheckercall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
+async def doblacklistcheckercall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> tuple:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
         if len(ips) == 0:
-            exitnagios("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
+            return ("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
         if len(ips) > 1:
-            exitnagios("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
+            return ("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
         targetip = ips[0]
         infomsg("The IP to test is " + targetip)
 
@@ -362,25 +365,27 @@ async def doblacklistcheckercall(protocol: str, hostname: str, ignorelist: list,
             if (pagetitle in ["New tab", "", None]) or ("Access denied" in pagetitle) or ("Cloudflare" in pagetitle):
                 infomsg("Aborting...")
                 infomsg(sourceraw)
-                exitnagios("CRITICAL", "could not get effective page, maybe antibot protection")
+                return ("CRITICAL", "could not get effective page, maybe antibot protection")
             else:
                 infomsg("page OK")
                 infomsg(sourceraw)
 
+        return ("OK", "blacklistchecker check completed for " + targetip)
+
     except Exception as e:
         if driver is not None:
             infomsg(driver.page_source)
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def dodnsblcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
+async def dodnsblcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> tuple:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
         if len(ips) == 0:
-            exitnagios("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
+            return ("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
         if len(ips) > 1:
-            exitnagios("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
+            return ("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
         targetip = ips[0]
         infomsg("The IP to test is " + targetip)
 
@@ -407,25 +412,27 @@ async def dodnsblcall(protocol: str, hostname: str, ignorelist: list, tolerance:
             if (pagetitle in ["New tab", "", None]) or ("Access denied" in pagetitle) or ("Cloudflare" in pagetitle):
                 infomsg("Aborting...")
                 infomsg(sourceraw)
-                exitnagios("CRITICAL", "could not get effective page, maybe antibot protection")
+                return ("CRITICAL", "could not get effective page, maybe antibot protection")
             else:
                 infomsg("page OK")
                 infomsg(sourceraw)
 
+        return ("OK", "dnsbl check completed for " + targetip)
+
     except Exception as e:
         if driver is not None:
             infomsg(driver.page_source)
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def domxtoolboxcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
+async def domxtoolboxcall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> tuple:
     driver = None
     try:
         ips = await resolverecord(protocol, hostname)
         if len(ips) == 0:
-            exitnagios("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
+            return ("CRITICAL", "cannot resolve " + hostname + " with protocol " + protocol)
         if len(ips) > 1:
-            exitnagios("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
+            return ("CRITICAL", "too many ips resolved for " + hostname + " - " + str(ips))
         targetip = ips[0]
         infomsg("The IP to test is " + targetip)
 
@@ -452,7 +459,7 @@ async def domxtoolboxcall(protocol: str, hostname: str, ignorelist: list, tolera
             if (pagetitle in ["New tab", "", None]) or ("Access denied" in pagetitle) or ("Cloudflare" in pagetitle):
                 infomsg("Aborting...")
                 infomsg(sourceraw)
-                exitnagios("CRITICAL", "could not get effective page, maybe antibot protection")
+                return ("CRITICAL", "could not get effective page, maybe antibot protection")
             else:
                 infomsg("page OK")
                 # infomsg(sourceraw)
@@ -514,19 +521,19 @@ async def domxtoolboxcall(protocol: str, hostname: str, ignorelist: list, tolera
                             issues.append(listname)
 
         if len(issues) > tolerance:
-            exitnagios("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            return ("CRITICAL", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         elif len(issues) > 0:
-            exitnagios("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            return ("WARNING", "The IP " + targetip + " is listed in spam databases " + str(issues) + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
         else:
-            exitnagios("OK", "No issues found for the IP " + targetip + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
+            return ("OK", "No issues found for the IP " + targetip + " - The ignored are: " + str(ignored) + " | count=" + str(len(issues)))
 
     except Exception as e:
         if driver is not None:
             infomsg(driver.page_source)
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doemailblacklistscall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> None:
+async def doemailblacklistscall(protocol: str, hostname: str, ignorelist: list, tolerance: int, proxy: str) -> tuple:
     result = await domxtoolboxcall(protocol, hostname, ignorelist, tolerance, proxy)
     return result
 
@@ -534,7 +541,7 @@ async def doemailblacklistscall(protocol: str, hostname: str, ignorelist: list, 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -548,7 +555,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -574,7 +581,8 @@ async def main(forcedargs: list = None) -> None:
     proxy = args.proxy
     ignorelist = args.ignore.split(",")
     tolerance = int(args.tolerance)
-    await doemailblacklistscall(protocol, args.hostname, ignorelist, tolerance, proxy)
+    exit_status, exit_message = await doemailblacklistscall(protocol, args.hostname, ignorelist, tolerance, proxy)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

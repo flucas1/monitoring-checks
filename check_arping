@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -60,7 +61,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def doarpingcall(hostname: str, packets: int, timeout: int) -> None:
+async def doarpingcall(hostname: str, packets: int, timeout: int) -> tuple[str, str]:
     cmdline = ["/usr/sbin/arping", "-C", str(packets), "-w", str(timeout), hostname]
     exitcode, output, errors = await run_cmd(cmdline)
 
@@ -86,16 +87,21 @@ async def doarpingcall(hostname: str, packets: int, timeout: int) -> None:
             avgms = float(linems.split("=")[1].strip().split()[0].split("/")[1])
             percent = float(linepercent.split(",")[2].strip().split()[0].replace("%", ""))
 
-            exitnagios("OK", hostname + " is responding to ARP | average=" + str(avgms) + " percent=" + str(percent))
+            exit_status = "OK"
+            exit_message = hostname + " is responding to ARP | average=" + str(avgms) + " percent=" + str(percent)
         else:
-            exitnagios("CRITICAL", hostname + " has several MACs responding to ARP " + str(allmacs) + " | average=0 percent=0")
+            exit_status = "CRITICAL"
+            exit_message = hostname + " has several MACs responding to ARP " + str(allmacs) + " | average=0 percent=0"
     else:
-        exitnagios("CRITICAL", hostname + " is not responding to ARP | average=0 percent=0")
+        exit_status = "CRITICAL"
+        exit_message = hostname + " is not responding to ARP | average=0 percent=0"
+
+    return exit_status, exit_message
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", action="store", help="target IP or hostname")
     parser.add_argument("-p", "--packets", action="store", type=int, default=5, help="number of pings")
@@ -105,14 +111,17 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if not args.hostname:
-        exitnagios("CRITICAL", "Must give a hostname.")
+        exit_status = "CRITICAL"
+        exit_message = "Must give a hostname."
+    else:
+        exit_status, exit_message = await doarpingcall(args.hostname, args.packets, args.timeout)
 
-    await doarpingcall(args.hostname, args.packets, args.timeout)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

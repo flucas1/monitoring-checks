@@ -40,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -63,13 +63,13 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, stderrtext
 
 
-async def doarpcall(exclusion: list[str]) -> None:
+async def doarpcall(exclusion: list[str]) -> tuple[str, str]:
     infomsg(str(exclusion))
 
     cmdline = ["/usr/bin/ip", "neighbour", "show"]
     exitcode, output, stderrtext = await run_cmd(cmdline)
     if exitcode != 0:
-        exitnagios("CRITICAL", "cannot read ARP table | total_v6=-1 total_v4=-1 duplicated_v6=-1 duplicated_v4=-1")
+        return ("CRITICAL", "cannot read ARP table | total_v6=-1 total_v4=-1 duplicated_v6=-1 duplicated_v4=-1")
 
     arptable4: dict[str, list[str]] = {}
     arptable6: dict[str, list[str]] = {}
@@ -147,11 +147,11 @@ async def doarpcall(exclusion: list[str]) -> None:
                 iswarning = True
 
     if iscritical:
-        exitnagios("CRITICAL", "duplicated ARP IPv4 entries " + str(duplicated4) + " - duplicated ARP IPv6 entries " + str(duplicated6) + " | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=" + str(len(duplicated6)) + " duplicated_v4=" + str(len(duplicated4)))
+        return ("CRITICAL", "duplicated ARP IPv4 entries " + str(duplicated4) + " - duplicated ARP IPv6 entries " + str(duplicated6) + " | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=" + str(len(duplicated6)) + " duplicated_v4=" + str(len(duplicated4)))
     elif iswarning:
-        exitnagios("WARNING", "duplicated ARP IPv4 entries " + str(duplicated4) + " - duplicated ARP IPv6 entries " + str(duplicated6) + " | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=" + str(len(duplicated6)) + " duplicated_v4=" + str(len(duplicated4)))
+        return ("WARNING", "duplicated ARP IPv4 entries " + str(duplicated4) + " - duplicated ARP IPv6 entries " + str(duplicated6) + " | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=" + str(len(duplicated6)) + " duplicated_v4=" + str(len(duplicated4)))
     else:
-        exitnagios("OK", "ARP table looks normal | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=0 duplicated_v4=0")
+        return ("OK", "ARP table looks normal | total_v6=" + str(len(arptable6)) + " total_v4=" + str(len(arptable4)) + " duplicated_v6=0 duplicated_v4=0")
 
 # -------------------------------------------------------------------------------
 
@@ -168,7 +168,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     exclusion = args.whitelist.lower().split(",")
-    await doarpcall(exclusion)
+    exit_status, exit_message = await doarpcall(exclusion)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
