@@ -114,7 +114,8 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         family = socket.AF_INET6
     try:
         result = socket.getaddrinfo(hostname, None, family=family)
-        targetip = result[0][4][0]
+        _af, _type, _proto, _canonname, sockaddr = result[0]
+        targetip, *_rest = sockaddr
         return targetip
     except Exception:
         return ""
