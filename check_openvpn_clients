@@ -105,8 +105,15 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    if args.filecred == "":
-        exitnagios("CRITICAL", "filecred is not specified | clients=-1")
+    if args.target == "":
+        exit_status = "CRITICAL"
+        exit_message = "hostname is not specified | clients=-1"
+    elif args.port == "":
+        exit_status = "CRITICAL"
+        exit_message = "port is not specified | clients=-1"
+    elif args.filecred == "":
+        exit_status = "CRITICAL"
+        exit_message = "filecred is not specified | clients=-1"
     else:
         async with aiofiles.open(args.filecred, mode="rb") as f:
             filecontents = await f.read()
@@ -114,34 +121,30 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         filecontentslines = filecontents.splitlines()
         password = filecontentslines[0]
 
-    if args.target == "":
-        exitnagios("CRITICAL", "hostname is not specified | clients=-1")
-    else:
         host = args.target
-    if args.port == "":
-        exitnagios("CRITICAL", "port is not specified | clients=-1")
-    else:
         port = int(args.port)
+        try:
+            data = await interact(host, port, password, "status")
 
-    try:
-        data = await interact(host, port, password, "status")
-    except Exception as e:
-        exitnagios("UNKNOWN", str(e) + " | clients=-1")
-    infomsg(data)
+            infomsg(data)
+            tab1 = re.findall("(.+),(\\d+\\.\\d+\\.\\d+\\.\\d+\\:\\d+),(\\d+),(\\d+),(.+)", data)
+            tab2 = re.findall("(\\d+\\.\\d+\\.\\d+\\.\\d+),(.+),(\\d+\\.\\d+\\.\\d+\\.\\d+\\:\\d+),(.+)", data)
+            num = int((len(tab1) + len(tab2)) / 2)
 
-    tab1 = re.findall("(.+),(\\d+\\.\\d+\\.\\d+\\.\\d+\\:\\d+),(\\d+),(\\d+),(.+)", data)
-    tab2 = re.findall("(\\d+\\.\\d+\\.\\d+\\.\\d+),(.+),(\\d+\\.\\d+\\.\\d+\\.\\d+\\:\\d+),(.+)", data)
+            if args.critical != "" and num > int(args.critical):
+                exit_status = "CRITICAL"
+                exit_message = "there are " + str(num) + " clients connected | clients=" + str(num)
+            elif args.warning != "" and num > int(args.warning):
+                exit_status = "WARNING"
+                exit_message = "there are " + str(num) + " clients connected | clients=" + str(num)
+            else:
+                exit_status = "OK"
+                exit_message = "there are " + str(num) + " clients connected | clients=" + str(num)
+        except Exception as e:
+            exit_status = "UNKNOWN"
+            exit_message = str(e) + " | clients=-1"
 
-    num = int((len(tab1) + len(tab2)) / 2)
-
-    if args.critical != "":
-        if num > int(args.critical):
-            exitnagios("CRITICAL", "there are " + str(num) + " clients connected | clients=" + str(num))
-    if args.warning != "":
-        if num > int(args.warning):
-            exitnagios("WARNING", "there are " + str(num) + " clients connected | clients=" + str(num))
-
-    exitnagios("OK", "there are " + str(num) + " clients connected | clients=" + str(num))
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
