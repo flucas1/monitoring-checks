@@ -133,7 +133,7 @@ def humanize_byte_value(value: int, si: bool) -> str:
         if abs(val) < base or unit == units[-1]:
             if unit == "B":
                 return str(int(val)) + unit
-            return ("%.2f" % val) + unit
+            return str(round(val, 2)) + unit
         val /= base
     return str(int(value)) + "B"
 
@@ -180,15 +180,15 @@ def range_to_string(rng: dict) -> str:
     if rng["start_infinity"] and rng["end_infinity"]:
         return prefix + "~:"
     elif rng["start_infinity"]:
-        return prefix + "~:" + ("%g" % rng["end"])
+        return prefix + "~:" + str(rng["end"])
     elif rng["end_infinity"]:
         if rng["start"] == 0:
             return prefix + "0:"
-        return prefix + ("%g" % rng["start"]) + ":"
+        return prefix + str(rng["start"]) + ":"
     else:
         if rng["start"] == 0 and not rng["alert_on_inside_range"]:
-            return prefix + ("%g" % rng["end"])
-        return prefix + ("%g" % rng["start"]) + ":" + ("%g" % rng["end"])
+            return prefix + str(rng["end"])
+        return prefix + str(rng["start"]) + ":" + str(rng["end"])
 
 
 def parse_range_string(range_str: str) -> dict | None:
@@ -277,12 +277,12 @@ def get_perfdata_status(pd: dict) -> int:
 def format_perfdata(pd: dict) -> str:
     label = pd["label"]
     lbl = "\"" + label + "\"" if any(c in label for c in " =;\"'") else label
-    val_str = ("%g" % pd["value"]) + pd["uom"]
+    val_str = str(pd["value"]) + pd["uom"]
     th = pd["thresholds"]
     warn_str = range_to_string(th["warning"]) if th["warning_is_set"] else ""
     crit_str = range_to_string(th["critical"]) if th["critical_is_set"] else ""
-    min_str = ("%g" % pd["min_val"]) if pd["min_val"] is not None else ""
-    max_str = ("%g" % pd["max_val"]) if pd["max_val"] is not None else ""
+    min_str = str(pd["min_val"]) if pd["min_val"] is not None else ""
+    max_str = str(pd["max_val"]) if pd["max_val"] is not None else ""
     return lbl + "=" + val_str + ";" + warn_str + ";" + crit_str + ";" + min_str + ";" + max_str
 
 
@@ -764,7 +764,7 @@ def evaluate_filesystem(measurement_unit: dict, display_inodes_perfdata: bool, u
     # Free space percentage test
     freespace_percent_sc = create_subcheck(state=STATE_OK)
     free_percentage = calculate_percent(measurement_unit["free_bytes"], measurement_unit["total_bytes"])
-    freespace_percent_sc["output"] = "Free space percentage: " + ("%g" % free_percentage) + "%"
+    freespace_percent_sc["output"] = "Free space percentage: " + str(free_percentage) + "%"
 
     free_space_percent_pd = create_perfdata(
         value=free_percentage,
@@ -783,9 +783,9 @@ def evaluate_filesystem(measurement_unit: dict, display_inodes_perfdata: bool, u
             thresholds=measurement_unit["freeinodes_percent_thresholds"],
         )
 
-        infomsg("free inode percentage computed: " + ("%g" % free_inode_percentage))
+        infomsg("free inode percentage computed: " + str(free_inode_percentage))
 
-        freeinodes_percent_sc["output"] = "Inodes free: " + ("%g" % free_inode_percentage) + "% (" + str(measurement_unit["inodes_free"]) + " of " + str(measurement_unit["inodes_total"]) + ")"
+        freeinodes_percent_sc["output"] = "Inodes free: " + str(free_inode_percentage) + "% (" + str(measurement_unit["inodes_free"]) + " of " + str(measurement_unit["inodes_total"]) + ")"
 
         inodes_pd = create_perfdata(
             label=measurement_unit["name"] + " (inodes)",

@@ -115,7 +115,8 @@ async def testdkimpublishing(candidate: str, dnsentry: str) -> bool:
     return equals
 
 
-async def check_dkimpublishing(dkimpath: str) -> tuple[list[list[str]], list[list[str]]]:
+async def check_dkimpublishing(dkimpath: str) -> tuple[int, list[list[str]], list[list[str]]]:
+    errors = 0
     candidates = []
     for item in os.listdir(dkimpath):
         fullname = os.path.join(dkimpath, item)
@@ -137,15 +138,18 @@ async def check_dkimpublishing(dkimpath: str) -> tuple[list[list[str]], list[lis
             keyname = parts[1] + "-" + parts[2]
             dnsentry = "mail-" + keyname + "._domainkey." + parts[0]
             infomsg(dnsentry)
-            if await testdkimpublishing(candidate, dnsentry):
+            result = await testdkimpublishing(candidate, dnsentry)
+            if result:
                 validlist.append([parts[0], parts[1]])
             else:
                 failurelist.append([parts[0], parts[1]])
+                errors = errors + 1
         except Exception as e:
             infomsg("exception - " + str(e))
             failurelist.append([parts[0], parts[1]])
+            errors = errors + 1
 
-    return failurelist, validlist
+    return errors, failurelist, validlist
 
 
 # -------------------------------------------------------------------------------
@@ -171,16 +175,16 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if not os.path.isdir(dkimpath):
         exitnagios("UNKNOWN", "dkimpath '" + dkimpath + "' does not exist or is not a directory | failures=0 count=0")
 
-    failurelist, validlist = await check_dkimpublishing(dkimpath)
+    errors, failurelist, validlist = await check_dkimpublishing(dkimpath)
     infomsg("-----")
     infomsg("failures -> " + str(failurelist))
     infomsg("valid -> " + str(validlist))
     infomsg("-----")
 
-    if len(failurelist) == 0:
+    if errors == 0:
         exitnagios("OK", "no issues found | failures=0 valid=" + str(len(validlist)))
     else:
-        exitnagios("CRITICAL", "there are issues with some keys: " + str(failurelist) + " | failures=" + str(len(failurelist)) + " valid=" + str(len(validlist)))
+        exitnagios("CRITICAL", "there are issues with some keys: " + str(failurelist) + " | failures=" + str(errors) + " valid=" + str(len(validlist)))
 
 
 # -------------------------------------------------------------------------------
