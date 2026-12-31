@@ -50,14 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def get_wtmp_entries() -> list[str]:
-    today = datetime.datetime.now(datetime.timezone.utc)
-    seven_days_ago = today - datetime.timedelta(days=7)
-    formatted_date = seven_days_ago.strftime("%Y-%m-%d")
-    infomsg(formatted_date)
-
-    cmdline = ["/usr/bin/last", "--system", "--ip", "--time-format=iso", "--since=" + formatted_date, "shutdown", "reboot"]
-    infomsg(" ".join(cmdline))
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -67,6 +60,18 @@ async def get_wtmp_entries() -> list[str]:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return exitcode, output, errors
+
+
+async def get_wtmp_entries() -> list[str]:
+    today = datetime.datetime.now(datetime.timezone.utc)
+    seven_days_ago = today - datetime.timedelta(days=7)
+    formatted_date = seven_days_ago.strftime("%Y-%m-%d")
+    infomsg(formatted_date)
+
+    cmdline = ["/usr/bin/last", "--system", "--ip", "--time-format=iso", "--since=" + formatted_date, "shutdown", "reboot"]
+    infomsg(" ".join(cmdline))
+    exitcode, output, errors = await run_cmd(cmdline)
 
     infomsg("----------")
     infomsg(output)
