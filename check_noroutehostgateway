@@ -71,7 +71,7 @@ def checkifaddress(test: str) -> bool:
     return converted is not None
 
 
-async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> tuple[int, list[str]]:
+async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> list[str]:
     errormsgs = []
 
     cmdline = ["/usr/bin/ip", protocol, "route"]

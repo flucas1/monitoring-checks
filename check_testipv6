@@ -162,7 +162,7 @@ async def dotestipv6call(proxy: str) -> typing.Tuple[str, str]:
         else:
             return ("WARNING", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
     except Exception as e:
-        return ("CRITICAL", "unexpected error during the check - " + str(e))
+        return ("UNKNOWN", "unexpected error during the check - " + str(e))
     finally:
         if driver is not None:
             driver.quit()

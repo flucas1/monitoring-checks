@@ -90,7 +90,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     temp = await read_temperature()
     if temp is None:
-        exitnagios("UNKNOWN", "Unable to read the thermal zone")
+        exit_status = "UNKNOWN"
+        exit_message = "Unable to read the thermal zone"
     else:
         perfdata = " | rpi_temp=" + str(temp) + ";" + str(warn) + ";" + str(crit) + ";" + str(min_temp) + ";" + str(max_temp)
         if crit > 0 and temp >= crit:

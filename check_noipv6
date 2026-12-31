@@ -92,7 +92,6 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
-
     setcandebug(args.debug)
 
     if args.interface == "":

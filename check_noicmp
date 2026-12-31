@@ -71,7 +71,6 @@ async def check_ping_answer(hostname: str, protocol: str, packets: int, timeouts
         except Exception as e:
             infomsg(str(e))
             return False
-    return False
 
 
 # -------------------------------------------------------------------------------

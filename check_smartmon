@@ -328,7 +328,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exit_status = "UNKNOWN"
         tmp_msg = "cannot determine the status"
     else:
-        exit_status = "CRITICAL"
+        exit_status = "UNKNOWN"
         tmp_msg = "undefined error"
 
     exit_message = tmp_msg.strip() + " - " + return_text.strip() + " | " + return_performance.strip()

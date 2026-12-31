@@ -50,7 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: typing.List[str]) -> typing.Tuple[str, str, int]:
+async def run_cmd(cmdline: typing.List[str]) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
