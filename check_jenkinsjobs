@@ -6,6 +6,7 @@ import sys
 import os
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -81,10 +82,10 @@ async def isvalidjob(jobspath: str, entry: str) -> bool:
         return isOK
 
 
-async def docheckjenkinsjobs(directory: str, critical: list) -> None:
+async def docheckjenkinsjobs(directory: str, critical: typing.List[str]) -> typing.Tuple[str, str]:
     jobspath = os.path.join(directory, "jobs")
     if not os.path.isdir(jobspath):
-        exitnagios("CRITICAL", "the jobs path " + directory + " does not exists")
+        return ("CRITICAL", "the jobs path " + directory + " does not exists")
 
     listjobs = []
     for entry in os.listdir(jobspath):
@@ -103,19 +104,19 @@ async def docheckjenkinsjobs(directory: str, critical: list) -> None:
 
     if len(alertsjobs) > 0:
         if len(issuesjobs) == 0:
-            exitnagios("CRITICAL", "some jenkins jobs have alerts: " + " ".join(alertsjobs) + " | alerts=" + str(len(alertsjobs)) + " issues=0")
+            return ("CRITICAL", "some jenkins jobs have alerts: " + " ".join(alertsjobs) + " | alerts=" + str(len(alertsjobs)) + " issues=0")
         else:
-            exitnagios("CRITICAL", "some jenkins jobs have alerts: " + " ".join(alertsjobs) + " and some jenkins jobs have issues: " + " ".join(issuesjobs) + " | alerts=" + str(len(alertsjobs)) + " issues=" + str(len(issuesjobs)))
+            return ("CRITICAL", "some jenkins jobs have alerts: " + " ".join(alertsjobs) + " and some jenkins jobs have issues: " + " ".join(issuesjobs) + " | alerts=" + str(len(alertsjobs)) + " issues=" + str(len(issuesjobs)))
     elif len(issuesjobs) > 0:
-        exitnagios("WARNING", "some jenkins jobs have issues: " + " ".join(issuesjobs) + " | alerts=0 issues=" + str(len(issuesjobs)))
+        return ("WARNING", "some jenkins jobs have issues: " + " ".join(issuesjobs) + " | alerts=0 issues=" + str(len(issuesjobs)))
     else:
-        exitnagios("OK", "all jenkins jobs are in valid state | alerts=0 issues=0")
+        return ("OK", "all jenkins jobs are in valid state | alerts=0 issues=0")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-r", "--directory", action="store", default="/var/lib/jenkins", help="path for the jenkins working folder")
     parser.add_argument("-c", "--critical", action="store", default="", help="jobs that will raise a critical")
@@ -124,13 +125,14 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     critical = args.critical.split(",")
     critical = [job for job in critical if job != ""]
-    await docheckjenkinsjobs(args.directory, critical)
+    exit_status, exit_message = await docheckjenkinsjobs(args.directory, critical)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
