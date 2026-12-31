@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -48,24 +49,26 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return returncode, stdout, stderr
+
+
 async def snmp_get(oid: str, host: str, community: str) -> str:
     """Perform an SNMP GET operation using the snmpget command asynchronously."""
-    try:
-        cmdline = ["/usr/bin/snmpget", "-v2c", "-c", community, host, oid]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
+    cmdline = ["/usr/bin/snmpget", "-v2c", "-c", community, host, oid]
+    returncode, stdout, stderr = await run_cmd(cmdline)
+    if returncode != 0:
         errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
-        if exitcode != 0:
-            raise Exception("Unable to retrieve SNMP data: " + errors)
-        return output.split("=", 1)[1].strip().split(":", 1)[-1].strip()
-    except Exception as e:
-        raise Exception("Unable to retrieve SNMP data: " + str(e))
+        raise Exception("Unable to retrieve SNMP data: " + errors)
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    return output.split("=", 1)[1].strip().split(":", 1)[-1].strip()
 
 
 async def check_input_voltage(oids: dict, host: str, community: str, inlow: int, inhigh: int) -> tuple:
@@ -108,7 +111,7 @@ async def check_runtime(oids: dict, host: str, community: str, warnrun: int, cri
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", required=True, help="Hostname or IP of the UPS.")
     parser.add_argument("-C", "--community", default="public", help="SNMP community string.")
@@ -123,7 +126,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -166,15 +169,15 @@ async def main(forcedargs: list[str] | None = None) -> None:
         # Determine final status code and map to string for exitnagios
         final_status_code = max(statuses)
         status_map = {0: "OK", 1: "WARNING", 2: "CRITICAL"}
-        final_status = status_map.get(final_status_code, "UNKNOWN")
+        exit_status = status_map.get(final_status_code, "UNKNOWN")
+        exit_message = " - ".join(output_messages) + " | " + " ".join(performance_data)
 
-        full_message = " - ".join(output_messages) + " | " + " ".join(performance_data)
-
-        exitnagios(final_status, full_message)
+        exitnagios(exit_status, exit_message)
 
     except Exception as e:
-        exit_msg = str(e).replace("CRITICAL: ", "").strip()
-        exitnagios("CRITICAL", exit_msg)
+        exit_status = "CRITICAL"
+        exit_message = str(e).replace("CRITICAL: ", "").strip()
+        exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

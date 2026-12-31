@@ -2,9 +2,10 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import sys
 import asyncio
 import aiofiles
+import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -50,7 +51,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def get_swap_info() -> tuple[bool, float, float]:
+async def get_swap_info() -> typing.Optional[typing.Tuple[bool, float, float]]:
     total_kb = 0
     free_kb = 0
     has_swap = False
@@ -64,7 +65,7 @@ async def get_swap_info() -> tuple[bool, float, float]:
                 elif line.startswith("SwapFree:"):
                     free_kb = int(line.split()[1])
     except FileNotFoundError:
-        exitnagios("CRITICAL", "Could not read /proc/meminfo")
+        return None
 
     if total_kb == 0:
         return False, 0, 0
@@ -77,30 +78,35 @@ async def get_swap_info() -> tuple[bool, float, float]:
     return has_swap, total_mb, used_mb
 
 
-async def dofreeswapscall(warning: str, critical: str, minimum: str) -> None:
-    hasswap, total, used = await get_swap_info()
+async def dofreeswapscall(warning: str, critical: str, minimum: str) -> typing.Tuple[str, str]:
+    swapinfo = await get_swap_info()
+
+    if swapinfo is None:
+        return "CRITICAL", "Could not read /proc/meminfo"
+
+    hasswap, total, used = swapinfo
 
     infomsg("Swap Info -> Has Swap: " + str(hasswap) + ", Total: " + str(total) + "MB, Used: " + str(used) + "MB")
 
     if not hasswap or total == 0:
-        exitnagios("CRITICAL", "no swap detected")
-    else:
-        usage = (used / total) * 100
+        return "CRITICAL", "no swap detected"
 
-        if minimum != "" and total < float(minimum):
-            exitnagios("CRITICAL", "swap is too small")
-        elif critical != "" and usage > float(critical):
-            exitnagios("CRITICAL", "swap is used at " + str(round(usage, 2)) + "% | percent=" + str(usage))
-        elif warning != "" and usage > float(warning):
-            exitnagios("WARNING", "swap is used at " + str(round(usage, 2)) + "% | percent=" + str(usage))
-        else:
-            exitnagios("OK", "swap is used at " + str(round(usage, 2)) + "% | percent=" + str(usage))
+    usage = (used / total) * 100
+
+    if minimum != "" and total < float(minimum):
+        return "CRITICAL", "swap is too small"
+    elif critical != "" and usage > float(critical):
+        return "CRITICAL", "swap is used at " + str(round(usage, 2)) + "% | percent=" + str(usage)
+    elif warning != "" and usage > float(warning):
+        return "WARNING", "swap is used at " + str(round(usage, 2)) + "% | percent=" + str(usage)
+    else:
+        return "OK", "swap is used at " + str(round(usage, 2)) + "% | percent=" + str(usage)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", dest="warning", default="", help="warning level percentage")
     parser.add_argument("-c", "--critical", dest="critical", default="", help="critical level percentage")
@@ -110,10 +116,12 @@ def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dofreeswapscall(args.warning, args.critical, args.minimum)
+
+    exit_status, exit_message = await dofreeswapscall(args.warning, args.critical, args.minimum)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

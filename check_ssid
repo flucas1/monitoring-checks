@@ -7,6 +7,7 @@ import os
 import json
 import re
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,12 +43,25 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
+
+
+async def run_cmd(cmdline: list[str]) -> tuple:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return (exitcode, output, errors)
 
 
 def mergestatus(previous: str, newinput: str) -> str:
@@ -68,15 +82,7 @@ def match_ssid(ssid: str, listregex: list) -> bool:
 
 async def dossidcall(interface: str, passive: bool, timeoutsecs: int, ignoredlist: list, alertlist: list, expected: dict, utilwarn: int, utilcrit: int) -> tuple:
     cmdline = ["/usr/sbin/iw", "dev", interface, "info"]
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    exitcode, output, errors = await run_cmd(cmdline)
     if exitcode != 0:
         return ("WARNING", "The interface " + interface + " is not valid.")
     else:
@@ -92,15 +98,7 @@ async def dossidcall(interface: str, passive: bool, timeoutsecs: int, ignoredlis
         cmdline.append("passive")
     infomsg(" ".join(cmdline))
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        exitcode, output, errors = await run_cmd(cmdline)
     except Exception as e:
         return ("WARNING", "Cannot get the wireless info for the interface " + interface + " - " + str(e))
     if exitcode != 0:
@@ -167,7 +165,7 @@ async def dossidcall(interface: str, passive: bool, timeoutsecs: int, ignoredlis
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-a", "--alert", dest="alert", default="", help="alert if an ssid matching")
     parser.add_argument("-g", "--ignored", dest="ignored", default="", help="ssids to ignore")
@@ -180,7 +178,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
