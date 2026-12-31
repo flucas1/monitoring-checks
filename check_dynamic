@@ -5,6 +5,7 @@ import os
 import sys
 import argparse
 import socket
+import typing
 import aiohttp
 import asyncio
 import aiofiles
@@ -44,9 +45,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -134,24 +135,24 @@ async def query_external_ip(protocol: str | None, interface: str, timeout: int, 
         return None
 
 
-async def dodynamiccall(accesstoken: str, protocol: str, interface: str, record: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def dodynamiccall(accesstoken: str, protocol: str, interface: str, record: str, timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
     infomsg("protocol -> " + str(protocol))
     infomsg("interface -> " + str(interface))
 
     resolvedip = await resolve_entry(protocol, interface, timeoutvalue, accesstoken, record)
     externalip = await query_external_ip(protocol, interface, timeoutvalue, accesstoken)
     if (resolvedip in ["", None]) or (externalip in ["", None]):
-        exitnagios(timeoutstatus, "could not resolve " + record)
+        return (timeoutstatus, "could not resolve " + record)
     elif resolvedip == externalip:
-        exitnagios("OK", "the resolved record '" + record + "' matches the external ip " + externalip)
+        return ("OK", "the resolved record '" + record + "' matches the external ip " + externalip)
     else:
-        exitnagios("CRITICAL", "the resolved record '" + record + "' as " + str(resolvedip) + " does not match the external ip " + str(externalip))
+        return ("CRITICAL", "the resolved record '" + record + "' as " + str(resolvedip) + " does not match the external ip " + str(externalip))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -165,9 +166,12 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "UNKNOWN"
+    exit_message = "unknown error"
 
     protocol = None
     exclist = 0
@@ -181,25 +185,34 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    else:
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            if not os.path.isfile(args.accesstokenfile):
+                exit_status = "CRITICAL"
+                exit_message = "access token file does not exist"
+            else:
+                async with aiofiles.open(args.accesstokenfile, "rb") as handle:
+                    content = await handle.read()
+                    accesstoken = content.decode("utf-8").strip().splitlines()[0]
+                result = await dodynamiccall(accesstoken, protocol, args.interface, args.record, timeoutvalue, timeoutstatus)
+                exit_status = result[0]
+                exit_message = result[1]
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        if not os.path.isfile(args.accesstokenfile):
-            exitnagios("CRITICAL", "access token file does not exist")
-        async with aiofiles.open(args.accesstokenfile, "rb") as handle:
-            content = await handle.read()
-            accesstoken = content.decode("utf-8").strip().splitlines()[0]
-        await dodynamiccall(accesstoken, protocol, args.interface, args.record, timeoutvalue, timeoutstatus)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

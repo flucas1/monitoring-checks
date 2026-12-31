@@ -5,6 +5,7 @@ import argparse
 import sys
 import os
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -71,7 +72,7 @@ async def getfiles(basepath: str, extensions: list) -> list:
     return foundfiles
 
 
-async def dodpkgetcfilescall(ignorelist: list) -> None:
+async def dodpkgetcfilescall(ignorelist: list) -> tuple:
     try:
         extensions = ["dpkg-bak", "dpkg-dist", "dpkg-new", "dpkg-old", "ucf-dist", "update-old"]
         foundfiles = await getfiles("/etc", extensions)
@@ -84,17 +85,22 @@ async def dodpkgetcfilescall(ignorelist: list) -> None:
         infomsg("validatedfiles -> " + str(validatedfiles))
 
         if len(validatedfiles) == 0:
-            exitnagios("OK", "there are no extra dpkg-etc files | total=0")
+            status = "OK"
+            message = "there are no extra dpkg-etc files | total=0"
         else:
-            exitnagios("WARNING", "please review extra dpkg-etc files: " + " ".join(validatedfiles) + " | total=" + str(len(validatedfiles)))
+            status = "WARNING"
+            message = "please review extra dpkg-etc files: " + " ".join(validatedfiles) + " | total=" + str(len(validatedfiles))
     except Exception as e:
-        exitnagios("CRITICAL", "issue retrieving extra dpkg-etc files - " + str(e) + " | total=-1")
+        status = "CRITICAL"
+        message = "issue retrieving extra dpkg-etc files - " + str(e) + " | total=-1"
+
+    return (status, message)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-i", "--ignore", dest="ignore", default="", help="list of files to ignore")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -102,7 +108,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -111,7 +117,8 @@ async def main(forcedargs: list = None) -> None:
         ignorelist.remove("")
     infomsg("ignorelist -> " + str(ignorelist))
 
-    await dodpkgetcfilescall(ignorelist)
+    status, message = await dodpkgetcfilescall(ignorelist)
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------
