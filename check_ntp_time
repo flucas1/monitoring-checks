@@ -7,6 +7,7 @@ import datetime
 import argparse
 import asyncio
 import ntplib
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,16 +43,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dontptimecheck(protocol: str, hostname: str, warning: str, critical: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def dontptimecheck(protocol: str, hostname: str, warning: str, critical: str, timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
     client = ntplib.NTPClient()
     counter = 0
     retries = 3
@@ -73,12 +74,12 @@ async def dontptimecheck(protocol: str, hostname: str, warning: str, critical: s
 
             now = datetime.datetime.now(datetime.timezone.utc)
             message = "NTP offset " + str(round(offset, 3)) + "s at " + now.isoformat() + " UTC"
-            exitnagios(status, message)
+            return (status, message)
 
         except Exception as e:
             infomsg("NTP request failed: " + str(e))
             if counter > retries:
-                exitnagios(timeoutstatus, str(e))
+                return (timeoutstatus, str(e))
             else:
                 await asyncio.sleep(5)
 
@@ -91,7 +92,9 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         family = socket.AF_INET6
     try:
         result = socket.getaddrinfo(hostname, None, family=family)
-        targetip = result[0][4][0]
+        first_entry = result[0]
+        family_val, type_val, proto_val, canonname, sockaddr = first_entry
+        targetip = sockaddr[0]
         return targetip
     except Exception:
         return ""
@@ -100,7 +103,7 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -114,9 +117,12 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "UNKNOWN"
+    exit_message = ""
 
     protocol = None
     exclist = 0
@@ -129,24 +135,31 @@ async def main(forcedargs: list = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+    if exclist > 1:
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+    elif exclist < 1:
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
+    if args.hostname == "":
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dontptimecheck(protocol, args.hostname, args.warning, args.critical, timeoutvalue, timeoutstatus)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    if exit_status == "UNKNOWN":
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            exit_status, exit_message = await dontptimecheck(protocol, args.hostname, args.warning, args.critical, timeoutvalue, timeoutstatus)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
