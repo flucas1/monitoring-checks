@@ -5,6 +5,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.common.keys
@@ -125,7 +126,7 @@ async def tryfindbyclassname(driver: selenium.webdriver.Chrome, classname: str) 
 # -------------------------------------------------------------------------------
 
 
-async def dodkimcall(domain: str, selector: str, proxy: str) -> None:
+async def dodkimcall(domain: str, selector: str, proxy: str) -> tuple[str, str]:
     driver = None
     try:
         driver = await generatedriver(proxy)
@@ -177,23 +178,23 @@ async def dodkimcall(domain: str, selector: str, proxy: str) -> None:
                     infomsg("this is not registered as a waiting text, so advancing")
                     break
         if len(element) == 0:
-            exitnagios("WARNING", "no result from page")
+            return ("WARNING", "no result from page")
 
         infomsg("finding error message")
         error = await tryfindbyclassname(driver, "tool_alert_error")
         if len(error) > 0:
-            exitnagios("CRITICAL", error[0].text.strip())
+            return ("CRITICAL", error[0].text.strip())
         else:
             infomsg("finding valid message")
             valid = await tryfindbyclassname(driver, "tool_alert_success")
             if len(valid) > 0:
-                exitnagios("OK", valid[0].text.strip())
+                return ("OK", valid[0].text.strip())
             else:
                 infomsg(element[0].text.strip())
-                exitnagios("CRITICAL", "unexpected scenario")
+                return ("CRITICAL", "unexpected scenario")
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
     finally:
         if driver is not None:
             driver.quit()
@@ -201,7 +202,7 @@ async def dodkimcall(domain: str, selector: str, proxy: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-s", "--selector", dest="selector", default="", help="DKIM selector to test")
@@ -211,7 +212,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
@@ -222,7 +223,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if selector == "":
         exitnagios("CRITICAL", "the selector is empty")
 
-    await dodkimcall(args.host, selector, proxy)
+    status, message = await dodkimcall(args.host, selector, proxy)
+    exitnagios(status, message)
 
 # -------------------------------------------------------------------------------
 

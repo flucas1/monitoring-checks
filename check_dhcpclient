@@ -345,7 +345,7 @@ async def checkdhcp(interface: str, chaddr: str, warning_threshold: int, ciaddr:
     return successes, warnings, criticals, total
 
 
-async def checkall(interfaces: list, chaddr: str, warning_threshold: int, ciaddr: str, servers: str, timeout: str) -> None:
+async def checkall(interfaces: list, chaddr: str, warning_threshold: int, ciaddr: str, servers: str, timeout: str) -> tuple:
     infomsg("List of interfaces: " + " ".join(interfaces))
 
     successes = []
@@ -360,14 +360,7 @@ async def checkall(interfaces: list, chaddr: str, warning_threshold: int, ciaddr
         criticals = criticals + temp_criticals
         performance = performance + [interface + "=" + str(temp_total)]
 
-    if len(criticals) > 0:
-        exitnagios("CRITICAL", " - ".join(criticals) + " | " + " ".join(performance))
-    if len(warnings) > 0:
-        exitnagios("WARNING", " - ".join(warnings) + " | " + " ".join(performance))
-    if len(successes) > 0:
-        exitnagios("OK", " - ".join(successes) + " | " + " ".join(performance))
-
-    exitnagios("UNKNOWN", "unexpected scenario - successes: " + str(successes) + " - warnings: " + str(warnings) + " - criticals: " + str(criticals) + " | " + " ".join(performance))
+    return successes, warnings, criticals, performance
 
 
 # -------------------------------------------------------------------------------
@@ -396,7 +389,16 @@ async def main(forcedargs: list = None) -> None:
     else:
         interfaces = args.interfaces.split(",")
 
-    await checkall(interfaces, args.chaddr, int(args.warning), args.ciaddr, args.servers, args.timeout)
+    successes, warnings, criticals, performance = await checkall(interfaces, args.chaddr, int(args.warning), args.ciaddr, args.servers, args.timeout)
+
+    if len(criticals) > 0:
+        exitnagios("CRITICAL", " - ".join(criticals) + " | " + " ".join(performance))
+    if len(warnings) > 0:
+        exitnagios("WARNING", " - ".join(warnings) + " | " + " ".join(performance))
+    if len(successes) > 0:
+        exitnagios("OK", " - ".join(successes) + " | " + " ".join(performance))
+
+    exitnagios("UNKNOWN", "unexpected scenario - successes: " + str(successes) + " - warnings: " + str(warnings) + " - criticals: " + str(criticals) + " | " + " ".join(performance))
 
 
 # -------------------------------------------------------------------------------

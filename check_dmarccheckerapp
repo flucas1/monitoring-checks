@@ -8,6 +8,7 @@ import aiosmtplib
 import ssl
 import asyncio
 import time
+import typing
 import email.mime.text
 import selenium
 import selenium.webdriver
@@ -141,7 +142,7 @@ async def tryfindbytagname(driver: selenium.webdriver.Chrome, tagname: str) -> l
 # -------------------------------------------------------------------------------
 
 
-async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> None:
+async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> tuple[str, str]:
     driver = None
     try:
         driver = await generatedriver(proxy)
@@ -169,7 +170,7 @@ async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> None
         infomsg("finding base element")
         elements = await tryfindbyxpath(driver, ".//*[@id='email-address']//a")
         if len(elements) == 0:
-            exitnagios("CRITICAL", "no result from page")
+            return ("CRITICAL", "no result from page")
 
         infomsg("extracting email")
         targetemail = elements[0].text
@@ -209,7 +210,7 @@ async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> None
                 await asyncio.sleep(retry_interval)
 
         if gotanswer == False:
-            exitnagios("CRITICAL", "could not find answer from remote website")
+            return ("CRITICAL", "could not find answer from remote website")
         else:
             infomsg(driver.page_source)
             infomsg("extracting errors")
@@ -251,14 +252,14 @@ async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> None
                 details.append(detail)
 
         if countError > 0:
-            exitnagios("CRITICAL", "There are errors for " + mailfrom + " - " + "".join(details) + " | warnings=" + str(countWarning) + " errors=" + str(countError))
+            return ("CRITICAL", "There are errors for " + mailfrom + " - " + "".join(details) + " | warnings=" + str(countWarning) + " errors=" + str(countError))
         elif countWarning > tolerate:
-            exitnagios("WARNING", "There are warnings for " + mailfrom + " - " + "".join(details) + " | warnings=" + str(countWarning) + " errors=" + str(countError))
+            return ("WARNING", "There are warnings for " + mailfrom + " - " + "".join(details) + " | warnings=" + str(countWarning) + " errors=" + str(countError))
         else:
-            exitnagios("OK", "No issues found for " + mailfrom + " | warnings=" + str(countWarning) + " errors=" + str(countError))
+            return ("OK", "No issues found for " + mailfrom + " | warnings=" + str(countWarning) + " errors=" + str(countError))
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check - " + str(e))
+        return ("CRITICAL", "unexpected error during the check - " + str(e))
     finally:
         if driver is not None:
             driver.quit()
@@ -266,7 +267,7 @@ async def dodnssecverisigncall(mailfrom: str, tolerate: int, proxy: str) -> None
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--mailfrom", dest="mailfrom", default="root@localhost", help="email to test")
     parser.add_argument("-l", "--tolerate", dest="tolerate", default="0", help="number of warnings to tolerate")
@@ -276,14 +277,15 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
 
     proxy = args.proxy
     tolerate = int(args.tolerate)
-    await dodnssecverisigncall(args.mailfrom, tolerate, proxy)
+    status, message = await dodnssecverisigncall(args.mailfrom, tolerate, proxy)
+    exitnagios(status, message)
 
 # -------------------------------------------------------------------------------
 

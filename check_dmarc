@@ -5,6 +5,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -133,7 +134,7 @@ async def tryfindbytagname(driver: selenium.webdriver.Chrome, tagname: str) -> l
 # -------------------------------------------------------------------------------
 
 
-async def dodmarccall(domain: str, proxy: str) -> None:
+async def dodmarccall(domain: str, proxy: str) -> typing.Tuple[str, str]:
     try:
         driver = await generatedriver(proxy)
 
@@ -154,7 +155,7 @@ async def dodmarccall(domain: str, proxy: str) -> None:
         infomsg("finding base element")
         element = await tryfindbyclassname(driver, "panel-body")
         if len(element) == 0:
-            exitnagios("CRITICAL", "no result from page")
+            return ("CRITICAL", "no result from page")
 
         infomsg("finding error message")
         wellsmlist = await tryfindbytagname(driver, "td")
@@ -174,22 +175,22 @@ async def dodmarccall(domain: str, proxy: str) -> None:
                 messages.append(status)
                 isError = True
         if isError:
-            exitnagios("CRITICAL", " -- ".join(messages))
+            return ("CRITICAL", " -- ".join(messages))
         elif isWarning:
-            exitnagios("WARNING", " -- ".join(messages))
+            return ("WARNING", " -- ".join(messages))
         elif isValid:
-            exitnagios("OK", "no issues found")
+            return ("OK", "no issues found")
         else:
-            exitnagios("CRITICAL", "unexpected scenario")
+            return ("CRITICAL", "unexpected scenario")
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-p", "--proxy", dest="proxy", default="", help="use a proxy")
@@ -198,12 +199,13 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     proxy = args.proxy
-    await dodmarccall(args.host, proxy)
+    result = await dodmarccall(args.host, proxy)
+    exitnagios(result[0], result[1])
 
 
 # -------------------------------------------------------------------------------

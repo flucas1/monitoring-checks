@@ -60,6 +60,8 @@ def get_connector(protocol: str = None) -> aiohttp.TCPConnector:
 
 
 async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordlist: list, session: aiohttp.ClientSession) -> None:
+    errors = 0
+
     try:
         async with session.get(url) as resp:
             text = await resp.text()
@@ -103,6 +105,7 @@ async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordli
             word_match.append(word)
 
     if len(word_match) > 0:
+        errors = errors + 1
         exitnagios("CRITICAL", "Suspicious content detected, verify that the following " + str(len(word_match)) + " words '" + (", ".join(word_match)) + "', are legitimate in the following web page: " + url)
     else:
         exitnagios("OK", "No issues found")
@@ -163,6 +166,10 @@ async def main(forcedargs: list = None) -> None:
     connector = get_connector(protocol)
     async with aiohttp.ClientSession(timeout=client_timeout, connector=connector) as session:
         await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
+
+    infomsg("Defacement check completed successfully.")
+    if errors > 0:
+        sys.exit(1)
 
 
 # -------------------------------------------------------------------------------

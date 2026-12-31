@@ -119,7 +119,7 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         return ""
 
 
-async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmin: str, criticalmin: str, warningmax: str, criticalmax: str, hostname: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmin: str, criticalmin: str, warningmax: str, criticalmax: str, hostname: str, timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
     driver = None
     ip = None
 
@@ -134,7 +134,7 @@ async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmi
             raise Exception("Cannot reach target IP on port 80 " + ip)
 
     except Exception as e:
-        exitnagios(timeoutstatus, str(e))
+        return (timeoutstatus, str(e))
 
     if ip is not None:
         try:
@@ -143,9 +143,9 @@ async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmi
             wait = selenium.webdriver.support.ui.WebDriverWait(driver, 20)
             action = selenium.webdriver.common.action_chains.ActionChains(driver)
         except Exception as e:
-            exitnagios("CRITICAL", str(e))
+            return ("CRITICAL", str(e))
     else:
-        exitnagios("CRITICAL", "The hostname " + hostname + " was not resolved")
+        return ("CRITICAL", "The hostname " + hostname + " was not resolved")
 
     if driver is not None:
         try:
@@ -164,7 +164,7 @@ async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmi
 
             elempassword = driver.find_element(selenium.webdriver.common.by.By.ID, "login-password")
             if elempassword is None:
-                exitnagios("CRITICAL", "could not locate the elempassword input")
+                return ("CRITICAL", "could not locate the elempassword input")
             else:
                 infomsg(elempassword.get_attribute("outerHTML"))
                 action.move_to_element(elempassword).perform()
@@ -177,7 +177,7 @@ async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmi
 
             login = driver.find_element(selenium.webdriver.common.by.By.ID, "btn-login")
             if login is None:
-                exitnagios("CRITICAL", "could not locate the login button")
+                return ("CRITICAL", "could not locate the login button")
             else:
                 infomsg(login.get_attribute("outerHTML"))
                 action.move_to_element(login).perform()
@@ -222,20 +222,20 @@ async def dodevolouptimecall(protocol: str, proxy: str, password: str, warningmi
             fractionaldays = uptime_sec / (3600 * 24)
 
             if (criticalmin != "") and (uptime_sec < float(criticalmin)):
-                exitnagios("CRITICAL", "Uptime less than " + str(datetime.timedelta(seconds=float(criticalmin))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
+                return ("CRITICAL", "Uptime less than " + str(datetime.timedelta(seconds=float(criticalmin))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
             elif (warningmin != "") and (uptime_sec < float(warningmin)):
-                exitnagios("WARNING", "Uptime less than " + str(datetime.timedelta(seconds=float(warningmin))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
+                return ("WARNING", "Uptime less than " + str(datetime.timedelta(seconds=float(warningmin))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
             elif (criticalmax != "") and (uptime_sec > float(criticalmax)):
-                exitnagios("CRITICAL", "Uptime more than " + str(datetime.timedelta(seconds=float(criticalmax))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
+                return ("CRITICAL", "Uptime more than " + str(datetime.timedelta(seconds=float(criticalmax))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
             elif (warningmax != "") and (uptime_sec > float(warningmax)):
-                exitnagios("WARNING", "Uptime more than " + str(datetime.timedelta(seconds=float(warningmax))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
+                return ("WARNING", "Uptime more than " + str(datetime.timedelta(seconds=float(warningmax))) + " - currently " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
             else:
-                exitnagios("OK", "The uptime is " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
+                return ("OK", "The uptime is " + str(uptime_delta) + " | uptime=" + str(fractionaldays))
 
         except Exception as e:
-            exitnagios("CRITICAL", str(e))
+            return ("CRITICAL", str(e))
     else:
-        exitnagios("CRITICAL", "the driver was not initialized")
+        return ("CRITICAL", "the driver was not initialized")
 
 
 # -------------------------------------------------------------------------------
@@ -263,6 +263,9 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    status = "CRITICAL"
+    message = ""
+
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -275,35 +278,41 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        message = "no protocol selected"
 
-    if args.filecred == "":
-        exitnagios("CRITICAL", "filecred is not specified")
-    else:
-        try:
-            async with aiofiles.open(args.filecred, mode="rb") as f:
-                filecontents = await f.read()
-            filecontentslines = filecontents.decode("utf-8").splitlines()
-            password = filecontentslines[0]
-        except Exception as e:
-            exitnagios("CRITICAL", "Failed to read credentials file: " + str(e))
+    if message == "":
+        if args.filecred == "":
+            message = "filecred is not specified"
+        else:
+            try:
+                async with aiofiles.open(args.filecred, mode="rb") as f:
+                    filecontents = await f.read()
+                filecontentslines = filecontents.decode("utf-8").splitlines()
+                password = filecontentslines[0]
+            except Exception as e:
+                message = "Failed to read credentials file: " + str(e)
+                password = ""
 
-    if args.hostname == "":
-        exitnagios("CRITICAL", "no hostname specified")
+    if message == "":
+        if args.hostname == "":
+            message = "no hostname specified"
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        proxy = args.proxy
-        await dodevolouptimecall(protocol, proxy, password, args.warningmin, args.criticalmin, args.warningmax, args.criticalmax, args.hostname, timeoutvalue, timeoutstatus)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    if message == "":
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            proxy = args.proxy
+            status, message = await dodevolouptimecall(protocol, proxy, password, args.warningmin, args.criticalmin, args.warningmax, args.criticalmax, args.hostname, timeoutvalue, timeoutstatus)
+        else:
+            message = "timeout status is not valid"
+
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------
