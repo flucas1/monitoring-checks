@@ -113,7 +113,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
         exit_status, exit_message = await dogpstimecheck(timeoutvalue, timeoutstatus)
     else:
-        exit_status = "CRITICAL"
+        exit_status = "UNKNOWN"
         exit_message = "timeout status is not valid"
     exitnagios(exit_status, exit_message)
 
