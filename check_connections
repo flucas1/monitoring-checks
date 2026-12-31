@@ -93,7 +93,7 @@ async def doconnectionscall(warning: str, critical: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-u", "--username", action="store", dest="username", default="", help="username to check")
     parser.add_argument("-w", "--warning", action="store", dest="warning", default="", help="warning connections")
@@ -103,7 +103,7 @@ def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     await doconnectionscall(args.warning, args.critical)

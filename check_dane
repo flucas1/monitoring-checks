@@ -240,7 +240,7 @@ async def dodanecheck(protocol: str, hostname: str, port: int, dnsprefix: str, f
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -255,7 +255,7 @@ def parse_args(forcedargs: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: list[str] | None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
