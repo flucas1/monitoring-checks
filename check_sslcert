@@ -10,6 +10,7 @@ import traceback
 import datetime
 import asyncio
 import time
+import typing
 import dateutil.parser
 
 # -------------------------------------------------------------------------------
@@ -47,15 +48,18 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
-def configure_tls_context(context: ssl.SSLContext, tls_req: str) -> None:
+# -------------------------------------------------------------------------------
+
+
+def configure_tls_context(context: ssl.SSLContext, tls_req: str) -> str:
     if not tls_req:
-        return
+        return ""
 
     req_clean = tls_req.strip().upper()
     allow_newer = req_clean.endswith("+")
@@ -75,7 +79,7 @@ def configure_tls_context(context: ssl.SSLContext, tls_req: str) -> None:
     }
 
     if version_str not in tls_map:
-        exitnagios("CRITICAL", "invalid TLS version specified: '" + tls_req + "'")
+        return "invalid TLS version specified: '" + tls_req + "'"
 
     target_version = tls_map[version_str]
 
@@ -84,20 +88,24 @@ def configure_tls_context(context: ssl.SSLContext, tls_req: str) -> None:
         if not allow_newer:
             context.maximum_version = target_version
     except ValueError as e:
-        exitnagios("CRITICAL", "OpenSSL on this host does not support " + tls_req + ": " + str(e))
+        return "OpenSSL on this host does not support " + tls_req + ": " + str(e)
+
+    return ""
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dosslcertcheck(protocol: str, hostname: str, port: int, timeoutvalue: int, timeoutstatus: str, certificatedays: str, expected: str, tls_req: str) -> None:
+async def dosslcertcheck(protocol: str, hostname: str, port: int, timeoutvalue: int, timeoutstatus: str, certificatedays: str, expected: str, tls_req: str) -> tuple:
     cert_data = None
     negotiated_tls = "unknown"
     lasterror = ""
     start = time.monotonic()
     try:
         context = ssl.create_default_context()
-        configure_tls_context(context, tls_req)
+        tls_error = configure_tls_context(context, tls_req)
+        if tls_error != "":
+            return ("CRITICAL", tls_error)
 
         if expected not in [None, ""]:
             context.check_hostname = False
@@ -118,7 +126,7 @@ async def dosslcertcheck(protocol: str, hostname: str, port: int, timeoutvalue: 
         await writer.wait_closed()
     except asyncio.TimeoutError:
         duration_str = str(round(time.monotonic() - start, 2)) + "s"
-        exitnagios(timeoutstatus, "timeout after " + str(timeoutvalue) + " seconds | time=" + duration_str + " validity=0")
+        return (timeoutstatus, "timeout after " + str(timeoutvalue) + " seconds | time=" + duration_str + " validity=0")
     except ssl.SSLCertVerificationError as e:
         lasterror = "certificate verification failed: " + str(e.verify_message)
     except ssl.SSLError as e:
@@ -147,7 +155,7 @@ async def dosslcertcheck(protocol: str, hostname: str, port: int, timeoutvalue: 
     duration_str = str(round(time.monotonic() - start, 2))
 
     if cert_data is None:
-        exitnagios("CRITICAL", "cannot retrieve certificate: " + lasterror + " | time=" + duration_str + " validity=0")
+        return ("CRITICAL", "cannot retrieve certificate: " + lasterror + " | time=" + duration_str + " validity=0")
     else:
         alternatives = []
         subject = dict(item[0] for item in cert_data["subject"])
@@ -186,14 +194,14 @@ async def dosslcertcheck(protocol: str, hostname: str, port: int, timeoutvalue: 
                 pass
 
             if certexpirationparsed is None:
-                exitnagios("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + duration_str + " validity=0")
+                return ("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + duration_str + " validity=0")
             else:
                 today = datetime.datetime.now(datetime.timezone.utc)
                 timeremaining = certexpirationparsed.timestamp() - today.timestamp()
                 daysremaining = int(timeremaining / 86400)
 
         if matching == False:
-            exitnagios("CRITICAL", "the valid domain names in the certificate do not match the hostname '" + hostname + "' | time=" + duration_str + " validity=" + str(daysremaining))
+            return ("CRITICAL", "the valid domain names in the certificate do not match the hostname '" + hostname + "' | time=" + duration_str + " validity=" + str(daysremaining))
 
         certificatedaysparts = certificatedays.split(",")
         criticaldays = int(certificatedaysparts[0])
@@ -202,17 +210,17 @@ async def dosslcertcheck(protocol: str, hostname: str, port: int, timeoutvalue: 
         else:
             warningdays = -1
         if daysremaining < criticaldays:
-            exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + duration_str + " validity=" + str(daysremaining))
+            return ("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + duration_str + " validity=" + str(daysremaining))
         elif daysremaining < warningdays:
-            exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + duration_str + " validity=" + str(daysremaining))
+            return ("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days (" + str(negotiated_tls) + ") | time=" + duration_str + " validity=" + str(daysremaining))
 
-        exitnagios("OK", "everything seems OK (" + str(negotiated_tls) + ") - totaltime: " + duration_str + " | time=" + duration_str + " validity=" + str(daysremaining))
+        return ("OK", "everything seems OK (" + str(negotiated_tls) + ") - totaltime: " + duration_str + " | time=" + duration_str + " validity=" + str(daysremaining))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -228,9 +236,12 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "UNKNOWN"
+    exit_message = ""
 
     protocol = None
     exclist = 0
@@ -244,12 +255,15 @@ async def main(forcedargs: list = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
     if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
 
     parts = args.timeout.split(":")
     timeoutvalue = int(parts[0])
@@ -257,10 +271,16 @@ async def main(forcedargs: list = None) -> None:
         timeoutstatus = parts[1]
     else:
         timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dosslcertcheck(protocol, args.hostname, args.port, timeoutvalue, timeoutstatus, args.certificatedays, args.expected, args.tls)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    if timeoutstatus not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+        exit_status = "CRITICAL"
+        exit_message = "timeout status is not valid"
+
+    if exit_status == "UNKNOWN":
+        result = await dosslcertcheck(protocol, args.hostname, args.port, timeoutvalue, timeoutstatus, args.certificatedays, args.expected, args.tls)
+        exit_status = result[0]
+        exit_message = result[1]
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
