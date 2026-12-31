@@ -24,6 +24,7 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 - **Await in Parameters**: If an `await` expression is used as an argument in a function call, move it to a separate variable assignment before the call.
 - **Type Hinting**: All function signatures must include type hints for all arguments and return values (for example, `def func(arg: str) -> int:`).
 - **Time**: Use `time.monotonic()` for elapsed time calculations.
+- **Tuples**: Tuples should not be accessed as arrays (via an indexer).
 
 ## Subprocesses & `run_cmd`
 - **Execution**: Use `asyncio.create_subprocess_exec` or `asyncio.create_subprocess_shell`. They should be in a wrapper function called `run_cmd`.

@@ -96,12 +96,15 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     try:
         port = int(args.port)
     except ValueError:
-        exitnagios("CRITICAL", "port must be a valid integer")
+        exit_status = "CRITICAL"
+        exit_message = "port must be a valid integer"
+    else:
+        if port <= 0:
+            exit_status = "CRITICAL"
+            exit_message = "port must be a positive integer"
+        else:
+            exit_status, exit_message = await dodockerregistrycheck(port)
 
-    if port <= 0:
-        exitnagios("CRITICAL", "port must be a positive integer")
-
-    exit_status, exit_message = await dodockerregistrycheck(port)
     exitnagios(exit_status, exit_message)
 
 
