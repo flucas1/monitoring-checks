@@ -48,6 +48,16 @@ def exitnagios(status: str, message: str) -> None:
     sys.exit(exitcode)
 
 
+async def run_cmd(cmdline: list[str]) -> tuple:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    return process.returncode, stdout, stderr
+
+
 # -------------------------------------------------------------------------------
 
 
@@ -90,14 +100,9 @@ async def walk_snmp(args: argparse.Namespace, oid: str, raw: bool = True) -> str
     cmdline.extend([args.host, oid])
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
+        returncode, stdout, stderr = await run_cmd(cmdline)
 
-        if process.returncode != 0:
+        if returncode != 0:
             exitnagios("UNKNOWN", "snmpwalk command error.\n" + stderr.decode().strip())
 
         text = stdout.decode().strip()
