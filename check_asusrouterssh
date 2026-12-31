@@ -225,16 +225,13 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             crit_high = None
 
         if args.mode == "uptime":
-            result = await douptimecall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
+            exit_status, exit_message = await douptimecall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
         elif args.mode == "memory":
-            result = await domemorycall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
+            exit_status, exit_message = await domemorycall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
         elif args.mode == "cpu":
-            result = await docpucall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
+            exit_status, exit_message = await docpucall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
         else:
-            result = ("CRITICAL", "unexpected case")
-
-        exit_status = result[0]
-        exit_message = result[1]
+            exit_status, exit_message = ("CRITICAL", "unexpected case")
 
     exitnagios(exit_status, exit_message)
 
