@@ -145,21 +145,16 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if (exclist > 1):
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
-        exitnagios(exit_status, exit_message)
     elif (exclist < 1):
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-        exitnagios(exit_status, exit_message)
+    elif args.ignore and not args.keyword:
+        exit_status = "UNKNOWN"
+        exit_message = "When using -i option, you need to specify at least one suspect word."
+    elif not args.url:
+        exit_status = "UNKNOWN"
+        exit_message = "Please, this program requires url arguments."
     else:
-        if args.ignore and not args.keyword:
-            exit_status = "UNKNOWN"
-            exit_message = "When using -i option, you need to specify at least one suspect word."
-            exitnagios(exit_status, exit_message)
-        if not args.url:
-            exit_status = "UNKNOWN"
-            exit_message = "Please, this program requires url arguments."
-            exitnagios(exit_status, exit_message)
-
         exclude_list = []
         if args.exclude:
             exclude_list = args.exclude.split(",")
@@ -175,7 +170,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
         infomsg("Defacement check completed successfully.")
 
-        exitnagios(exit_status, exit_message)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
