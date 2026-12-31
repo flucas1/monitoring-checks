@@ -11,22 +11,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug() is True:
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -40,7 +40,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -48,7 +48,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def check_device_permissions(path):
+def check_device_permissions(path: str) -> tuple[int, str]:
     infomsg("Check if " + path + " does exist and can be read")
     if not os.access(path, os.F_OK):
         return (2, "no such device found")
@@ -58,7 +58,7 @@ def check_device_permissions(path):
         return (0, "")
 
 
-async def call_smartmontools(device):
+async def call_smartmontools(device: str) -> tuple[str, str, str]:
     infomsg("Get device health status: " + device)
     result = ""
     message = ""
@@ -119,7 +119,7 @@ async def call_smartmontools(device):
     return (code_to_return, result, message)
 
 
-def parse_output(output, identifier, warning_temp, critical_temp, tolerated_reallocated_sector_ct, tolerated_reallocated_event_count, tolerated_current_pending_sector, tolerated_offline_uncorrectable):
+def parse_output(output: str, identifier: str, warning_temp: int, critical_temp: int, tolerated_reallocated_sector_ct: int, tolerated_reallocated_event_count: int, tolerated_current_pending_sector: int, tolerated_offline_uncorrectable: int) -> tuple[int, str, str]:
     status_line = ""
     health_status = ""
     reallocated_sector_ct = 0
@@ -209,7 +209,7 @@ def parse_output(output, identifier, warning_temp, critical_temp, tolerated_real
     return (return_status, device_status, performance_status)
 
 
-async def calculatedevicelist():
+async def calculatedevicelist() -> list[str]:
     cmdline = ["/usr/sbin/smartctl", "--scan"]
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -228,7 +228,7 @@ async def calculatedevicelist():
     return result
 
 
-async def process_device(device, args):
+async def process_device(device: str, args: argparse.Namespace) -> tuple[int, str, str]:
 
     infomsg("Device: " + device)
     dev_return_text = device + ": "
@@ -275,7 +275,7 @@ async def process_device(device, args):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--device", action="store", dest="device", default="", help="device to check")
     parser.add_argument("-a", "--all-disks", action="store_true", dest="alldisks", default="", help="Check all disks")
@@ -291,7 +291,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

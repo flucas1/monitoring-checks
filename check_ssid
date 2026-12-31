@@ -13,22 +13,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -42,7 +42,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-def mergestatus(previous, newinput):
+def mergestatus(previous: str, newinput: str) -> str:
     result = previous
     if newinput == "CRITICAL":
         result = newinput
@@ -59,14 +59,14 @@ def mergestatus(previous, newinput):
     return result
 
 
-def match_ssid(ssid, listregex):
+def match_ssid(ssid: str, listregex: list) -> bool:
     for testregex in listregex:
         if re.match(testregex, ssid):
             return True
     return False
 
 
-async def dossidcall(interface, passive, timeoutsecs, ignoredlist, alertlist, expected, utilwarn, utilcrit):
+async def dossidcall(interface: str, passive: bool, timeoutsecs: int, ignoredlist: list, alertlist: list, expected: dict, utilwarn: int, utilcrit: int) -> tuple:
     cmdline = ["/usr/sbin/iw", "dev", interface, "info"]
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -117,11 +117,11 @@ async def dossidcall(interface, passive, timeoutsecs, ignoredlist, alertlist, ex
     except json.JSONDecodeError:
         return ("UNKNOWN", "Failed to parse JSON output from jc")
 
-    infomsg(jsoninfo)
+    infomsg(str(jsoninfo))
 
     totalcount = len(jsoninfo)
     for network in jsoninfo:
-        infomsg(network)
+        infomsg(str(network))
         if "ssid" in network.keys():
             current_ssid = network["ssid"]
             if "primary_channel" in network.keys():
@@ -149,7 +149,7 @@ async def dossidcall(interface, passive, timeoutsecs, ignoredlist, alertlist, ex
                     if "channel_utilisation" in network.keys():
                         current_utilization_parts = network["channel_utilisation"].strip().split("/")
                         current_utilization = round((int(current_utilization_parts[0]) / int(current_utilization_parts[1])) * 100)
-                        infomsg(current_utilization)
+                        infomsg(str(current_utilization))
                         if current_utilization >= utilcrit:
                             resultstatus = mergestatus(resultstatus, "CRITICAL")
                             resultmessages.append("The channel utilization is " + str(current_utilization) + "% for SSID " + current_ssid + " with channel " + current_channel + " has reached the critical " + str(utilcrit) + "%.")
@@ -167,7 +167,7 @@ async def dossidcall(interface, passive, timeoutsecs, ignoredlist, alertlist, ex
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-a", "--alert", dest="alert", default="", help="alert if an ssid matching")
     parser.add_argument("-g", "--ignored", dest="ignored", default="", help="ssids to ignore")
@@ -180,7 +180,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)

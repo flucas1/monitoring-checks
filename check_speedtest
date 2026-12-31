@@ -11,22 +11,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -40,7 +40,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -49,7 +49,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def run_speedtest_command(cmdline):
+async def run_speedtest_command(cmdline: list[str]) -> str:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -61,7 +61,7 @@ async def run_speedtest_command(cmdline):
     return stdout.decode().strip()
 
 
-def parse_speedtest_output(output):
+def parse_speedtest_output(output: str) -> tuple[float, str, float, str, float, str]:
     array = output.split()
     if len(array) != 9:
         raise ValueError("Cannot parse speedtest output")
@@ -74,7 +74,7 @@ def parse_speedtest_output(output):
     return ping, pingUOM, download, downloadUOM, upload, uploadUOM
 
 
-def check_thresholds(download, upload, args):
+def check_thresholds(download: float, upload: float, args: argparse.Namespace) -> str:
     if download < args.critical_download:
         status = "CRITICAL"
     elif upload < args.critical_upload:
@@ -89,7 +89,7 @@ def check_thresholds(download, upload, args):
     return status
 
 
-def build_output(ping, pingUOM, download, downloadUOM, upload, uploadUOM, args):
+def build_output(ping: float, pingUOM: str, download: float, downloadUOM: str, upload: float, uploadUOM: str, args: argparse.Namespace) -> str:
     nagout = "Ping = " + str(ping) + " " + pingUOM + " Download = " + str(download) + " " + downloadUOM + " Upload = " + str(upload) + " " + uploadUOM
 
     if args.perfdata:
@@ -104,7 +104,7 @@ def build_output(ping, pingUOM, download, downloadUOM, upload, uploadUOM, args):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning-download", type=float, required=True, help="Download Warning Level - *Required*")
     parser.add_argument("-c", "--critical-download", type=float, required=True, help="Download Critical Level - *Required*")
@@ -120,7 +120,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
