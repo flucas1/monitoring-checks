@@ -11,31 +11,16 @@ import aiofiles
 # -------------------------------------------------------------------------------
 
 
-async def process_file(file_path: str, model: str, prompt: str, rules_path: str, custom_env: dict, yes: bool):
+async def process_file(file_path: str, model: str, prompt: str, rules_path: str, custom_env: dict, yes: bool, index: int, total: int):
     file_name = os.path.basename(file_path)
-    print("\n--- Processing: " + file_name + " ---")
+    print("\n--- Processing [" + str(index) + "/" + str(total) + "]: " + file_name + " ---")
 
     aider_path = shutil.which("aider")
     if aider_path is None:
         print("Aider executable not found in PATH")
         return False
 
-    cmdline = [
-        aider_path,
-        "--read",
-        rules_path,
-        file_path,
-        "--message",
-        prompt,
-        "--model",
-        model,
-        "--encoding",
-        "utf8",
-        "--edit-format",
-        "whole",
-        "--no-auto-commits",
-        "--no-stream",
-    ]
+    cmdline = [aider_path, "--read", rules_path, file_path, "--message", prompt, "--model", model, "--encoding", "utf8", "--edit-format", "whole", "--no-auto-commits", "--no-stream"]
     if yes:
         cmdline.insert(1, "--yes")
 
@@ -47,27 +32,27 @@ async def process_file(file_path: str, model: str, prompt: str, rules_path: str,
         await process.communicate()
 
         if process.returncode == 0:
-            print("Successfully processed " + file_name)
+            print("[" + str(index) + "/" + str(total) + "] Successfully processed " + file_name)
             success = True
         else:
-            print("Aider failed on " + file_name + " with exit code: " + str(process.returncode))
+            print("[" + str(index) + "/" + str(total) + "] Aider failed on " + file_name + " with exit code: " + str(process.returncode))
 
     except Exception as e:
-        print("Aider failed on " + file_name + " with error: " + str(e))
+        print("[" + str(index) + "/" + str(total) + "] Aider failed on " + file_name + " with error: " + str(e))
 
     return success
 
 
-async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str, rules_path: str, yes: bool):
+async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str, rules_path: str, yes: bool, start_from: str):
     error_count = 0
 
     exclude_files = ["___run_aider.py", "___run_fix_syntax.py"]
     shebang_filter = "python"
 
     if file_list:
-        candidates = file_list
+        candidates = list(file_list)
     else:
-        candidates = os.listdir(target_dir)
+        candidates = sorted(os.listdir(target_dir))
 
     target_files = []
     for fname in candidates:
@@ -83,18 +68,34 @@ async def run_aider(target_dir: str, file_list: list, starting_pattern: str, end
                     except Exception as e:
                         print("Issue reading " + fname + " with error: " + str(e))
 
+    if start_from:
+        start_name = os.path.basename(start_from)
+        start_index = None
+        for idx, path in enumerate(target_files):
+            base = os.path.basename(path)
+            if base == start_name or path == start_from:
+                start_index = idx
+                break
+        if start_index is None:
+            print("Warning: --start-from '" + start_from + "' not found in matched files; skipping nothing.")
+        else:
+            skipped = start_index
+            target_files = target_files[start_index:]
+            print("Starting from '" + os.path.basename(target_files[0]) + "' (skipped " + str(skipped) + " earlier file(s)).")
+
     if not target_files:
         print("No valid files found in " + target_dir)
     else:
-        for target_file in target_files:
-            print("Matching " + os.path.basename(target_file))
+        total = len(target_files)
+        for idx, target_file in enumerate(target_files, start=1):
+            print("Matching [" + str(idx) + "/" + str(total) + "] " + os.path.basename(target_file))
 
         custom_env = os.environ.copy()
         custom_env["OLLAMA_API_BASE"] = "http://127.0.0.1:11434"
 
         failedfiles = []
-        for file_path in target_files:
-            success = await process_file(file_path, model, prompt, rules_path, custom_env, yes)
+        for idx, file_path in enumerate(target_files, start=1):
+            success = await process_file(file_path, model, prompt, rules_path, custom_env, yes, idx, total)
             if success == False:
                 failedfiles.append(file_path)
                 error_count += 1
@@ -149,6 +150,7 @@ def get_prompt_lines():
 def parse_args(argv: list):
     parser = argparse.ArgumentParser(description="Run aider across matching Python files.")
     parser.add_argument("--yes", action="store_true", help="Pass --yes to aider to auto-confirm prompts.")
+    parser.add_argument("--start-from", dest="start_from", default=None, help="File name (or path) to start processing from, skipping all earlier matched files.")
     return parser.parse_args(argv)
 
 # -------------------------------------------------------------------------------
@@ -167,7 +169,7 @@ async def main():
         print("Missing rules file: " + rules_path)
         sys.exit(1)
 
-    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, args.yes)
+    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, args.yes, args.start_from)
 
     if sys.__stdin__.isatty():
         input("Press Enter to continue...")
