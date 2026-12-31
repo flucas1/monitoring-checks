@@ -305,38 +305,36 @@ async def main(forcedargs: list[str] | None = None) -> None:
     tasks = [process_device(dev, args) for dev in devices]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    exit_status = 0
+    return_status = 0
     return_text = ""
     return_performance = ""
 
     for i, (dev_status, dev_text, dev_perf) in enumerate(results):
-        if exit_status < dev_status:
-            exit_status = dev_status
+        if return_status < dev_status:
+            return_status = dev_status
         if i > 0:
             return_text += " - "
         return_text += dev_text
         return_performance += dev_perf
 
-    nagios_state = ""
-    nagios_msg = ""
-    if exit_status == 0:
-        nagios_state = "OK"
-        nagios_msg = "no issues in any disk"
-    elif exit_status == 1:
-        nagios_state = "WARNING"
-        nagios_msg = "some disk is in warning"
-    elif exit_status == 2:
-        nagios_state = "CRITICAL"
-        nagios_msg = "some disk is in critical"
-    elif exit_status == 3:
-        nagios_state = "UNKNOWN"
-        nagios_msg = "cannot determine the status"
+    if return_status == 0:
+        exit_state = "OK"
+        tmp_msg = "no issues in any disk"
+    elif return_status == 1:
+        exit_state = "WARNING"
+        tmp_msg = "some disk is in warning"
+    elif return_status == 2:
+        exit_state = "CRITICAL"
+        tmp_msg = "some disk is in critical"
+    elif return_status == 3:
+        exit_state = "UNKNOWN"
+        tmp_msg = "cannot determine the status"
     else:
-        nagios_state = "CRITICAL"
-        nagios_msg = "undefined error"
+        exit_state = "CRITICAL"
+        tmp_msg = "undefined error"
 
-    full_message = nagios_msg.strip() + " - " + return_text.strip() + " | " + return_performance.strip()
-    exitnagios(nagios_state, full_message)
+    exit_message = tmp_msg.strip() + " - " + return_text.strip() + " | " + return_performance.strip()
+    exitnagios(exit_state, exit_message)
 
 
 # -------------------------------------------------------------------------------
