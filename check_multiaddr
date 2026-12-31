@@ -4,7 +4,6 @@
 import sys
 import asyncio
 import argparse
-import typing
 
 # -------------------------------------------------------------------------------
 
@@ -50,37 +49,29 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: typing.List[str], timeout: typing.Optional[int] = None) -> typing.Tuple[int, str, str]:
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
+async def run_cmd(cmdline: list[str], timeout: int | None, timeout_status: str) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         if timeout is not None:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
         else:
             stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        output = stdout.decode("utf-8", errors="replace").strip() if stdout else ""
+        errors = stderr.decode("utf-8", errors="replace").strip() if stderr else ""
+        exitcode = process.returncode if process.returncode is not None else 3
+        return (exitcode, output, errors)
     except asyncio.TimeoutError:
         try:
             process.kill()
         except ProcessLookupError:
             pass
         await process.wait()
-        output = "timeout"
-        errors = ""
-        exitcode = mapstatustoexitcode(multitimeoutstatus)
-    except Exception as e:
-        output = "unknown error"
-        errors = str(e)
-        exitcode = 3
-    return (exitcode, output, errors)
+        return (mapstatustoexitcode(timeout_status), "timeout", "")
+    except Exception as exc:
+        return (3, "unknown error", str(exc))
 
 
-async def dotest(host: str, multiargs: typing.List[str], multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: typing.Optional[int], childtimeoutstatus: typing.Optional[str]) -> typing.Tuple[int, str, str]:
+async def dotest(host: str, multiargs: list[str], multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: int | None, childtimeoutstatus: str | None) -> tuple[int, str, str]:
     try:
         infomsg(str(childtimeoutvalue))
         infomsg(str(childtimeoutstatus))
@@ -89,14 +80,13 @@ async def dotest(host: str, multiargs: typing.List[str], multitimeoutvalue: int,
             cmdline = cmdline + ["-t", str(childtimeoutvalue) + ":" + childtimeoutstatus]
         infomsg("cmdline -> " + str(cmdline))
 
-        (exitcode, output, errors) = await run_cmd(cmdline, multitimeoutvalue)
+        exitcode, output, errors = await run_cmd(cmdline, multitimeoutvalue, multitimeoutstatus)
 
         infomsg(str(exitcode))
         return (exitcode, output, errors)
-
-    except Exception as e:
-        infomsg("Exception in dotest: " + str(e))
-        return (2, "unknown error", str(e))
+    except Exception as exc:
+        infomsg("Exception in dotest: " + str(exc))
+        return (2, "unknown error", str(exc))
 
 
 def build_final_message(host: str, output: str, errors: str) -> str:
@@ -112,7 +102,10 @@ def build_final_message(host: str, output: str, errors: str) -> str:
     return finalmsg
 
 
-async def domultiaddrcall(multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: typing.Optional[int], childtimeoutstatus: typing.Optional[str], allhosts: typing.List[str], multiargs: typing.List[str]) -> typing.Tuple[str, str]:
+async def domultiaddrcall(multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: int | None, childtimeoutstatus: str | None, allhosts: list[str], multiargs: list[str]) -> tuple[str, str]:
+    if not allhosts:
+        return ("UNKNOWN", "no hostnames provided")
+
     tasks = []
     mappings = {}
     for host in allhosts:
@@ -121,37 +114,24 @@ async def domultiaddrcall(multitimeoutvalue: int, multitimeoutstatus: str, child
         tasks.append(task)
         mappings[task] = host
 
-    # Wait for all tasks to complete
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    # Check for any OK results first
-    for i, task in enumerate(tasks):
-        (exitcode, output, errors) = results[i]
+    normalized: list[tuple[str, int, str, str]] = []
+    for task, result in zip(tasks, results):
+        host = mappings[task]
+        if isinstance(result, BaseException):
+            infomsg("Task exception for " + host + ": " + str(result))
+            normalized.append((host, 3, "unknown error", str(result)))
+            continue
+        exitcode, output, errors = result
         infomsg(str(exitcode) + "\n" + output + "\n" + errors)
-        if exitcode == 0:
-            finalmsg = build_final_message(mappings[task], output, errors)
-            return ("OK", finalmsg)
+        normalized.append((host, exitcode, output, errors))
 
-    # If no OK, check for CRITICAL
-    for i, task in enumerate(tasks):
-        (exitcode, output, errors) = results[i]
-        if exitcode == 2:
-            finalmsg = build_final_message(mappings[task], output, errors)
-            return ("CRITICAL", finalmsg)
-
-    # Then WARNING
-    for i, task in enumerate(tasks):
-        (exitcode, output, errors) = results[i]
-        if exitcode == 1:
-            finalmsg = build_final_message(mappings[task], output, errors)
-            return ("WARNING", finalmsg)
-
-    # Check for UNKNOWN
-    for i, task in enumerate(tasks):
-        (exitcode, output, errors) = results[i]
-        if exitcode == 3:
-            finalmsg = build_final_message(mappings[task], output, errors)
-            return (childtimeoutstatus, finalmsg)
+    for target_code, status_label in ((0, "OK"), (2, "CRITICAL"), (1, "WARNING"), (3, "UNKNOWN")):
+        for host, exitcode, output, errors in normalized:
+            if exitcode == target_code:
+                finalmsg = build_final_message(host, output, errors)
+                return (status_label, finalmsg)
 
     return (multitimeoutstatus, "no results obtained for any alternative")
 
@@ -167,56 +147,35 @@ def parse_args(forcedargs: list[str] | None = None) -> tuple[argparse.Namespace,
 
     if forcedargs is None:
         forcedargs = sys.argv[3:]
-    # infomsg(forcedargs)
     args, unknown = parser.parse_known_args(forcedargs)
-    # infomsg(args)
-    # infomsg(unknown)
-
     return args, unknown
+
+
+def parse_timeout_spec(spec: str | None, default_value: int, default_status: str) -> tuple[int, str]:
+    if spec is None or spec == "":
+        return (default_value, default_status)
+    parts = spec.split(":", 1)
+    value = int(parts[0])
+    status = parts[1] if len(parts) > 1 and parts[1] != "" else default_status
+    return (value, status)
 
 
 async def main(forcedargs: list[str] | None = None) -> None:
     args, childargs = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    hostnames = args.hostname
     maintimeout = sys.argv[1]
-    childtimeout = args.timeout
     script = sys.argv[2]
+    childtimeout = args.timeout
 
-    infomsg(maintimeout)
-    if maintimeout in ["", None]:
-        maintimeout = "CRITICAL:30"
-    multitimeoutparts = maintimeout.split(":")
-    infomsg(str(multitimeoutparts))
-    multitimeoutvalue = int(multitimeoutparts[0])
-    infomsg(str(multitimeoutvalue))
-    if len(multitimeoutparts) > 1:
-        multitimeoutstatus = multitimeoutparts[1]
-    else:
-        multitimeoutstatus = "CRITICAL"
-    infomsg(multitimeoutstatus)
+    multitimeoutvalue, multitimeoutstatus = parse_timeout_spec(maintimeout, 30, "CRITICAL")
+    childtimeoutvalue, childtimeoutstatus = parse_timeout_spec(childtimeout, 0, "CRITICAL")
+    if childtimeout is None or childtimeout == "":
+        childtimeoutvalue = None
+        childtimeoutstatus = None
 
-    multihostnames = hostnames
-    infomsg("multihostname: " + str(multihostnames))
-
+    allhosts = [h.strip() for h in args.hostname.split(",") if h.strip()] if args.hostname else []
     multiargs = [script] + childargs
-    infomsg("multiarg: " + str(multiargs))
-
-    allhosts = multihostnames.split(",") if multihostnames else []
-
-    childtimeoutvalue = None
-    childtimeoutstatus = None
-    if childtimeout not in ["", None]:
-        childtimeoutparts = childtimeout.split(":")
-        infomsg(str(childtimeoutparts))
-        childtimeoutvalue = int(childtimeoutparts[0])
-        if len(childtimeoutparts) > 1:
-            childtimeoutstatus = childtimeoutparts[1]
-    if childtimeoutstatus is None:
-        childtimeoutstatus = "CRITICAL"
-    infomsg(str(childtimeoutvalue))
-    infomsg(str(childtimeoutstatus))
 
     infomsg("multitimeoutvalue: " + str(multitimeoutvalue))
     infomsg("multitimeoutstatus: " + str(multitimeoutstatus))
