@@ -5,6 +5,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import selenium.webdriver
 import selenium.webdriver.chrome.options
 import selenium.webdriver.common.by
@@ -177,7 +178,7 @@ async def count_red_yellow_green(block: selenium.webdriver.remote.webelement.Web
     return blocknametext, criticalmsg, warningmsg, okmsg, ignoredmsg
 
 
-async def dodnssecverisigncall(domain: str, proxy: str, tolerant: bool, ignoremessages: list) -> None:
+async def dodnssecverisigncall(domain: str, proxy: str, tolerant: bool, ignoremessages: list) -> tuple:
     driver = None
     try:
         driver = await generatedriver(proxy)
@@ -200,7 +201,7 @@ async def dodnssecverisigncall(domain: str, proxy: str, tolerant: bool, ignoreme
         tablepath = "//div[@class=\"header\"]//table[@class=\"T1\"]"
         element = driver.find_element(selenium.webdriver.common.by.By.XPATH, tablepath)
         if element is None:
-            exitnagios("CRITICAL", "no result from page")
+            return "CRITICAL", "no result from page"
 
         blocks = await tryfindbyxpath(driver, tablepath + "/tbody/tr")
         infomsg("Found " + str(len(blocks) - 1) + " blocks")
@@ -237,16 +238,16 @@ async def dodnssecverisigncall(domain: str, proxy: str, tolerant: bool, ignoreme
         infomsg("final ignored -> " + str(ignoredmsg))
 
         if len(criticalmsg) > 0:
-            exitnagios("CRITICAL", " - ".join(criticalmsg))
+            return "CRITICAL", " - ".join(criticalmsg)
         if len(warningmsg) > 0:
-            exitnagios("WARNING", " - ".join(warningmsg))
+            return "WARNING", " - ".join(warningmsg)
 
         if len(ignoredmsg) > 0:
-            exitnagios("OK", "all seems good - but matching ignores - " + " - ".join(okmsg) + " - " + " ".join(extra))
+            return "OK", "all seems good - but matching ignores - " + " - ".join(okmsg) + " - " + " ".join(extra)
         else:
-            exitnagios("OK", "all seems good - " + " ".join(extra))
+            return "OK", "all seems good - " + " ".join(extra)
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return "CRITICAL", "unexpected error during the check " + str(e)
     finally:
         if driver is not None:
             driver.quit()
@@ -255,7 +256,7 @@ async def dodnssecverisigncall(domain: str, proxy: str, tolerant: bool, ignoreme
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-e", "--expected", dest="expected", default="false", help="expected true/false")
@@ -265,14 +266,15 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     proxy = args.proxy
     ignoremessages = []
     # ignoremessages.append("DS=44251/SHA-1 uses a deprecated digest algorithm")
-    await dodnssecverisigncall(args.host, proxy, args.tolerant, ignoremessages)
+    status, message = await dodnssecverisigncall(args.host, proxy, args.tolerant, ignoremessages)
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------

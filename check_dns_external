@@ -7,6 +7,7 @@ import asyncio
 import aiohttp
 import aiofiles
 import socket
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -69,7 +70,7 @@ def normalizemultivalues(original: str) -> str:
     return " # ".join(parts)
 
 
-async def dodnsexternalcall(accesstoken: str, protocol: str, hostname: str, record: str, querytype: str, expected: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def dodnsexternalcall(accesstoken: str, protocol: str, hostname: str, record: str, querytype: str, expected: str, timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
     try:
         url = "https://www.bigbroeyes.com/external_checks/check_dns?hostname=" + hostname + "&record=" + record + "&type=" + querytype
         infomsg("The target url is " + url)
@@ -82,32 +83,32 @@ async def dodnsexternalcall(accesstoken: str, protocol: str, hostname: str, reco
             async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=timeoutvalue)) as response:
                 content = await response.text()
                 if content is None:
-                    exitnagios("CRITICAL", "no result from page | count=0")
+                    return ("CRITICAL", "no result from page | count=0")
 
                 parts = content.split(":", 1)
                 status = parts[0].strip().lower()
                 if status == "timeout":
-                    exitnagios(timeoutstatus, "timeout issues")
+                    return (timeoutstatus, "timeout issues")
                 elif status == "ok":
                     found = normalizemultivalues(parts[1].strip())
                     total = len(found.split("#"))
                     if expected == "":
-                        exitnagios("OK", "the result is '" + found + "' | count=" + str(total))
+                        return ("OK", "the result is '" + found + "' | count=" + str(total))
                     elif found == expected:
-                        exitnagios("OK", "the result '" + found + "' is as expected | count=" + str(total))
+                        return ("OK", "the result '" + found + "' is as expected | count=" + str(total))
                     else:
-                        exitnagios("CRITICAL", "the result '" + found + "' is not the expected '" + expected + "' | count=" + str(total))
+                        return ("CRITICAL", "the result '" + found + "' is not the expected '" + expected + "' | count=" + str(total))
                 else:
-                    exitnagios("CRITICAL", "remote error - '" + content + "' | count=0")
+                    return ("CRITICAL", "remote error - '" + content + "' | count=0")
     except asyncio.TimeoutError:
-        exitnagios(timeoutstatus, "timeout issues")
+        return (timeoutstatus, "timeout issues")
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check '" + str(e) + "' | count=0")
+        return ("CRITICAL", "unexpected error during the check '" + str(e) + "' | count=0")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -123,7 +124,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -165,7 +166,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
         async with aiofiles.open(args.accesstokenfile, "rb") as handle:
             content = await handle.read()
             accesstoken = content.decode("utf-8").strip().splitlines()[0]
-        await dodnsexternalcall(accesstoken, protocol, args.hostname, args.record, args.querytype, normalizemultivalues(args.expected), timeoutvalue, timeoutstatus)
+        result = await dodnsexternalcall(accesstoken, protocol, args.hostname, args.record, args.querytype, normalizemultivalues(args.expected), timeoutvalue, timeoutstatus)
+        exitnagios(result[0], result[1])
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 

@@ -4,6 +4,7 @@
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -57,7 +58,7 @@ async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
     return process
 
 
-async def dodockerregistrycheck(port: int) -> tuple[int, str]:
+async def dodockerregistrycheck(port: int) -> tuple[str, str]:
     cmdline = ["/etc/nagios/scripts/check_http", "-4", "-H", "127.0.0.1", "-p", str(port), "-A", "/v2/_catalog", "-e", "HTTP/1.1 200"]
     infomsg(" ".join(cmdline))
     process = await run_cmd(cmdline)
@@ -71,15 +72,15 @@ async def dodockerregistrycheck(port: int) -> tuple[int, str]:
         message = output
         if errors != "":
             message = message + "\n" + errors
-        exitnagios(statuslist[exitcode], message)
+        return (statuslist[exitcode], message)
     else:
-        exitnagios("UNKNOWN", output + "\n" + errors)
+        return ("UNKNOWN", output + "\n" + errors)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-p", "--port", dest="port", default="0", help="local port where the registry is running")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -87,7 +88,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
@@ -100,7 +101,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if port <= 0:
         exitnagios("CRITICAL", "port must be a positive integer")
 
-    await dodockerregistrycheck(port)
+    status, message = await dodockerregistrycheck(port)
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------
