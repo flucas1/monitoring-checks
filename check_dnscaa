@@ -105,9 +105,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = "UNKNOWN"
-    exit_message = ""
-
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -119,18 +116,17 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    if args.host is None or args.host == "":
+    elif args.host is None or args.host == "":
         exit_status = "CRITICAL"
         exit_message = "specify a host/domain to check"
-
-    if exit_status == "UNKNOWN":
+    else:
         exit_status, exit_message = await dodnscaacall(args.host, protocol)
 
     exitnagios(exit_status, exit_message)
