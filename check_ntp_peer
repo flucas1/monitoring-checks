@@ -212,15 +212,7 @@ def format_threshold(rng: dict | None) -> str:
     return prefix + start_s + end_s
 
 
-def format_perfdata(
-    label: str,
-    value: float,
-    uom: str,
-    warn_rng: dict | None,
-    crit_rng: dict | None,
-    min_val: int | None = None,
-    max_val: int | None = None,
-) -> str:
+def format_perfdata(label: str, value: float, uom: str, warn_rng: dict | None, crit_rng: dict | None, min_val: int | None = None, max_val: int | None = None) -> str:
     if isinstance(value, float):
         val_str = str(round(value, 6))
     else:
@@ -239,16 +231,7 @@ def pack_control_message(msg: dict) -> bytes:
     data_bytes = data_bytes[:MAX_CM_SIZE]
     count = len(data_bytes)
     pad_len = (4 - (count % 4)) if (count % 4) else 0
-    header = struct.pack(
-        "!BBHHHHH",
-        msg["flags"],
-        msg["op"],
-        msg["seq"],
-        msg["status"],
-        msg["assoc"],
-        msg["offset"],
-        count,
-    )
+    header = struct.pack("!BBHHHHH", msg["flags"], msg["op"], msg["seq"], msg["status"], msg["assoc"], msg["offset"], count)
     return header + data_bytes + (b"\x00" * pad_len)
 
 
@@ -534,6 +517,72 @@ def ntp_request(config: dict) -> dict:
     return result
 
 
+def evaluate_optional_subchecks(ntp_res: dict, config: dict) -> tuple[int, list[str], list[str]]:
+    state = STATE_OK
+    messages = []
+    perfdata = []
+
+    if config["do_truechimers"]:
+        messages.append("truechimers: " + str(ntp_res["num_truechimers"]))
+        tc_status = evaluate_thresholds(ntp_res["num_truechimers"], config["truechimers_warn"], config["truechimers_crit"])
+        state = max(state, tc_status)
+        perfdata.append(format_perfdata("truechimers", ntp_res["num_truechimers"], "", config["truechimers_warn"], config["truechimers_crit"], min_val=0, max_val=None))
+
+    if config["do_stratum"]:
+        messages.append("stratum: " + str(ntp_res["stratum"]))
+        st_status = evaluate_thresholds(ntp_res["stratum"], config["stratum_warn"], config["stratum_crit"])
+        state = max(state, st_status)
+        perfdata.append(format_perfdata("stratum", ntp_res["stratum"], "", config["stratum_warn"], config["stratum_crit"], min_val=0, max_val=16))
+
+    if config["do_jitter"]:
+        messages.append("jitter: " + str(ntp_res["jitter"]))
+        jt_status = evaluate_thresholds(ntp_res["jitter"], config["jitter_warn"], config["jitter_crit"])
+        state = max(state, jt_status)
+        perfdata.append(format_perfdata("jitter", ntp_res["jitter"], "", config["jitter_warn"], config["jitter_crit"], min_val=0, max_val=None))
+
+    return state, messages, perfdata
+
+
+def format_nagios_output(overall_state: int, messages: list[str], perfdata: list[str]) -> str:
+    if overall_state == STATE_OK:
+        summary = "NTP Server seems to be OK"
+        if messages:
+            summary += " - " + ", ".join(messages)
+    else:
+        summary = ", ".join(messages) or "NTP Server check failed (no details provided)"
+
+    if perfdata:
+        return summary + " | " + " ".join(perfdata)
+    return summary
+
+
+def evaluate_ntp_result(ntp_res: dict, config: dict) -> tuple[int, str]:
+    overall_state = STATE_OK
+    messages = []
+    perfdata = []
+
+    offset_state, offset_msg, offset_perf = evaluate_offset_subcheck(ntp_res, config)
+    overall_state = max(overall_state, offset_state)
+    if offset_msg is not None:
+        messages.append(offset_msg)
+    if offset_perf is not None:
+        perfdata.append(offset_perf)
+
+    opt_state, opt_messages, opt_perfdata = evaluate_optional_subchecks(ntp_res, config)
+    overall_state = max(overall_state, opt_state)
+    messages.extend(opt_messages)
+    perfdata.extend(opt_perfdata)
+
+    if not ntp_res["syncsource_found"]:
+        overall_state = max(overall_state, STATE_WARNING)
+        messages.append("Server not synchronized")
+    elif ntp_res["li_alarm"]:
+        overall_state = max(overall_state, STATE_WARNING)
+        messages.append("Server has the LI_ALARM bit set")
+
+    return overall_state, format_nagios_output(overall_state, messages, perfdata)
+
+
 # -------------------------------------------------------------------------------
 
 
@@ -582,10 +631,7 @@ def _parse_threshold_pair(warn_raw: str | None, crit_raw: str | None, label: str
     return warn_rng, crit_rng
 
 
-async def main(forcedargs: list | None = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
+def build_config(args: argparse.Namespace) -> dict:
     address_family = socket.AF_UNSPEC
     if args.use_ipv4:
         address_family = socket.AF_INET
@@ -597,7 +643,7 @@ async def main(forcedargs: list | None = None) -> None:
     jitter_warn, jitter_crit = _parse_threshold_pair(args.jwarn, args.jcrit, "jitter")
     truechimers_warn, truechimers_crit = _parse_threshold_pair(args.twarn, args.tcrit, "truechimer")
 
-    config = {
+    return {
         "server_address": args.hostname,
         "port": args.port,
         "timeout": args.timeout,
@@ -616,66 +662,26 @@ async def main(forcedargs: list | None = None) -> None:
         "truechimers_crit": truechimers_crit,
     }
 
-    ntp_res = await asyncio.to_thread(ntp_request, config)
 
-    overall_state = STATE_OK
-    messages = []
-    perfdata = []
-
-    # Offset subcheck
+def evaluate_offset_subcheck(ntp_res: dict, config: dict) -> tuple[int, str | None, str | None]:
     if ntp_res["offset_result"] == STATE_UNKNOWN:
         offset_state = STATE_UNKNOWN if config["quiet"] else STATE_CRITICAL
-        overall_state = max(overall_state, offset_state)
-        messages.append("offset unknown")
-    else:
-        offset_state = STATE_UNKNOWN if (config["quiet"] and ntp_res["state"] == STATE_WARNING) else STATE_OK
-        messages.append("offset: " + str(round(ntp_res["offset"], 6)) + "s")
-        pd_status = evaluate_thresholds(math.fabs(ntp_res["offset"]), config["offset_warn"], config["offset_crit"])
-        offset_state = max(offset_state, pd_status)
-        overall_state = max(overall_state, offset_state)
-        perfdata.append(format_perfdata("offset", math.fabs(ntp_res["offset"]), "s", config["offset_warn"], config["offset_crit"]))
+        return offset_state, "offset unknown", None
 
-    # Truechimers subcheck
-    if config["do_truechimers"]:
-        messages.append("truechimers: " + str(ntp_res["num_truechimers"]))
-        tc_status = evaluate_thresholds(ntp_res["num_truechimers"], config["truechimers_warn"], config["truechimers_crit"])
-        overall_state = max(overall_state, tc_status)
-        perfdata.append(format_perfdata("truechimers", ntp_res["num_truechimers"], "", config["truechimers_warn"], config["truechimers_crit"], min_val=0, max_val=None))
+    offset_state = STATE_UNKNOWN if (config["quiet"] and ntp_res["state"] == STATE_WARNING) else STATE_OK
+    message = "offset: " + str(round(ntp_res["offset"], 6)) + "s"
+    pd_status = evaluate_thresholds(math.fabs(ntp_res["offset"]), config["offset_warn"], config["offset_crit"])
+    offset_state = max(offset_state, pd_status)
+    perf = format_perfdata("offset", math.fabs(ntp_res["offset"]), "s", config["offset_warn"], config["offset_crit"])
+    return offset_state, message, perf
 
-    # Stratum subcheck
-    if config["do_stratum"]:
-        messages.append("stratum: " + str(ntp_res["stratum"]))
-        st_status = evaluate_thresholds(ntp_res["stratum"], config["stratum_warn"], config["stratum_crit"])
-        overall_state = max(overall_state, st_status)
-        perfdata.append(format_perfdata("stratum", ntp_res["stratum"], "", config["stratum_warn"], config["stratum_crit"], min_val=0, max_val=16))
 
-    # Jitter subcheck
-    if config["do_jitter"]:
-        messages.append("jitter: " + str(ntp_res["jitter"]))
-        jt_status = evaluate_thresholds(ntp_res["jitter"], config["jitter_warn"], config["jitter_crit"])
-        overall_state = max(overall_state, jt_status)
-        perfdata.append(format_perfdata("jitter", ntp_res["jitter"], "", config["jitter_warn"], config["jitter_crit"], min_val=0, max_val=None))
-
-    # Sync source & LI_ALARM checks
-    if not ntp_res["syncsource_found"]:
-        overall_state = max(overall_state, STATE_WARNING)
-        messages.append("Server not synchronized")
-    elif ntp_res["li_alarm"]:
-        overall_state = max(overall_state, STATE_WARNING)
-        messages.append("Server has the LI_ALARM bit set")
-
-    if overall_state == STATE_OK:
-        summary = "NTP Server seems to be OK"
-        if messages:
-            summary += " - " + ", ".join(messages)
-    else:
-        summary = ", ".join(messages) or "NTP Server check failed (no details provided)"
-
-    if perfdata:
-        output = summary + " | " + " ".join(perfdata)
-    else:
-        output = summary
-
+async def main(forcedargs: list | None = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+    config = build_config(args)
+    ntp_res = await asyncio.to_thread(ntp_request, config)
+    overall_state, output = evaluate_ntp_result(ntp_res, config)
     exitnagios(STATE_NAMES[overall_state], output)
 
 
