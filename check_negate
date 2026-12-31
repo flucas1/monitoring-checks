@@ -6,6 +6,7 @@ import asyncio
 import os
 import re
 import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -91,7 +92,7 @@ def max_state_alt(a: int, b: int) -> int:
     return a if severity.get(a, 2) >= severity.get(b, 2) else b
 
 
-def translate_state(value: str) -> int | None:
+def translate_state(value: str) -> typing.Optional[int]:
     """Translate state name ("OK", "WARNING", etc.) or integer ("0"-"3") to state code."""
     return STATE_ALIASES.get(value.strip().upper())
 
@@ -151,7 +152,7 @@ def transform_output(stdout_lines: list[str], result: int, state_map: dict[int, 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=str)
     parser.add_argument("-T", "--timeout-result", type=str)
@@ -166,21 +167,27 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     try:
         args = parser.parse_args(forcedargs)
     except SystemExit:
-        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Failed to parse input\n")
+        exit_status = STATE_TEXT[STATE_UNKNOWN]
+        exit_message = "negate: Failed to parse input\n"
+        exitnagios(exit_status, exit_message)
 
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
 
     if not args.command:
-        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Could not parse arguments\n")
+        exit_status = STATE_TEXT[STATE_UNKNOWN]
+        exit_message = "negate: Could not parse arguments\n"
+        exitnagios(exit_status, exit_message)
 
     if os.sep not in args.command[0]:
-        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Require path to command\n")
+        exit_status = STATE_TEXT[STATE_UNKNOWN]
+        exit_message = "negate: Require path to command\n"
+        exitnagios(exit_status, exit_message)
 
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -198,13 +205,17 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:
-            exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Timeout interval must be a positive integer: " + args.timeout + "\n")
+            exit_status = STATE_TEXT[STATE_UNKNOWN]
+            exit_message = "negate: Timeout interval must be a positive integer: " + args.timeout + "\n"
+            exitnagios(exit_status, exit_message)
         timeout_interval = int(args.timeout)
 
     if args.timeout_result is not None:
         state = translate_state(args.timeout_result)
         if state is None:
-            exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
+            exit_status = STATE_TEXT[STATE_UNKNOWN]
+            exit_message = "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n"
+            exitnagios(exit_status, exit_message)
         timeout_state = state
 
     state_flags = [
@@ -218,7 +229,9 @@ async def main(forcedargs: list[str] | None = None) -> None:
         if raw_val is not None:
             mapped = translate_state(raw_val)
             if mapped is None:
-                exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
+                exit_status = STATE_TEXT[STATE_UNKNOWN]
+                exit_message = "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n"
+                exitnagios(exit_status, exit_message)
             state_map[target_state] = mapped
             permute = False
 
@@ -232,9 +245,13 @@ async def main(forcedargs: list[str] | None = None) -> None:
         result, stdout_lines, stderr_lines = await execute_command(cmdline, timeout_interval)
     except asyncio.TimeoutError:
         timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
-        exitnagios(timeout_prefix, timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n")
+        exit_status = timeout_prefix
+        exit_message = timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n"
+        exitnagios(exit_status, exit_message)
     except OSError as exc:
-        exitnagios(STATE_TEXT[STATE_UNKNOWN], "UNKNOWN - Could not execute command: " + str(exc) + "\n")
+        exit_status = STATE_TEXT[STATE_UNKNOWN]
+        exit_message = "UNKNOWN - Could not execute command: " + str(exc) + "\n"
+        exitnagios(exit_status, exit_message)
 
     if stderr_lines:
         for line in stderr_lines:
@@ -242,15 +259,19 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     # Return UNKNOWN or worse if no output is returned
     if not stdout_lines:
-        exitnagios(STATE_TEXT.get(max_state_alt(result, STATE_UNKNOWN), "UNKNOWN"), "No data returned from command\n")
+        exit_status = STATE_TEXT.get(max_state_alt(result, STATE_UNKNOWN), "UNKNOWN")
+        exit_message = "No data returned from command\n"
+        exitnagios(exit_status, exit_message)
 
     output_lines = transform_output(stdout_lines, result, state_map, subst_text)
     final_output = "\n".join(output_lines)
 
     if 0 <= result <= 4:
-        exitnagios(STATE_TEXT[state_map[result]], final_output)
+        exit_status = STATE_TEXT[state_map[result]]
     else:
-        exitnagios(STATE_TEXT.get(result, "DEPENDENT"), final_output)
+        exit_status = STATE_TEXT.get(result, "UNKNOWN")
+    exit_message = final_output
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import tempfile
 import re
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -113,7 +114,7 @@ async def run_df(mp: str, timeout: int, dfargs: str) -> None:
         raise Exception("df timeout")
 
 
-async def check_mountpoint(mp: str, args: argparse.Namespace, fstab_lines: list, mtab_lines: list) -> list:
+async def check_mountpoint(mp: str, args: argparse.Namespace, fstab_lines: list, mtab_lines: list) -> typing.Optional[list]:
     err_mesg = []
 
     is_openvz = os.path.exists("/proc/vz/veinfo")
@@ -188,7 +189,7 @@ async def check_mountpoint(mp: str, args: argparse.Namespace, fstab_lines: list,
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check if nfs/cifs/davfs mountpoints are correctly implemented and mounted.")
     parser.add_argument("-m", "--mtab", dest="mtab", default="/proc/mounts", help="Use this mtab instead")
     parser.add_argument("-f", "--fstab", dest="fstab", default="/etc/fstab", help="Use this fstab instead")
@@ -210,7 +211,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -251,54 +252,61 @@ async def main(forcedargs: list = None) -> None:
         except IOError:
             pass
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     if not mps and args.autoignore:
-        exitnagios("OK", "no external mounts were found in " + args.fstab)
+        exit_status = "OK"
+        exit_message = "no external mounts were found in " + args.fstab
     elif not mps:
-        msg = "ERROR: no mountpoints given!"
-        exitnagios("UNKNOWN", msg)
+        exit_status = "UNKNOWN"
+        exit_message = "ERROR: no mountpoints given!"
+    else:
+        if mtab_file == "none":
+            mtab_file = await make_mtab()
 
-    if mtab_file == "none":
-        mtab_file = await make_mtab()
-
-    if not os.path.exists(mtab_file):
-        msg = mtab_file + " doesn't exist!"
-        exitnagios("CRITICAL", msg)
-
-    fstab_lines = []
-    if os.path.exists(fstab_file):
-        async with aiofiles.open(fstab_file, "rb") as f:
-            lines = await f.read()
-            lines = lines.decode("utf-8").strip().splitlines()
-            for line in lines:
-                stripped = line.strip()
-                if not stripped.startswith("#"):
-                    fstab_lines.append(stripped)
-
-    mtab_lines = []
-    async with aiofiles.open(mtab_file, "rb") as f:
-        mtab_lines = await f.read()
-        mtab_lines = mtab_lines.decode("utf-8").strip().splitlines()
-
-    tasks = []
-    for mp in mps:
-        tasks.append(check_mountpoint(mp, args, fstab_lines, mtab_lines))
-
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    for res in results:
-        if isinstance(res, Exception):
-            err_mesg.append(str(res))
+        if not os.path.exists(mtab_file):
+            exit_status = "CRITICAL"
+            exit_message = mtab_file + " doesn't exist!"
         else:
-            err_mesg.extend(res)
+            fstab_lines = []
+            if os.path.exists(fstab_file):
+                async with aiofiles.open(fstab_file, "rb") as f:
+                    lines = await f.read()
+                    lines = lines.decode("utf-8").strip().splitlines()
+                    for line in lines:
+                        stripped = line.strip()
+                        if not stripped.startswith("#"):
+                            fstab_lines.append(stripped)
 
-    if "/tmp" in mtab_file and os.path.exists(mtab_file):
-        os.remove(mtab_file)
-    if "/tmp" in fstab_file and os.path.exists(fstab_file):
-        os.remove(fstab_file)
+            mtab_lines = []
+            async with aiofiles.open(mtab_file, "rb") as f:
+                mtab_content = await f.read()
+                mtab_lines = mtab_content.decode("utf-8").strip().splitlines()
 
-    if err_mesg:
-        exitnagios("CRITICAL", " ; ".join(err_mesg))
+            tasks = []
+            for mp in mps:
+                tasks.append(check_mountpoint(mp, args, fstab_lines, mtab_lines))
 
-    exitnagios("OK", "all mounts were found (" + " ".join(mps) + ")")
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for res in results:
+                if isinstance(res, Exception):
+                    err_mesg.append(str(res))
+                elif res is not None:
+                    err_mesg.extend(res)
+
+            if "/tmp" in mtab_file and os.path.exists(mtab_file):
+                os.remove(mtab_file)
+            if "/tmp" in fstab_file and os.path.exists(fstab_file):
+                os.remove(fstab_file)
+
+            if err_mesg:
+                exit_status = "CRITICAL"
+                exit_message = " ; ".join(err_mesg)
+            else:
+                exit_message = "all mounts were found (" + " ".join(mps) + ")"
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

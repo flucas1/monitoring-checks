@@ -6,6 +6,7 @@ import sys
 import argparse
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -78,53 +79,50 @@ async def read_aliases_file(filepath: str) -> list:
         raise e
 
 
-async def domailaliasescall(customlines: list) -> None:
-    try:
-        aliasesfile = "/etc/aliases"
-        if os.path.isfile(aliasesfile):
-            errors = []
-            exclusion = []
-            expected = []
-            lines = await read_aliases_file(aliasesfile)
-            for line in lines:
-                line = line.strip()
-                if len(line) > 0:
-                    if line[0] not in [";", "#"]:
-                        parts = line.split(":", 1)
-                        if len(parts) == 2:
-                            parts[0] = parts[0].strip()
-                            parts[1] = parts[1].strip()
-                            if parts[1].endswith("@localhost") == False:
-                                infomsg("ERROR -> " + str(parts))
-                                errors.append(line)
-                            elif isfinal(parts) == True:
-                                infomsg("ERROR -> " + str(parts))
-                                errors.append(line)
-                            elif isexclusion(parts, customlines):
-                                infomsg("EXCLUSION -> " + str(parts))
-                                exclusion.append(line)
-                            elif isexpected(parts):
-                                infomsg("EXPECTED -> " + str(parts))
-                                expected.append(line)
-                            else:
-                                infomsg("ERROR -> " + str(parts))
-                                errors.append(line)
-                        else:
+async def domailaliasescall(customlines: list) -> tuple:
+    aliasesfile = "/etc/aliases"
+    if os.path.isfile(aliasesfile):
+        errors = []
+        exclusion = []
+        expected = []
+        lines = await read_aliases_file(aliasesfile)
+        for line in lines:
+            line = line.strip()
+            if len(line) > 0:
+                if line[0] not in [";", "#"]:
+                    parts = line.split(":", 1)
+                    if len(parts) == 2:
+                        parts[0] = parts[0].strip()
+                        parts[1] = parts[1].strip()
+                        if parts[1].endswith("@localhost") == False:
+                            infomsg("ERROR -> " + str(parts))
                             errors.append(line)
-            if len(errors) == 0:
-                exitnagios("OK", "no issues found in " + aliasesfile + " | errors=" + str(len(errors)) + " exclusion=" + str(len(exclusion)) + " expected=" + str(len(expected)))
-            else:
-                exitnagios("CRITICAL", "issues found in " + aliasesfile + " -> " + " - ".join(errors) + " | errors=" + str(len(errors)) + " exclusion=" + str(len(exclusion)) + " expected=" + str(len(expected)))
+                        elif isfinal(parts) == True:
+                            infomsg("ERROR -> " + str(parts))
+                            errors.append(line)
+                        elif isexclusion(parts, customlines):
+                            infomsg("EXCLUSION -> " + str(parts))
+                            exclusion.append(line)
+                        elif isexpected(parts):
+                            infomsg("EXPECTED -> " + str(parts))
+                            expected.append(line)
+                        else:
+                            infomsg("ERROR -> " + str(parts))
+                            errors.append(line)
+                    else:
+                        errors.append(line)
+        if len(errors) == 0:
+            return ("OK", "no issues found in " + aliasesfile + " | errors=" + str(len(errors)) + " exclusion=" + str(len(exclusion)) + " expected=" + str(len(expected)))
         else:
-            exitnagios("CRITICAL", "cannot find " + aliasesfile + " | errors=-1 exclusion=-1 expected=-1")
-    except Exception as e:
-        exitnagios("CRITICAL", "unexpected exception " + str(e) + " | errors=-1 exclusion=-1 expected=-1")
+            return ("CRITICAL", "issues found in " + aliasesfile + " -> " + " - ".join(errors) + " | errors=" + str(len(errors)) + " exclusion=" + str(len(exclusion)) + " expected=" + str(len(expected)))
+    else:
+        return ("CRITICAL", "cannot find " + aliasesfile + " | errors=-1 exclusion=-1 expected=-1")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-l", "--customlines", dest="customlines", default="", help="expected custom lines")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -132,7 +130,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -140,7 +138,13 @@ async def main(forcedargs: list[str] | None = None) -> None:
     for entry in args.customlines.split(","):
         customlines.append(entry.strip().split(":"))
     infomsg("The custom lines are " + str(customlines))
-    await domailaliasescall(customlines)
+
+    try:
+        exit_status, exit_message = await domailaliasescall(customlines)
+    except Exception as e:
+        exit_status = "UNKNOWN"
+        exit_message = "unexpected exception " + str(e) + " | errors=-1 exclusion=-1 expected=-1"
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import sys
 import argparse
 import asyncio
 import asyncssh
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -116,7 +117,7 @@ async def run_dns_check(protocol: str, nodename: str, timeoutvalue: int, server:
     return None
 
 
-async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, key: str, login: str, autoaccept: bool) -> None:
+async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, key: str, login: str, autoaccept: bool) -> tuple[str, str]:
     serverv4 = None
     serverv6 = None
 
@@ -124,7 +125,7 @@ async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, 
     remotecmdline = "/usr/bin/sudo -u root /etc/automation/kubednsips-kubernetes"
     output = await doremotecommand(protocol, hostname, timeoutvalue, remotecmdline, key, login, autoaccept)
     if output is None:
-        exitnagios(timeoutstatus, "could not get the list of DNS service ips")
+        return (timeoutstatus, "could not get the list of DNS service ips")
     else:
         dnslist = output.split()
         if len(dnslist) > 0:
@@ -136,7 +137,7 @@ async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, 
     remotecmdline = "/usr/bin/sudo -u root /etc/automation/nodelist-kubernetes"
     output = await doremotecommand(protocol, hostname, timeoutvalue, remotecmdline, key, login, autoaccept)
     if output is None:
-        exitnagios(timeoutstatus, "could not get the list of kubernetes nodes")
+        return (timeoutstatus, "could not get the list of kubernetes nodes")
     else:
         nodelist = output.split()
 
@@ -159,15 +160,15 @@ async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, 
             finalmessages.append(result)
 
     if len(finalmessages) == 0:
-        exitnagios("OK", "no issues found | nodecount=" + str(len(nodelist)) + " errorcount=0")
+        return ("OK", "no issues found | nodecount=" + str(len(nodelist)) + " errorcount=0")
     else:
-        exitnagios("CRITICAL", " - ".join(finalmessages) + " | nodecount=" + str(len(nodelist)) + " errorcount=" + str(len(finalmessages)))
+        return ("CRITICAL", " - ".join(finalmessages) + " | nodecount=" + str(len(nodelist)) + " errorcount=" + str(len(finalmessages)))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -182,7 +183,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -215,7 +216,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dokubernetesdnscheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.key, args.login, args.autoaccept)
+        exit_status, exit_message = await dokubernetesdnscheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.key, args.login, args.autoaccept)
+        exitnagios(exit_status, exit_message)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 
