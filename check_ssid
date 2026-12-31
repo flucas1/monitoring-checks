@@ -51,7 +51,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -80,7 +80,7 @@ def match_ssid(ssid: str, listregex: list) -> bool:
     return False
 
 
-async def dossidcall(interface: str, passive: bool, timeoutsecs: int, ignoredlist: list, alertlist: list, expected: dict, utilwarn: int, utilcrit: int) -> tuple:
+async def dossidcall(interface: str, passive: bool, timeoutsecs: int, ignoredlist: list, alertlist: list, expected: dict, utilwarn: int, utilcrit: int) -> typing.Tuple[str, str]:
     cmdline = ["/usr/sbin/iw", "dev", interface, "info"]
     exitcode, output, errors = await run_cmd(cmdline)
     if exitcode != 0:

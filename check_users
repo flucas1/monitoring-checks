@@ -58,10 +58,10 @@ STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 
 
-async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, bytes, bytes]:
+async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     stdout, stderr = await process.communicate()
-    return (process.returncode, stdout, stderr)
+    return (process.returncode, stdout.decode(), stderr.decode())
 
 
 def parse_range_string(range_str: str) -> typing.Tuple[float, float, bool, bool, bool]:
@@ -133,7 +133,7 @@ async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
             if returncode != 0:
                 raise RuntimeError("loginctl list-sessions failed")
             sessions = []
-            for line in stdout.decode().splitlines():
+            for line in stdout.splitlines():
                 parts = line.split()
                 if len(parts) >= 3:
                     session_id = parts[0]
@@ -144,7 +144,7 @@ async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
                     returncode2, stdout2, _ = await run_cmd(cmdline)
                     if returncode2 == 0:
                         props = {}
-                        for prop_line in stdout2.decode().splitlines():
+                        for prop_line in stdout2.splitlines():
                             if "=" in prop_line:
                                 k, v = prop_line.split("=", 1)
                                 props[k.strip()] = v.strip()
@@ -161,7 +161,7 @@ async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
         if returncode != 0:
             raise RuntimeError("Failed to execute who command")
         sessions = []
-        for line in stdout.decode().splitlines():
+        for line in stdout.splitlines():
             parts = line.split()
             if parts:
                 username = parts[0]

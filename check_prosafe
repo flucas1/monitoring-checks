@@ -57,7 +57,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -67,7 +67,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
-    return output, errors, exitcode
+    return exitcode, output, errors
 
 
 async def generatedriver(proxy: str) -> selenium.webdriver.Chrome:
@@ -118,7 +118,7 @@ async def findswitchesininterface(interface: str, model: str) -> list:
     for index in range(2):
         infomsg("interface " + interface + " - iteration " + str(index))
         cmdline = ["/etc/nagios/scripts/prosafe/psl-cli.py", "--interface", interface, "discover"]
-        output, errors, exitcode = await run_cmd(cmdline)
+        exitcode, output, errors = await run_cmd(cmdline)
         if errors != "":
             infomsg("stderr: " + errors)
         if exitcode == 0:
@@ -163,7 +163,7 @@ async def queryversion(interface: str, mac: str, strict: bool) -> str | None:
         maxversions = 2
     for index in range(maxversions):
         cmdline = ["/etc/nagios/scripts/prosafe/psl-cli.py", "--interface", interface, "query", "--mac", mac, "firmwarever"]
-        output, errors, exitcode = await run_cmd(cmdline)
+        exitcode, output, errors = await run_cmd(cmdline)
         if errors != "":
             infomsg("stderr: " + errors)
         if exitcode == 0:
