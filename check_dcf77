@@ -90,7 +90,7 @@ async def dodcf77call(warning: str, critical: str) -> tuple[str, str]:
         else:
             return ("WARNING", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
     else:
-        return ("CRITICAL", "issue retrieving DCF77 values")
+        return ("UNKNOWN", "issue retrieving DCF77 values")
 
 
 # -------------------------------------------------------------------------------
