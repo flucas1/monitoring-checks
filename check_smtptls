@@ -195,7 +195,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     try:
         exit_status, exit_message = await dosmtptlscall(args.host, proxy)
     except Exception as e:
-        exit_status = "CRITICAL"
+        exit_status = "UNKNOWN"
         exit_message = "unexpected error during the check " + str(e)
     exitnagios(exit_status, exit_message)
 

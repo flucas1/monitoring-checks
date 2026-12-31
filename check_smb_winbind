@@ -51,7 +51,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -60,10 +60,10 @@ async def run_cmd(cmdline: list[str]) -> tuple:
     ret = process.returncode
     stdout, _ = await process.communicate()
     output = stdout.decode().strip() if stdout else ""
-    return (ret, output, None)
+    return (ret, output, "")
 
 
-async def check_winbind() -> tuple:
+async def check_winbind() -> tuple[str, str]:
     cmdline = ["/usr/bin/wbinfo", "-t"]
 
     try:

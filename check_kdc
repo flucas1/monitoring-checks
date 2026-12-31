@@ -53,10 +53,10 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str], env: typing.Optional[dict] = None) -> tuple[int, bytes, bytes]:
+async def run_cmd(cmdline: list[str], env: typing.Optional[dict] = None) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(*cmdline, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     stdout, stderr = await process.communicate()
-    return process.returncode, stdout, stderr
+    return process.returncode, stdout.decode("utf-8"), stderr.decode("utf-8")
 
 
 async def cleanup(cc_path: str, conf_path: str) -> int:
@@ -145,7 +145,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
                 errors = errors + 1
                 combined = stdout + stderr
                 if combined:
-                    decoded = combined.decode().strip()
+                    decoded = combined.strip()
                     error_msg = "issue getting Kerberos ticket: " + decoded.replace("\n", " ")
 
         except FileNotFoundError:

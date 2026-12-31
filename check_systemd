@@ -49,7 +49,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -59,7 +59,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
-    return output, errors, exitcode
+    return exitcode, output, errors
 
 
 async def execute_systemd_call(system: bool, service: typing.Optional[str], user: str) -> str:
@@ -76,7 +76,7 @@ async def execute_systemd_call(system: bool, service: typing.Optional[str], user
         cmdline = cmdline + ["--no-legend"]
     infomsg(" ".join(cmdline))
 
-    output, errors, exitcode = await run_cmd(cmdline)
+    exitcode, output, errors = await run_cmd(cmdline)
     infomsg(output)
     infomsg(errors)
     infomsg(str(exitcode))

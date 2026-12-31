@@ -94,7 +94,7 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         result = socket.getaddrinfo(hostname, None, family=family)
         first_entry = result[0]
         family_val, type_val, proto_val, canonname, sockaddr = first_entry
-        targetip = sockaddr[0]
+        targetip, *_ = sockaddr
         return targetip
     except Exception:
         return ""

@@ -6,6 +6,7 @@ import asyncio
 import os
 import re
 import sys
+import typing
 import aiofiles
 
 # -------------------------------------------------------------------------------
@@ -118,7 +119,7 @@ async def get_memory_info() -> tuple[int, int, int, int, int]:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--free", action="store_true", dest="free")
     parser.add_argument("-u", "--used", action="store_true", dest="used")
@@ -131,7 +132,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
