@@ -12,22 +12,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -41,7 +41,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -50,7 +50,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def get_swap_info():
+async def get_swap_info() -> tuple[bool, float, float]:
     total_kb = 0
     free_kb = 0
     has_swap = False
@@ -77,7 +77,7 @@ async def get_swap_info():
     return has_swap, total_mb, used_mb
 
 
-async def dofreeswapscall(warning, critical, minimum):
+async def dofreeswapscall(warning: str, critical: str, minimum: str) -> None:
     hasswap, total, used = await get_swap_info()
 
     infomsg("Swap Info -> Has Swap: " + str(hasswap) + ", Total: " + str(total) + "MB, Used: " + str(used) + "MB")
@@ -100,7 +100,7 @@ async def dofreeswapscall(warning, critical, minimum):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", dest="warning", default="", help="warning level percentage")
     parser.add_argument("-c", "--critical", dest="critical", default="", help="critical level percentage")
@@ -110,7 +110,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     await dofreeswapscall(args.warning, args.critical, args.minimum)

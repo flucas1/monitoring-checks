@@ -47,9 +47,12 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
+def exitnagios(status: str, message: str, perf_data: typing.Optional[typing.List[str]] = None) -> None:
     exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+    output = status + ": " + message
+    if perf_data:
+        output = output + " | " + " ".join(perf_data)
+    print(output, flush=True)
     sys.exit(exitcode)
 
 
@@ -77,7 +80,7 @@ def human_size(string: str) -> typing.Tuple[int, int]:
     return int(value), power
 
 
-async def run_command(cmdline: typing.List[str]) -> str:
+async def run_cmd(cmdline: typing.List[str]) -> str:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -97,7 +100,7 @@ async def get_interfaces(args: argparse.Namespace) -> typing.Tuple[float, typing
     netns_info = []
     if args.include_netns:
         cmdline = ["/usr/sbin/ip", "-json", "netns", "list"]
-        command_output = await run_command(cmdline)
+        command_output = await run_cmd(cmdline)
         if command_output:
             netns_info = json.loads(command_output)
     interfaces = []
@@ -110,7 +113,7 @@ async def get_interfaces(args: argparse.Namespace) -> typing.Tuple[float, typing
             netns_name = netns["name"]
             cmdline += ["-netns", netns_name]
         cmdline += ["-details", "-statistics", "-json", "link", "show"]
-        cmd_output = await run_command(cmdline)
+        cmd_output = await run_cmd(cmdline)
         interfaces_by_netns = json.loads(cmd_output)
         for interface in interfaces_by_netns:
             interface["netns_name"] = netns_name
@@ -306,7 +309,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     status, messages, perf_data = evaluate_traffic(filtered_interfaces, old_state, current_state, args, state_file)
 
     await save_state(state_file, current_state)
-    exitnagios(status, ", ".join(messages) if messages else "")
+    exitnagios(status, ", ".join(messages) if messages else "", perf_data)
 
 
 # -------------------------------------------------------------------------------

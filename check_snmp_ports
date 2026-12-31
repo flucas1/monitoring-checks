@@ -10,22 +10,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,7 +39,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -48,7 +48,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def dosnmpuptimecall(listports, expected, hostname, port, community, timeoutvalue, timeoutstatus):
+async def dosnmpuptimecall(listports: str, expected: str, hostname: str, port: int, community: str, timeoutvalue: int, timeoutstatus: str) -> None:
     found = {}
     token = "iso.3.6.1.2.1.2.2.1.5."
     exitcode, stdout = await snmpget(hostname, port, community, ".1.3.6.1.2.1.2.2.1.5", timeoutvalue)
@@ -86,7 +86,7 @@ async def dosnmpuptimecall(listports, expected, hostname, port, community, timeo
         exitnagios("CRITICAL", "some ports are not expected " + str(errors) + " - " + str(success))
 
 
-async def snmpget(hostname, port, community, oid, timeoutvalue):
+async def snmpget(hostname: str, port: int, community: str, oid: str, timeoutvalue: int) -> tuple[int | None, str | None]:
     cmdline = ["/usr/bin/snmpwalk", "-v", "2c", "-c", community, "-t", str(timeoutvalue), hostname + ":" + str(port), oid]
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -116,7 +116,7 @@ async def snmpget(hostname, port, community, oid, timeoutvalue):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="server to check")
     parser.add_argument("-p", "--port", dest="port", default=161, help="port to use, usually 161")
@@ -129,7 +129,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
