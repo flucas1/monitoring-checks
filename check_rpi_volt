@@ -49,7 +49,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -59,13 +59,13 @@ async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
-    return output, errors, exitcode
+    return exitcode, output, errors
 
 
 async def check_voltage() -> tuple[str, str]:
     errors = 0
     cmdline = ["/usr/bin/vcgencmd", "get_throttled"]
-    output, err_output, exitcode = await run_cmd(cmdline)
+    exitcode, output, err_output = await run_cmd(cmdline)
     infomsg("vcgencmd output: " + output)
     infomsg("vcgencmd errors: " + err_output)
 
@@ -108,6 +108,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     try:
         exit_status, exit_message = await check_voltage()
     except Exception as e:
+        exit_status = "UNKNOWN"
         exit_message = "Error retrieving or parsing vcgencmd status: " + str(e)
 
     exitnagios(exit_status, exit_message)

@@ -50,16 +50,14 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> str:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await process.communicate()
-    if process.returncode != 0:
-        raise RuntimeError("Speedtest command failed: " + stderr.decode().strip())
-    return stdout.decode().strip()
+    return process.returncode, stdout.decode().strip(), stderr.decode().strip()
 
 
 def parse_speedtest_output(output: str) -> tuple[float, str, float, str, float, str]:
@@ -155,11 +153,10 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         else:
             exitnagios("UNKNOWN", "Error: URL required for Internal Mini Server")
 
-    try:
-        output = await run_cmd(cmdline)
-        infomsg(output)
-    except Exception as e:
-        exitnagios("UNKNOWN", "Speedtest command failed: " + str(e))
+    returncode, output, stderr = await run_cmd(cmdline)
+    if returncode != 0:
+        exitnagios("UNKNOWN", "Speedtest command failed: " + stderr)
+    infomsg(output)
 
     try:
         ping, pingUOM, download, downloadUOM, upload, uploadUOM = parse_speedtest_output(output)

@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import sys
 import os
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -51,7 +52,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+async def run_cmd(cmdline: typing.List[str]) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -62,7 +63,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return returncode, stdout.decode("utf-8"), stderr.decode("utf-8")
 
 
-async def run_iostat(disk: str, extended: bool, samples: str) -> list[str] | None:
+async def run_iostat(disk: str, extended: bool, samples: str) -> typing.Optional[typing.List[str]]:
     """Executes iostat asynchronously and returns the last line matching the disk."""
     cmdline = ["/usr/bin/iostat", "-k", "-d", "10", str(samples)]
     if extended:
@@ -87,7 +88,7 @@ async def run_iostat(disk: str, extended: bool, samples: str) -> list[str] | Non
         return None
 
 
-def parse_thresholds(thresh_str: str, default_val: float = 99999) -> list[float]:
+def parse_thresholds(thresh_str: str, default_val: float = 99999) -> typing.List[float]:
     """Parses comma-separated thresholds and pads them to 5 values."""
     if not thresh_str:
         return [default_val] * 5
@@ -103,7 +104,7 @@ def parse_thresholds(thresh_str: str, default_val: float = 99999) -> list[float]
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-k", "--disk", dest="disk", default="sda", help="Device to be checked")
     parser.add_argument("-w", "--warning", dest="warning", default="", help="Warning levels")
@@ -118,7 +119,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
