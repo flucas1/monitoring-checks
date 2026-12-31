@@ -46,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -310,7 +310,7 @@ async def cpu_desc_summary() -> None:
         infomsg("Virtualization:".ljust(30) + "AMD-V")
 
 
-async def cpu_stats_get_time(ncpus: int) -> typing.List[typing.Dict[str, typing.Any]]:
+async def cpu_stats_get_time(ncpus: int) -> typing.Optional[typing.List[typing.Dict[str, typing.Any]]]:
     stats: typing.List[typing.Dict[str, typing.Any]] = []
     try:
         async with aiofiles.open("/proc/stat", "r", encoding="utf-8") as f:
@@ -337,8 +337,8 @@ async def cpu_stats_get_time(ncpus: int) -> typing.List[typing.Dict[str, typing.
                 )
                 if len(stats) >= ncpus:
                     break
-    except OSError as exc:
-        exitnagios("UNKNOWN", "failed to read /proc/stat: " + str(exc))
+    except OSError:
+        return None
 
     return stats
 
@@ -351,24 +351,24 @@ def parse_sampling_params(positional: typing.List[str]) -> typing.Tuple[int, int
         try:
             delay = int(positional[0])
         except ValueError:
-            exitnagios("UNKNOWN", "failed to parse argument")
+            raise ValueError("failed to parse argument")
         if delay < 1:
-            exitnagios("UNKNOWN", "delay must be positive integer")
+            raise ValueError("delay must be positive integer")
         if delay > DELAY_MAX:
-            exitnagios("UNKNOWN", "too large delay value (greater than " + str(DELAY_MAX) + ")")
+            raise ValueError("too large delay value (greater than " + str(DELAY_MAX) + ")")
 
     if len(positional) >= 2:
         try:
             count = int(positional[1])
         except ValueError:
-            exitnagios("UNKNOWN", "failed to parse argument")
+            raise ValueError("failed to parse argument")
         if count < 1:
-            exitnagios("UNKNOWN", "count must be positive integer")
+            raise ValueError("count must be positive integer")
         if count > COUNT_MAX:
-            exitnagios("UNKNOWN", "too large count value (greater than " + str(COUNT_MAX) + ")")
+            raise ValueError("too large count value (greater than " + str(COUNT_MAX) + ")")
 
     if len(positional) > 2:
-        exitnagios("UNKNOWN", "too many positional arguments")
+        raise ValueError("too many positional arguments")
 
     return delay, count
 
@@ -428,12 +428,10 @@ def compute_cpu_deltas(
     return deltas
 
 
-async def sample_cpu_deltas(
-    ncpus: int,
-    delay: int,
-    count: int,
-) -> typing.List[typing.Dict[str, typing.Any]]:
+async def sample_cpu_deltas(ncpus: int, delay: int, count: int) -> typing.Optional[typing.List[typing.Dict[str, typing.Any]]]:
     cpuv_prev = await cpu_stats_get_time(ncpus)
+    if cpuv_prev is None:
+        return None
     ncpus = len(cpuv_prev)
     debt = [0] * ncpus
 
@@ -443,6 +441,8 @@ async def sample_cpu_deltas(
     for _ in range(1, count):
         await asyncio.sleep(delay)
         cpuv_curr = await cpu_stats_get_time(ncpus)
+        if cpuv_curr is None:
+            return None
         deltas = compute_cpu_deltas(cpuv_prev, cpuv_curr, debt)
 
         for entry in deltas:
@@ -532,31 +532,42 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     if not os.path.isdir("/sys"):
-        exitnagios("UNKNOWN", "/sys filesystem is not mounted")
-
-    if args.cpuinfo:
+        exit_message = "/sys filesystem is not mounted"
+    elif args.cpuinfo:
         await cpu_desc_summary()
-        return STATE_OK
+        exit_status = "OK"
+        exit_message = "CPU info displayed"
+    else:
+        try:
+            warn_threshold = parse_threshold(args.warning)
+            crit_threshold = parse_threshold(args.critical)
+        except ValueError as exc:
+            exit_message = str(exc)
+        else:
+            try:
+                delay, count = parse_sampling_params(args.positional)
+            except ValueError as exc:
+                exit_message = str(exc)
+            else:
+                ncpus = (os.cpu_count() or 1) + 1 if args.per_cpu_stats else 1
+                deltas = await sample_cpu_deltas(ncpus, delay, count)
+                if deltas is None:
+                    exit_message = "failed to read /proc/stat"
+                else:
+                    status, cpu_perc, alert_details = evaluate_cpu_status(deltas, warn_threshold, crit_threshold)
+                    output = await format_nagios_output(args, deltas, cpu_perc, alert_details)
+                    exit_status = STATE_TEXT[status]
+                    exit_message = output
 
-    try:
-        warn_threshold = parse_threshold(args.warning)
-        crit_threshold = parse_threshold(args.critical)
-    except ValueError as exc:
-        exitnagios("UNKNOWN", str(exc))
-
-    delay, count = parse_sampling_params(args.positional)
-    ncpus = (os.cpu_count() or 1) + 1 if args.per_cpu_stats else 1
-
-    deltas = await sample_cpu_deltas(ncpus, delay, count)
-    status, cpu_perc, alert_details = evaluate_cpu_status(deltas, warn_threshold, crit_threshold)
-    output = await format_nagios_output(args, deltas, cpu_perc, alert_details)
-    exitnagios(STATE_TEXT[status], output)
-    return status
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
