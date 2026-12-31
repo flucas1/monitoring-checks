@@ -46,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -331,8 +331,8 @@ async def get_maildir_state(inbox: mailbox.Maildir, warninglimit: datetime.datet
             elif substate == "WARNING" and state != "OK":
                 state = "WARNING"
 
-    except Exception as e:
-        exitnagios("CRITICAL", "there was an exception - " + str(e))
+    except Exception:
+        return "UNKNOWN"
 
     return state
 
@@ -345,7 +345,7 @@ def get_home_path(username: str) -> str:
         return ""
 
 
-async def dorecentmaildircall(username: str, warning: str, critical: str) -> None:
+async def dorecentmaildircall(username: str, warning: str, critical: str) -> tuple[str, str]:
     try:
         if warning == None or warning == "":
             warning = 48
@@ -358,9 +358,9 @@ async def dorecentmaildircall(username: str, warning: str, critical: str) -> Non
 
         userhomepath = get_home_path(username)
         if userhomepath in ("", None):
-            exitnagios("CRITICAL", "the home folder could not be determined | maxage=-1")
+            return ("CRITICAL", "the home folder could not be determined | maxage=-1")
         elif os.path.isdir(userhomepath) == False:
-            exitnagios("CRITICAL", "the home folder '" + userhomepath + "' is not valid | maxage=-1")
+            return ("CRITICAL", "the home folder '" + userhomepath + "' is not valid | maxage=-1")
 
         maildirpath = os.path.join(userhomepath, "Maildir")
         infomsg(maildirpath)
@@ -374,14 +374,16 @@ async def dorecentmaildircall(username: str, warning: str, critical: str) -> Non
         state = await get_maildir_state(inbox, warninglimit, criticallimit)
 
         if state == "CRITICAL":
-            exitnagios("CRITICAL", "no email in the last " + str(critical) + " hours | maxage>=" + str(int(critical * 3600)))
+            return ("CRITICAL", "no email in the last " + str(critical) + " hours | maxage>=" + str(int(critical * 3600)))
         elif state == "WARNING":
-            exitnagios("WARNING", "no email in the last " + str(warning) + " hours | maxage>=" + str(int(warning * 3600)))
+            return ("WARNING", "no email in the last " + str(warning) + " hours | maxage>=" + str(int(warning * 3600)))
+        elif state == "UNKNOWN":
+            return ("UNKNOWN", "there was an exception while reading the maildir | maxage=-1")
         else:
-            exitnagios("OK", "no issues found | maxage<" + str(int(warning * 3600)))
+            return ("OK", "no issues found | maxage<" + str(int(warning * 3600)))
 
     except Exception as e:
-        exitnagios("CRITICAL", "there was an exception - " + str(e) + " | maxage=-1")
+        return ("CRITICAL", "there was an exception - " + str(e) + " | maxage=-1")
 
 
 # -------------------------------------------------------------------------------
@@ -400,7 +402,9 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
 async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dorecentmaildircall(args.username, args.warning, args.critical)
+
+    exit_status, exit_message = await dorecentmaildircall(args.username, args.warning, args.critical)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

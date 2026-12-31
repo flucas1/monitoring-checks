@@ -1,9 +1,10 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
-import asyncio
 import argparse
+import asyncio
 import sys
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -59,37 +60,38 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return returncode, stdout_str, stderr_str
 
 
-async def check_upnp_gateway() -> None:
+async def check_upnp_gateway() -> tuple[str, str]:
     try:
         cmdline = ["/usr/bin/external-ip"]
         returncode, output, errors = await run_cmd(cmdline)
     except FileNotFoundError as e:
-        exitnagios("UNKNOWN", str(e))
+        return "UNKNOWN", str(e)
 
     if returncode == 0:
         if errors == "No IGD UPnP Device found on the network !":
-            exitnagios("OK", "no UPnP gateway found")
+            return "OK", "no UPnP gateway found"
         else:
-            exitnagios("CRITICAL", "an UPnP gateway was found - " + output)
+            return "CRITICAL", "an UPnP gateway was found - " + output
     else:
-        exitnagios("UNKNOWN", "unexpected situation")
+        return "UNKNOWN", "unexpected situation"
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    await check_upnp_gateway()
+    exit_status, exit_message = await check_upnp_gateway()
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import asyncio
 import re
 import sys
 import argparse
+import typing
 import telnetlib3
 import aiofiles
 
@@ -45,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -69,8 +70,8 @@ async def read_until(reader: telnetlib3.TelnetReader, expected: str, timeout: in
 
 async def interact(hostname: str, port: int, password: str, request: str) -> str:
     timeout = 5
-    tnreader: telnetlib3.TelnetReader | None = None
-    tnwriter: telnetlib3.TelnetWriter | None = None
+    tnreader: typing.Optional[telnetlib3.TelnetReader] = None
+    tnwriter: typing.Optional[telnetlib3.TelnetWriter] = None
     try:
         tnreader, tnwriter = await telnetlib3.open_connection(hostname, port)
         await read_until(tnreader, "ENTER PASSWORD:")
@@ -80,8 +81,6 @@ async def interact(hostname: str, port: int, password: str, request: str) -> str
         tnwriter.write(request + "\r\n")
         response = await read_until(tnreader, "\r\n" + "END" + "\r\n")
         return response
-    except Exception as e:
-        exitnagios("CRITICAL", str(e))
     finally:
         if tnwriter is not None:
             tnwriter.close()
@@ -90,7 +89,7 @@ async def interact(hostname: str, port: int, password: str, request: str) -> str
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--target", dest="target", default="", help="target hostname")
     parser.add_argument("-p", "--port", dest="port", default="", help="port to use")
@@ -102,7 +101,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -124,7 +123,10 @@ async def main(forcedargs: list[str] | None = None) -> None:
     else:
         port = int(args.port)
 
-    data = await interact(host, port, password, "status")
+    try:
+        data = await interact(host, port, password, "status")
+    except Exception as e:
+        exitnagios("UNKNOWN", str(e) + " | clients=-1")
     infomsg(data)
 
     tab1 = re.findall("(.+),(\\d+\\.\\d+\\.\\d+\\.\\d+\\:\\d+),(\\d+),(\\d+),(.+)", data)

@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -60,8 +61,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, erroutput
 
 
-async def dondisc6call(hostname: str) -> None:
-    errors = 0
+async def dondisc6call(hostname: str) -> tuple[str, str]:
     cmdline = ["/usr/bin/ip", "route", "get", hostname]
     exitcode, output, erroutput = await run_cmd(cmdline)
     infomsg(output)
@@ -71,7 +71,7 @@ async def dondisc6call(hostname: str) -> None:
         if len(routeparts) > 4:
             interface = routeparts[4]
     if interface is None:
-        exitnagios("CRITICAL", "Cannot identify interface for discovery")
+        return ("CRITICAL", "Cannot identify interface for discovery")
     infomsg("interface -> " + interface)
 
     cmdline = ["/usr/bin/ndisc6", hostname, interface]
@@ -89,14 +89,14 @@ async def dondisc6call(hostname: str) -> None:
                 infomsg(macfound)
 
     if macfound is not None:
-        exitnagios("OK", hostname + " is responding to NDD with mac " + macfound)
+        return ("OK", hostname + " is responding to NDD with mac " + macfound)
     else:
-        exitnagios("CRITICAL", hostname + " is not responding to NDD")
+        return ("CRITICAL", hostname + " is not responding to NDD")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", action="store", help="target IP or hostname")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -105,14 +105,15 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if not args.hostname:
         exitnagios("CRITICAL", "Must give a hostname.")
 
-    await dondisc6call(args.hostname)
+    exit_status, exit_message = await dondisc6call(args.hostname)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

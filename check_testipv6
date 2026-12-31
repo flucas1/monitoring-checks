@@ -46,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -112,7 +112,7 @@ async def wait_for_text(driver: selenium.webdriver.Chrome, element_id: str, text
 # -------------------------------------------------------------------------------
 
 
-async def dotestipv6call(proxy: str) -> None:
+async def dotestipv6call(proxy: str) -> typing.Tuple[str, str]:
     driver = None
     try:
         driver = await generatedriver(proxy)
@@ -136,9 +136,9 @@ async def dotestipv6call(proxy: str) -> None:
         try:
             resume = driver.find_element(selenium.webdriver.common.by.By.ID, "debugtable")
         except Exception:
-            exitnagios("WARNING", "cannot find result element")
+            return ("WARNING", "cannot find result element")
         if resume is None:
-            exitnagios("WARNING", "no result from page")
+            return ("WARNING", "no result from page")
         infomsg("test with results")
 
         rawresult = resume.text
@@ -156,13 +156,13 @@ async def dotestipv6call(proxy: str) -> None:
             totalmarks = 0
 
         if currentmark == 0:
-            exitnagios("CRITICAL", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
+            return ("CRITICAL", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
         elif currentmark == totalmarks:
-            exitnagios("OK", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
+            return ("OK", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
         else:
-            exitnagios("WARNING", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
+            return ("WARNING", "The result of the test is " + str(currentmark) + "/" + str(totalmarks) + " | result=" + str(currentmark) + " best=" + str(totalmarks))
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check - " + str(e))
+        return ("CRITICAL", "unexpected error during the check - " + str(e))
     finally:
         if driver is not None:
             driver.quit()
@@ -183,7 +183,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    await dotestipv6call(args.proxy)
+    exit_status, exit_message = await dotestipv6call(args.proxy)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

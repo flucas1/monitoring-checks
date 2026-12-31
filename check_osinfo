@@ -40,28 +40,26 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
 
 
-async def doexpectedcall(expectedarchitecture: str, expectedreleasename: str) -> int:
-    errors = 0
+async def doexpectedcall(expectedarchitecture: str, expectedreleasename: str) -> tuple[str, str]:
     machine = platform.machine()
     linuxinfo = platform.freedesktop_os_release()
     release = linuxinfo["PRETTY_NAME"]
 
     if machine.strip() not in expectedarchitecture.strip().split(","):
-        exitnagios("CRITICAL", "the architecture is " + machine + " but it was expected " + expectedarchitecture)
+        return "CRITICAL", "the architecture is " + machine + " but it was expected " + expectedarchitecture
 
     if expectedreleasename.strip() != release.strip():
-        exitnagios("CRITICAL", "the OS release is " + release + " but it was expected " + expectedreleasename)
+        return "CRITICAL", "the OS release is " + release + " but it was expected " + expectedreleasename
 
-    exitnagios("OK", "the architecture is " + machine + " and the OS release is " + release)
-    return errors
+    return "OK", "the architecture is " + machine + " and the OS release is " + release
 
 # -------------------------------------------------------------------------------
 
@@ -80,11 +78,9 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
 async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    errors = await doexpectedcall(args.architecture, args.releasename)
-    if errors > 0:
-        infomsg("check_osinfo: FAILURE")
-        sys.exit(1)
-    infomsg("check_osinfo: SUCCESS")
+
+    exit_status, exit_message = await doexpectedcall(args.architecture, args.releasename)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

@@ -5,6 +5,7 @@ import os
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,30 +42,33 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check if a reboot is required")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if os.path.exists("/var/run/reboot-required"):
-        exitnagios("CRITICAL", "a reboot is needed")
+        exit_status = "CRITICAL"
+        exit_message = "a reboot is needed"
     else:
-        exitnagios("OK", "no pending reboot")
+        exit_status = "OK"
+        exit_message = "no pending reboot"
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

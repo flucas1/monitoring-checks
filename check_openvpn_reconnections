@@ -39,9 +39,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -61,7 +61,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def openvpnreconnections_check(criticallevel: str, warninglevel: str, profile: str, hours: str) -> None:
+async def openvpnreconnections_check(criticallevel: str, warninglevel: str, profile: str, hours: str) -> tuple[str, str]:
     cmdline = ["/usr/bin/journalctl", "--utc", "--no-pager", "--unit", "openvpn@" + profile, "-g", "Started openvpn@", "--since", str(hours) + " hours ago"]
     infomsg(str(cmdline))
     exitcode, output, errors = await run_cmd(cmdline)
@@ -77,16 +77,16 @@ async def openvpnreconnections_check(criticallevel: str, warninglevel: str, prof
                     counter += 1
 
         if criticallevel != "" and counter > int(criticallevel):
-            exitnagios("CRITICAL", str(counter) + " reconnections | counter=" + str(counter))
+            return ("CRITICAL", str(counter) + " reconnections | counter=" + str(counter))
         elif warninglevel != "" and counter > int(warninglevel):
-            exitnagios("WARNING", str(counter) + " reconnections | counter=" + str(counter))
+            return ("WARNING", str(counter) + " reconnections | counter=" + str(counter))
         else:
-            exitnagios("OK", "No reconnection activity found in journalctl | counter=" + str(counter))
+            return ("OK", "No reconnection activity found in journalctl | counter=" + str(counter))
     else:
         if output == "-- No entries --":
-            exitnagios("OK", "No reconnection activity found in journalctl | counter=0")
+            return ("OK", "No reconnection activity found in journalctl | counter=0")
         else:
-            exitnagios("CRITICAL", "error retrieving the information from journalctl | counter=1")
+            return ("CRITICAL", "error retrieving the information from journalctl | counter=1")
 
 
 # -------------------------------------------------------------------------------
@@ -108,7 +108,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     setcandebug(args.debug)
 
-    await openvpnreconnections_check(args.critical, args.warning, args.profile, args.time)
+    exit_status, exit_message = await openvpnreconnections_check(args.critical, args.warning, args.profile, args.time)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

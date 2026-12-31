@@ -5,6 +5,7 @@ import argparse
 import sys
 import os
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,42 +42,44 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dorootpathpermissionscall() -> None:
+async def dorootpathpermissionscall() -> typing.Tuple[str, str]:
     try:
         fullpath = "/"
         desired = 0o755
         st = os.stat(fullpath)
         current = st.st_mode & 0o777
         if desired == current:
-            exitnagios("OK", "the path " + fullpath + " has permissions " + oct(current) + " as expected")
+            return ("OK", "the path " + fullpath + " has permissions " + oct(current) + " as expected")
         else:
-            exitnagios("WARNING", "the path " + fullpath + " has permissions " + oct(current) + " but it was expected " + oct(desired))
+            return ("WARNING", "the path " + fullpath + " has permissions " + oct(current) + " but it was expected " + oct(desired))
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dorootpathpermissionscall()
+
+    exit_status, exit_message = await dorootpathpermissionscall()
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

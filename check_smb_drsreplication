@@ -4,6 +4,7 @@
 import sys
 import argparse
 import asyncio
+import typing
 import samba.param
 import samba.credentials
 import samba.netcmd.drs
@@ -45,16 +46,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dosmbreplicationcall() -> None:
+async def dosmbreplicationcall() -> typing.Tuple[str, str]:
     failures = False
     msg = ""
     try:
@@ -81,30 +82,32 @@ async def dosmbreplicationcall() -> None:
             text = str(consecutive_sync_failures[server]) + " failures on " + server
             msg = msg + ", " + text if msg else text
     except RuntimeError as error:
-        exitnagios("CRITICAL", str(error))
+        return ("CRITICAL", str(error))
     except Exception as ex:
-        exitnagios("CRITICAL", str(ex))
+        return ("CRITICAL", str(ex))
 
     if failures:
-        exitnagios("CRITICAL", msg)
+        return ("CRITICAL", msg)
     else:
-        exitnagios("OK", "no drs failures")
+        return ("OK", "no drs failures")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dosmbreplicationcall()
+
+    (exit_status, exit_message) = await dosmbreplicationcall()
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

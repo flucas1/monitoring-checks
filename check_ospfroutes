@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -60,13 +61,10 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, stderr_text
 
 
-async def doospfroutescall() -> None:
+async def doospfroutescall() -> tuple[str, str]:
     cmdline = ["/usr/bin/vtysh", "-c", "show ip route"]
     infomsg(str(cmdline))
-    result = await run_cmd(cmdline)
-    exitcode = result[0]
-    output = result[1]
-    stderr_text = result[2]
+    exitcode, output, stderr_text = await run_cmd(cmdline)
 
     total = 0
     if exitcode == 0:
@@ -74,16 +72,16 @@ async def doospfroutescall() -> None:
             if line.startswith("O") and ("is directly connected" not in line):
                 total = total + 1
         if total > 0:
-            exitnagios("OK", "there are remote OSPF routes | total=" + str(total))
+            return "OK", "there are remote OSPF routes | total=" + str(total)
         else:
-            exitnagios("CRITICAL", "there are no remote OSPF routes | total=" + str(total))
+            return "CRITICAL", "there are no remote OSPF routes | total=" + str(total)
     else:
-        exitnagios("CRITICAL", "issue retrieving ospf routes | total=" + str(total))
+        return "CRITICAL", "issue retrieving ospf routes | total=" + str(total)
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
@@ -92,10 +90,12 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await doospfroutescall()
+
+    exit_status, exit_message = await doospfroutescall()
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

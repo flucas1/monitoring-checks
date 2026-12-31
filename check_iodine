@@ -43,15 +43,15 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol: str) -> aiohttp.TCPConnector:
+def get_connector(protocol: typing.Optional[str]) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -60,7 +60,7 @@ def get_connector(protocol: str) -> aiohttp.TCPConnector:
         return aiohttp.TCPConnector()
 
 
-async def doportexternalcall(domain: str, protocol: str) -> tuple[str, str]:
+async def doportexternalcall(domain: str, protocol: typing.Optional[str]) -> tuple[str, str]:
     url = "https://code.kryo.se/iodine/check-it/"
     retries = 3
     counter = 0

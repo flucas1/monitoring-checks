@@ -7,6 +7,7 @@ import socket
 import netifaces
 import random
 import asyncio
+import typing
 import icmplib
 import ipaddress
 
@@ -44,9 +45,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str = "UNKNOWN", exit_message: str = "") -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -223,21 +224,21 @@ async def dopingtestmulti(protocol: str, interface: str, packets: int, timeoutva
         return (timeoutstatus, hostname + " - only " + str(valid_ratio) + " of at least " + str(minimum) + " entries are reachable - " + str(critreasons) + " | valid=" + str(valid_ratio) + " warning=" + str(warning) + " average=-1 percent=0")
 
 
-async def dopingtestretry(retries: int, protocol: str, interface: str, packets: int, timeoutvalue: int, timeoutstatus: str, hostname: str, minimum: float, warningms: int, warningpercent: int, criticalms: int, criticalpercent: int) -> None:
+async def dopingtestretry(retries: int, protocol: str, interface: str, packets: int, timeoutvalue: int, timeoutstatus: str, hostname: str, minimum: float, warningms: int, warningpercent: int, criticalms: int, criticalpercent: int) -> tuple:
     counter = 0
     while True:
         exitlevel, message = await dopingtestmulti(protocol, interface, packets, timeoutvalue, timeoutstatus, hostname, minimum, warningms, warningpercent, criticalms, criticalpercent)
         if (exitlevel == "OK") or (counter >= retries):
-            exitnagios(exitlevel, message)
+            return (exitlevel, message)
         else:
             counter += 1
             await asyncio.sleep(5)
-    exitnagios("CRITICAL", "unexpected state")
+
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -256,7 +257,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -293,7 +294,8 @@ async def main(forcedargs: list = None) -> None:
     criticalpercent = int(float(criticalparts[1].replace("%", "")))
     retries = int(args.retries)
 
-    await dopingtestretry(retries, protocol, args.interface, args.packets, timeoutvalue, timeoutstatus, args.hostname, args.minimum, warningms, warningpercent, criticalms, criticalpercent)
+    exit_status, exit_message = await dopingtestretry(retries, protocol, args.interface, args.packets, timeoutvalue, timeoutstatus, args.hostname, args.minimum, warningms, warningpercent, criticalms, criticalpercent)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

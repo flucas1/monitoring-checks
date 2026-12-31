@@ -5,6 +5,7 @@ import argparse
 import sys
 import os
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -304,7 +305,7 @@ async def test_kubernetes_deployments(kubeconfig: str, namespace: str) -> tuple[
 # -------------------------------------------------------------------------------
 
 
-async def dokubernetescall(kubeconfig: str, namespace: str) -> None:
+async def dokubernetescall(kubeconfig: str, namespace: str) -> tuple[str, str, str]:
     status = ""
     message = ""
     perf = ""
@@ -349,13 +350,13 @@ async def dokubernetescall(kubeconfig: str, namespace: str) -> None:
         message = "everything looks normal"
     message = message.strip().replace("\n", " - ")
 
-    exitnagios(status, message + " | " + perf)
+    return status, message + " | " + perf
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--mode", action="store", dest="mode", default="pipeline", help="choose one of: monitoring,pipeline")
     parser.add_argument("-k", "--kubeconfig", action="store", dest="kubeconfig", default="/etc/kubernetes/admin.conf", help="path to kubeconfig admin file")
@@ -365,7 +366,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -377,9 +378,12 @@ async def main(forcedargs: list[str] | None = None) -> None:
     kubeconfig = args.kubeconfig
     namespace = args.namespace
     if os.path.isfile(kubeconfig):
-        await dokubernetescall(kubeconfig, namespace)
+        exit_status, exit_message = await dokubernetescall(kubeconfig, namespace)
     else:
-        exitnagios("CRITICAL", "cannot find kubeconfig file \"" + kubeconfig + "\"")
+        exit_status = "CRITICAL"
+        exit_message = "cannot find kubeconfig file \"" + kubeconfig + "\""
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

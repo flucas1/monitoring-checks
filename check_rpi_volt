@@ -4,6 +4,7 @@
 import asyncio
 import argparse
 import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -91,25 +92,25 @@ async def check_voltage() -> tuple[str, str]:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check Raspberry Pi voltage and throttling status")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     infomsg("Starting voltage/throttling check")
 
     try:
-        status, message = await check_voltage()
+        exit_status, exit_message = await check_voltage()
     except Exception as e:
-        exitnagios("UNKNOWN", "Error retrieving or parsing vcgencmd status: " + str(e))
+        exit_message = "Error retrieving or parsing vcgencmd status: " + str(e)
 
-    exitnagios(status, message)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

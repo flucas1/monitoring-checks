@@ -41,9 +41,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -51,7 +51,7 @@ def exitnagios(status: str, message: str) -> None:
 
 
 async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
-    infomsg(cmdline)
+    infomsg(str(cmdline))
 
     process = await asyncio.create_subprocess_exec(
         *cmdline,
@@ -81,7 +81,7 @@ async def oom_kernel_check(short: bool = False) -> tuple[int | None, list[str]]:
                 parsed = json.loads(line)
                 message = parsed.get("MESSAGE", "")
                 if "killed process" in message:
-                    infomsg(parsed)
+                    infomsg(str(parsed))
                     logs.append(message)
                     counter += 1
             except json.JSONDecodeError:
@@ -106,7 +106,7 @@ async def oom_systemd_check(short: bool = False) -> tuple[int | None, list[str]]
                 parsed = json.loads(line)
                 message = parsed.get("MESSAGE", "")
                 if "Killed " in message:
-                    infomsg(parsed)
+                    infomsg(str(parsed))
                     logs.append(message)
                     counter += 1
             except json.JSONDecodeError:
@@ -117,23 +117,23 @@ async def oom_systemd_check(short: bool = False) -> tuple[int | None, list[str]]
         return None, logs
 
 
-async def oom_check(criticallevel: str, warninglevel: str, short: bool = False) -> None:
+async def oom_check(criticallevel: str, warninglevel: str, short: bool = False) -> tuple[str, str]:
     kernelcounter, kernellogs = await oom_kernel_check(short)
     systemdcounter, systemdlogs = await oom_systemd_check(short)
 
     if kernelcounter is None:
-        exitnagios("CRITICAL", "error retrieving the information from kernel oom journalctl | counter=-1")
+        return "CRITICAL", "error retrieving the information from kernel oom journalctl | counter=-1"
     elif systemdcounter is None:
-        exitnagios("CRITICAL", "error retrieving the information from systemd oomd journalctl | counter=-1")
+        return "CRITICAL", "error retrieving the information from systemd oomd journalctl | counter=-1"
     else:
         counter = kernelcounter + systemdcounter
         logs = kernellogs + systemdlogs
         if criticallevel != "" and counter > int(criticallevel):
-            exitnagios("CRITICAL", str(counter) + " processes was killed by OOM - " + str(logs) + " | counter=" + str(counter))
+            return "CRITICAL", str(counter) + " processes was killed by OOM - " + str(logs) + " | counter=" + str(counter)
         elif warninglevel != "" and counter > int(warninglevel):
-            exitnagios("WARNING", str(counter) + " processes was killed by OOM - " + str(logs) + " | counter=" + str(counter))
+            return "WARNING", str(counter) + " processes was killed by OOM - " + str(logs) + " | counter=" + str(counter)
         else:
-            exitnagios("OK", "No OOM killer activity found | counter=" + str(counter))
+            return "OK", "No OOM killer activity found | counter=" + str(counter)
 
 
 # -------------------------------------------------------------------------------
@@ -153,7 +153,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    await oom_check(args.critical, args.warning, args.short)
+    exit_status, exit_message = await oom_check(args.critical, args.warning, args.short)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
