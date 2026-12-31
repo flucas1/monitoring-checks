@@ -10,6 +10,7 @@ import shlex
 import signal
 import sys
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -271,7 +272,7 @@ def build_other_updates_subcheck(packages_available: int, packages_list: list[st
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=int)
     parser.add_argument("-u", "--update", nargs="?", const="", default=None)
@@ -287,122 +288,129 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("-w", "--packages-warning", type=int, default=1)
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
-    try:
-        args, unknown = parser.parse_known_args(forcedargs)
-        if unknown:
-            exitnagios("UNKNOWN", "Unknown arguments: " + " ".join(unknown))
-    except SystemExit:
-        exitnagios("UNKNOWN", "Error parsing command line arguments")
-
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
-    timeout_interval = args.timeout if args.timeout is not None else 10
-    start_time = time.monotonic()
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    exit_status = "OK"
+    exit_message = ""
 
     try:
-        signal.signal(signal.SIGALRM, functools.partial(timeout_alarm_handler, timeout_interval))
-    except (ValueError, OSError):
-        exitnagios("UNKNOWN", "Cannot catch SIGALRM")
+        args = parse_args(forcedargs)
+        setcandebug(args.debug)
 
-    signal.alarm(timeout_interval)
+        timeout_interval = args.timeout if args.timeout is not None else 10
+        start_time = time.monotonic()
 
-    upgrade_mode = "upgrade"
-    upgrade_opts = None
-    do_update = False
-    update_opts = None
-    list_packages = args.list
-    do_include = None
-    do_exclude = None
-    do_critical = None
-    only_critical = args.only_critical
-    input_filename = args.input_file
-    packages_warning = args.packages_warning
+        try:
+            signal.signal(signal.SIGALRM, functools.partial(timeout_alarm_handler, timeout_interval))
+        except (ValueError, OSError):
+            raise ValueError("Cannot catch SIGALRM")
 
-    if args.dist_upgrade is not None:
-        upgrade_mode = "dist-upgrade"
-        if args.dist_upgrade != "":
-            upgrade_opts = args.dist_upgrade
+        signal.alarm(timeout_interval)
 
-    if args.upgrade is not None:
         upgrade_mode = "upgrade"
-        if args.upgrade != "":
-            upgrade_opts = args.upgrade
+        upgrade_opts = None
+        do_update = False
+        update_opts = None
+        list_packages = args.list
+        do_include = None
+        do_exclude = None
+        do_critical = None
+        only_critical = args.only_critical
+        input_filename = args.input_file
+        packages_warning = args.packages_warning
 
-    if args.no_upgrade:
-        upgrade_mode = "no-upgrade"
+        if args.dist_upgrade is not None:
+            upgrade_mode = "dist-upgrade"
+            if args.dist_upgrade != "":
+                upgrade_opts = args.dist_upgrade
 
-    if args.update is not None:
-        do_update = True
-        if args.update != "":
-            update_opts = args.update
+        if args.upgrade is not None:
+            upgrade_mode = "upgrade"
+            if args.upgrade != "":
+                upgrade_opts = args.upgrade
 
-    for pattern in args.include:
-        do_include = add_to_regexp(do_include, pattern)
+        if args.no_upgrade:
+            upgrade_mode = "no-upgrade"
 
-    for pattern in args.exclude:
-        do_exclude = add_to_regexp(do_exclude, pattern)
+        if args.update is not None:
+            do_update = True
+            if args.update != "":
+                update_opts = args.update
 
-    for pattern in args.critical:
-        do_critical = add_to_regexp(do_critical, pattern)
+        for pattern in args.include:
+            do_include = add_to_regexp(do_include, pattern)
 
-    subchecks = []
+        for pattern in args.exclude:
+            do_exclude = add_to_regexp(do_exclude, pattern)
 
-    if do_update:
-        update_result = await run_update(update_opts, timeout_interval, start_time)
-        subchecks.append(update_result["sc"])
+        for pattern in args.critical:
+            do_critical = add_to_regexp(do_critical, pattern)
 
-    upgrad_res = await run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval, start_time)
+        subchecks = []
 
-    sc_run_upgrade = {
-        "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,
-        "output": "Executed apt upgrade (dry run)",
-        "perfdata": [],
-    }
-    subchecks.append(sc_run_upgrade)
+        if do_update:
+            update_result = await run_update(update_opts, timeout_interval, start_time)
+            subchecks.append(update_result["sc"])
 
-    packages_available = upgrad_res["package_count"]
-    number_of_security_updates = upgrad_res["security_package_count"]
-    packages_list = upgrad_res["packages_list"]
-    secpackages_list = upgrad_res["secpackages_list"]
+        upgrad_res = await run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval, start_time)
 
-    subchecks.append(build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages))
-    subchecks.append(build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages))
+        sc_run_upgrade = {
+            "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,
+            "output": "Executed apt upgrade (dry run)",
+            "perfdata": [],
+        }
+        subchecks.append(sc_run_upgrade)
 
-    if packages_available == 0:
-        ok_summary = "No pending updates"
-    else:
-        ok_summary = str(packages_available) + " pending updates"
+        packages_available = upgrad_res["package_count"]
+        number_of_security_updates = upgrad_res["security_package_count"]
+        packages_list = upgrad_res["packages_list"]
+        secpackages_list = upgrad_res["secpackages_list"]
 
-    overall_state = STATE_OK
-    for sc in subchecks:
-        overall_state = max(overall_state, sc["state"])
+        subchecks.append(build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages))
+        subchecks.append(build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages))
 
-    perf_items = []
-    details = []
-    for sc in subchecks:
-        for pd in sc["perfdata"]:
-            perf_items.append(pd["label"] + "=" + str(pd["value"]))
-        if sc["output"]:
-            details.append(sc["output"])
+        if packages_available == 0:
+            ok_summary = "No pending updates"
+        else:
+            ok_summary = str(packages_available) + " pending updates"
 
-    if overall_state == STATE_OK:
-        summary_line = ok_summary
-    else:
-        summary_line = "; ".join(line.splitlines()[0] for line in details if line)
-    perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
+        overall_state = STATE_OK
+        for sc in subchecks:
+            overall_state = max(overall_state, sc["state"])
 
-    msg = summary_line + perf_suffix
-    for sc in subchecks:
-        extra_lines = sc["output"].splitlines()[1:]
-        for line in extra_lines:
-            msg += "\n" + line
+        perf_items = []
+        details = []
+        for sc in subchecks:
+            for pd in sc["perfdata"]:
+                perf_items.append(pd["label"] + "=" + str(pd["value"]))
+            if sc["output"]:
+                details.append(sc["output"])
 
-    exitnagios(STATE_NAMES[overall_state], msg)
+        if overall_state == STATE_OK:
+            summary_line = ok_summary
+        else:
+            summary_line = "; ".join(line.splitlines()[0] for line in details if line)
+        perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
+
+        msg = summary_line + perf_suffix
+        for sc in subchecks:
+            extra_lines = sc["output"].splitlines()[1:]
+            for line in extra_lines:
+                msg += "\n" + line
+
+        exit_status = STATE_NAMES[overall_state]
+        exit_message = msg
+
+    except ValueError as exc:
+        exit_status = "UNKNOWN"
+        exit_message = str(exc)
+    except OSError as exc:
+        exit_status = "UNKNOWN"
+        exit_message = str(exc)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
