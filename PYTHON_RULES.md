@@ -35,18 +35,18 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 - **Paths**: Use full paths for executables.
 
 ## Printing & Logging
-- **Custom Print**: Use the `infomsg()` function for console output (except inside `exitnagios`).
+- **Custom Print**: Use the `def infomsg(msg: str) -> None:` function for console output (except inside `exitnagios`).
 
 ## Script Structure
 Scripts must follow this layout:
 1. **Shebang**: `#!/usr/bin/env -S python3 -I`
 2. **Helper Functions**: Defined before `parse_args`.
 3. **Argument Parsing**:
-   - Function: `def parse_args(forcedargs=None):`
+   - Function: `def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:`
    - All arguments must have both short and long forms.
    - `-d` / `--debug` must be the last defined argument.
 4. **Main Entry**:
-   - Function: `async def main(forcedargs=None):`
+   - Function: `async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:`
    - Act as a coordinator: parse arguments, dispatch work to focused subfunctions, and report final status.
    - Call `parse_args`, then immediately call `setcandebug(args.debug)`.
 5. **File Order**: `parse_args` must be the penultimate function; `main` must be the final function in the file.
@@ -63,7 +63,7 @@ All plugins must adhere to Nagios plugin specifications:
   - `2`: CRITICAL
   - `3`: UNKNOWN
 - **Output Format**: `STATUS: Text message | performance_data`
-- **Exit Function**: Prefer the provided `exitnagios(status, message)` helper instead of `sys.exit()`.
+- **Exit Function**: Prefer the provided `def exitnagios(status: str, message: str) -> None:` helper instead of `sys.exit()`. The call to `exitnagios` should be unique and from the `main` function.
 
 ## Nagios Check Wrappers & Exceptions
 - **Output**: Do not add extra success/failure output that would pollute the plugin output.

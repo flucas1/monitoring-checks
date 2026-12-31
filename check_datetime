@@ -52,18 +52,55 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
+def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
     family = socket.AF_UNSPEC
     if protocol == "-4":
         family = socket.AF_INET
     elif protocol == "-6":
         family = socket.AF_INET6
     try:
-        result = await asyncio.getaddrinfo(hostname, None, family=family)
+        result = socket.getaddrinfo(hostname, None, family=family)
         targetip = result[0][4][0]
         return targetip
     except Exception:
         return ""
+
+
+# -------------------------------------------------------------------------------
+
+
+async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: float) -> int:
+    errors = 0
+    client = ntplib.NTPClient()
+    try:
+        resolved_ip = resolve_hostname_to_ip(ntpserver, protocol)
+        response = client.request(resolved_ip, version=4)
+        offset = response.offset
+    except Exception:
+        exitnagios("CRITICAL", "NTP Server " + str(ntpserver) + " is unreachable")
+
+    warningpos = warnlevel
+    warningneg = warnlevel * -1.0
+    criticalpos = critlevel
+    criticalneg = critlevel * -1.0
+
+    if offset >= 0:
+        msg = "Offset " + str(round(offset, 6)) + " secs|offset=" + str(round(offset, 6)) + "s;" + str(round(warningpos, 6)) + ";" + str(round(criticalpos, 6)) + ";"
+        if offset >= criticalpos:
+            exitnagios("CRITICAL", msg)
+        elif offset >= warningpos:
+            exitnagios("WARNING", msg)
+        else:
+            exitnagios("OK", msg)
+    else:
+        msg = "Offset " + str(round(offset, 6)) + " secs|offset=" + str(round(offset, 6)) + "s;" + str(round(warningneg, 6)) + ";" + str(round(criticalneg, 6)) + ";"
+        if offset <= criticalneg:
+            exitnagios("CRITICAL", msg)
+        elif offset <= warningneg:
+            exitnagios("WARNING", msg)
+        else:
+            exitnagios("OK", msg)
+    return errors
 
 
 # -------------------------------------------------------------------------------
@@ -110,37 +147,11 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if args.warnlevel >= args.critlevel:
         exitnagios("UNKNOWN", "WARNING level must be less than CRITICAL!")
 
-    warningpos = args.warnlevel
-    warningneg = args.warnlevel * -1.0
-    criticalpos = args.critlevel
-    criticalneg = args.critlevel * -1.0
-
     ntpserver = args.ntpserver
 
-    client = ntplib.NTPClient()
-    try:
-        resolved_ip = await resolve_hostname_to_ip(ntpserver, protocol)
-        response = client.request(resolved_ip, version=4)
-        offset = response.offset
-    except Exception:
-        exitnagios("CRITICAL", "NTP Server " + str(ntpserver) + " is unreachable")
-
-    if offset >= 0:
-        msg = "Offset " + str(round(offset, 6)) + " secs|offset=" + str(round(offset, 6)) + "s;" + str(round(warningpos, 6)) + ";" + str(round(criticalpos, 6)) + ";"
-        if offset >= criticalpos:
-            exitnagios("CRITICAL", msg)
-        elif offset >= warningpos:
-            exitnagios("WARNING", msg)
-        else:
-            exitnagios("OK", msg)
-    else:
-        msg = "Offset " + str(round(offset, 6)) + " secs|offset=" + str(round(offset, 6)) + "s;" + str(round(warningneg, 6)) + ";" + str(round(criticalneg, 6)) + ";"
-        if offset <= criticalneg:
-            exitnagios("CRITICAL", msg)
-        elif offset <= warningneg:
-            exitnagios("WARNING", msg)
-        else:
-            exitnagios("OK", msg)
+    errors = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
+    if errors > 0:
+        sys.exit(1)
 
 
 # -------------------------------------------------------------------------------
