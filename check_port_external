@@ -7,6 +7,7 @@ import socket
 import asyncio
 import aiohttp
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -110,7 +111,7 @@ def get_connector(protocol: str) -> aiohttp.TCPConnector:
         return aiohttp.TCPConnector()
 
 
-async def dohttpcall(proxy: str | None, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int) -> str:
+async def dohttpcall(proxy: typing.Optional[str], baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int) -> str:
     infomsg("doing http call")
     try:
         url = baseurl + "?hostname=" + hostname + "&protocol=" + tcporudp + "&port=" + str(port)
@@ -134,7 +135,7 @@ async def dohttpcall(proxy: str | None, baseurl: str, accesstoken: str, protocol
 # -------------------------------------------------------------------------------
 
 
-async def doportexternalcallsimple(proxy: str | None, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
+async def doportexternalcallsimple(proxy: typing.Optional[str], baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: typing.List[str], timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
     try:
         tcporudp = tcporudp.lower().strip()
         if baseurl in ["", None]:
@@ -143,7 +144,7 @@ async def doportexternalcallsimple(proxy: str | None, baseurl: str, accesstoken:
             content = await dohttpcall(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port)
         infomsg(content)
         if content is None:
-            exitnagios("CRITICAL", "no result from page")
+            return ("CRITICAL", "no result from page")
 
         lines = content.splitlines()
         if len(lines) > 0:
@@ -153,7 +154,7 @@ async def doportexternalcallsimple(proxy: str | None, baseurl: str, accesstoken:
                 return ("CRITICAL", "not valid check status: " + content)
             else:
                 if status in responses:
-                    exitnagios("OK", "the result " + status + " for port " + str(port) + " was as the expected " + str(responses))
+                    return ("OK", "the result " + status + " for port " + str(port) + " was as the expected " + str(responses))
                 else:
                     if status == "timeout":
                         exitstatus = timeoutstatus
@@ -166,21 +167,21 @@ async def doportexternalcallsimple(proxy: str | None, baseurl: str, accesstoken:
         return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doportexternalcall(retries: int, proxy: str | None, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> None:
+async def doportexternalcall(retries: int, proxy: typing.Optional[str], baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: typing.List[str], timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
     counter = 0
     while True:
         exitlevel, message = await doportexternalcallsimple(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port, responses, timeoutvalue, timeoutstatus)
         if (exitlevel == "OK") or (counter >= retries):
-            exitnagios(exitlevel, message)
+            return (exitlevel, message)
         else:
             counter = counter + 1
             await asyncio.sleep(5)
-    exitnagios("CRITICAL", "unexpected state")
+    return ("CRITICAL", "unexpected state")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -197,7 +198,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -212,35 +213,41 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
-
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
-
-    tcporudp = "tcp"
-
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif (args.hostname == ""):
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
     else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        if args.accesstokenfile == "":
-            accesstoken = ""
+        tcporudp = "tcp"
+
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
         else:
-            async with aiofiles.open(args.accesstokenfile, "rb") as handle:
-                content = await handle.read()
-                accesstoken = content.decode("utf-8").strip().splitlines()[0]
-        baseurl = args.baseurl
-        retries = int(args.retries)
-        proxy = None
-        await doportexternalcall(retries, proxy, baseurl, accesstoken, protocol, tcporudp, args.hostname, int(args.port), args.responses.split(","), timeoutvalue, timeoutstatus)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            if args.accesstokenfile == "":
+                accesstoken = ""
+            else:
+                async with aiofiles.open(args.accesstokenfile, "rb") as handle:
+                    content = await handle.read()
+                    accesstoken = content.decode("utf-8").strip().splitlines()[0]
+            baseurl = args.baseurl
+            retries = int(args.retries)
+            proxy = None
+            exit_status, exit_message = await doportexternalcall(retries, proxy, baseurl, accesstoken, protocol, tcporudp, args.hostname, int(args.port), args.responses.split(","), timeoutvalue, timeoutstatus)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

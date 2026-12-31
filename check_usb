@@ -49,6 +49,19 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return (exitcode, output, errors)
+
+
 def check_the_line(lineid: str, linemsg: str, device_identifiers: str, device_messages: str) -> bool:
     matching = False
     infomsg(lineid)
@@ -78,19 +91,11 @@ def check_the_line(lineid: str, linemsg: str, device_identifiers: str, device_me
     return matching
 
 
-async def is_usb_connected(device_identifiers: str, device_messages: str, device_expected: str) -> None:
+async def is_usb_connected(device_identifiers: str, device_messages: str, device_expected: str) -> tuple[str, str]:
     found = False
     try:
         cmdline = ["/usr/bin/lsusb"]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        exitcode, output, errors = await run_cmd(cmdline)
 
         founddict = {}
         if exitcode == 0:
@@ -106,9 +111,9 @@ async def is_usb_connected(device_identifiers: str, device_messages: str, device
                         else:
                             founddict[key] = 1
         else:
-            exitnagios("CRITICAL", "issue with lsusb")
+            return ("CRITICAL", "issue with lsusb")
     except Exception as e:
-        exitnagios("CRITICAL", "internal error - " + str(e))
+        return ("CRITICAL", "internal error - " + str(e))
 
     # here parse dictkey and extract range before @ and makesure it matches
     totalfound = None
@@ -126,14 +131,14 @@ async def is_usb_connected(device_identifiers: str, device_messages: str, device
                 expected_min = int(parts[0])
                 expected_max = int(parts[1])
         if (device_expected == "") or ((totalfound >= expected_min) and (totalfound <= expected_max)):
-            exitnagios("OK", "found " + str(totalfound) + " USB " + str(founddict))
+            return ("OK", "found " + str(totalfound) + " USB " + str(founddict))
         else:
-            exitnagios("CRITICAL", "cannot find the USB device, or the count of them is not matching " + str(founddict) + " - expected " + str(device_expected))
+            return ("CRITICAL", "cannot find the USB device, or the count of them is not matching " + str(founddict) + " - expected " + str(device_expected))
     except Exception as e:
         if totalfound is None:
-            exitnagios("CRITICAL", "cannot find " + device_identifiers + " " + device_messages)
+            return ("CRITICAL", "cannot find " + device_identifiers + " " + device_messages)
         else:
-            exitnagios("CRITICAL", "internal error - " + str(e))
+            return ("CRITICAL", "internal error - " + str(e))
 
 
 # -------------------------------------------------------------------------------
@@ -154,7 +159,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     setcandebug(args.debug)
 
-    await is_usb_connected(args.devices, args.messages, args.expected)
+    exit_status, exit_message = await is_usb_connected(args.devices, args.messages, args.expected)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
