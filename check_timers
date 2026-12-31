@@ -50,29 +50,26 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Check systemd timers and their associated services")
-    parser.add_argument("-t", "--timeout", type=int, default=30, help="Timeout for operations in seconds")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    args = parser.parse_args(forcedargs)
-    return args
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return returncode, stdout.decode(), stderr.decode()
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
+async def check_timers(timeout: int) -> list[str]:
+    errors = 0
 
     # Reload the systemd manager configuration
     cmdline = ["/usr/bin/systemctl", "daemon-reload"]
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            exitnagios("UNKNOWN", "Error reloading daemon: " + stderr.decode().strip())
+        returncode, stdout, stderr = await run_cmd(cmdline)
+        if returncode != 0:
+            exitnagios("UNKNOWN", "Error reloading daemon: " + stderr.strip())
     except Exception as e:
         exitnagios("UNKNOWN", "Error reloading daemon: " + str(e))
 
@@ -84,15 +81,10 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     ]
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            exitnagios("UNKNOWN", "Error listing unit files: " + stderr.decode().strip())
-        list_result = stdout.decode()
+        returncode, stdout, stderr = await run_cmd(cmdline)
+        if returncode != 0:
+            exitnagios("UNKNOWN", "Error listing unit files: " + stderr.strip())
+        list_result = stdout
     except Exception as e:
         exitnagios("UNKNOWN", "Error listing unit files: " + str(e))
 
@@ -118,21 +110,39 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         cmdline = ["/usr/bin/systemctl", "is-enabled", service]
 
         try:
-            process = await asyncio.create_subprocess_exec(
-                *cmdline,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await process.communicate()
-            if process.returncode == 0:
-                output = stdout.decode().strip()
+            returncode, stdout, stderr = await run_cmd(cmdline)
+            if returncode == 0:
+                output = stdout.strip()
                 if output == "enabled":
                     problematic_services.append(service)
+                    errors = errors + 1
         except Exception:
             # Ignore errors for individual service checks
             continue
 
-    # Output the final results based on whether any problematic services were found
+    if errors > 0:
+        infomsg("Found " + str(errors) + " problematic service(s)")
+
+    return problematic_services
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Check systemd timers and their associated services")
+    parser.add_argument("-t", "--timeout", type=int, default=30, help="Timeout for operations in seconds")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+    args = parser.parse_args(forcedargs)
+    return args
+
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    problematic_services = await check_timers(args.timeout)
+
     if problematic_services:
         result_str = " ".join(problematic_services)
         exitnagios("WARNING", "There are issues with " + result_str)
