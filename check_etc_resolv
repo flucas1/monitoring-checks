@@ -179,19 +179,21 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     setcandebug(args.debug)
 
     if not os.path.isfile(args.filepath):
-        exitnagios("UNKNOWN", args.filepath + " does not exist")
+        exit_status = "CRITICAL"
+        exit_message = args.filepath + " does not exist"
+    else:
+        errors, open_error = await check_etc_hosts(args.filepath)
 
-    errors, open_error = await check_etc_hosts(args.filepath)
+        if open_error is not None:
+            exit_status = "CRITICAL"
+            exit_message = open_error
+        elif not errors:
+            exit_status = "OK"
+            exit_message = args.filepath + " without issues"
+        else:
+            exit_status = "CRITICAL" if any(lvl == "CRITICAL" for lvl, _ in errors) else "WARNING"
+            exit_message = " ".join(msg for _, msg in errors)
 
-    if open_error is not None:
-        exitnagios("UNKNOWN", open_error)
-
-    if not errors:
-        exitnagios("OK", args.filepath + " without issues")
-
-    # Determine highest severity status
-    exit_status = "CRITICAL" if any(lvl == "CRITICAL" for lvl, _ in errors) else "WARNING"
-    exit_message = " ".join(msg for _, msg in errors)
     exitnagios(exit_status, exit_message)
 
 
