@@ -7,6 +7,7 @@ import ipaddress
 import dns.asyncresolver
 import aiofiles
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -135,7 +136,7 @@ async def testentry(ipo: ipaddress.IPv4Address | ipaddress.IPv6Address, canonica
     return result, reason
 
 
-async def dohostsfilecall() -> None:
+async def dohostsfilecall() -> tuple:
     searchlist = await extractsearchlist()
     hosts = await extracthostslist()
     infomsg(searchlist)
@@ -157,24 +158,30 @@ async def dohostsfilecall() -> None:
                 failing[key] = [value, reason]
 
     if allvalid:
-        exitnagios("OK", "the hosts file seems valid")
+        exit_status = "OK"
+        exit_message = "the hosts file seems valid"
     else:
-        exitnagios("WARNING", "some lines do not fully conform to specification or do not resolve properly " + str(failing))
+        exit_status = "WARNING"
+        exit_message = "some lines do not fully conform to specification or do not resolve properly " + str(failing)
+
+    return exit_status, exit_message
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dohostsfilecall()
+
+    exit_status, exit_message = await dohostsfilecall()
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
