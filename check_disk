@@ -1144,6 +1144,119 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return parser.parse_args()
 
 
+def _resolve_matches(config: dict) -> tuple[str | None, str | None]:
+    if not config["path_ignored"]:
+        set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
+
+    remaining = []
+    for elem in config["path_select_list"]:
+        if not elem["best_match"] and config["ignore_missing"]:
+            continue
+        if not elem["best_match"]:
+            config["path_select_list"] = []
+            return ("CRITICAL", "DISK CRITICAL: " + elem["name"] + " not found")
+        remaining.append(elem)
+    config["path_select_list"] = remaining
+    return (None, None)
+
+
+def _filter_paths(config: dict) -> tuple[str | None, str | None]:
+    filtered_paths = []
+    for path in config["path_select_list"]:
+        if not path["best_match"]:
+            continue
+
+        mount_entry = path["best_match"]
+
+        if mount_entry["me_mountdir"] in config["seen"]:
+            continue
+
+        if path["group"] is None:
+            if config["fs_exclude_list"] and any(rx.search(mount_entry["me_type"]) for rx in config["fs_exclude_list"]):
+                continue
+
+            if config["device_path_exclude_list"] and (mount_entry["me_devname"] in config["device_path_exclude_list"] or mount_entry["me_mountdir"] in config["device_path_exclude_list"]):
+                continue
+
+            if config["fs_include_list"] and not any(rx.search(mount_entry["me_type"]) for rx in config["fs_include_list"]):
+                continue
+
+            if mount_entry["me_remote"] and config["show_local_fs"]:
+                if config["stat_remote_fs"]:
+                    stat_ok, stat_err = stat_path(path, config["ignore_missing"])
+                    if not stat_ok and stat_err is not None:
+                        return ("CRITICAL", stat_err)
+                continue
+
+            stat_ok, stat_err = stat_path(path, config["ignore_missing"])
+            if not stat_ok:
+                if stat_err is not None:
+                    return ("CRITICAL", stat_err)
+                continue
+
+        config["seen"].add(mount_entry["me_mountdir"])
+        filtered_paths.append(path)
+    config["path_select_list"] = filtered_paths
+    return (None, None)
+
+
+def _measure_paths(config: dict) -> None:
+    measured_paths = []
+    for filesystem in config["path_select_list"]:
+        mount_entry = filesystem["best_match"]
+        try:
+            st = os.statvfs(mount_entry["me_mountdir"])
+        except OSError:
+            continue
+
+        if st.f_blocks != 0 and mount_entry["me_mountdir"] != "none":
+            filesystem = get_path_stats(filesystem, st, config["freespace_ignore_reserved"])
+            blocksize = st.f_frsize if st.f_frsize else st.f_bsize
+            infomsg("For " + mount_entry["me_mountdir"] + ", used_units=" + str(filesystem["used_bytes"]) + " free_units=" + str(filesystem["free_bytes"]) + " total_units=" + str(filesystem["total_bytes"]) + " fsp.fsu_blocksize=" + str(blocksize))
+            measured_paths.append(filesystem)
+    config["path_select_list"] = measured_paths
+
+
+def _build_measurements(config: dict) -> list:
+    for filesystem in config["path_select_list"]:
+        assert filesystem["best_match"] is not None
+
+    measurements = []
+    group_units = {}
+    for filesystem in config["path_select_list"]:
+        assert filesystem["best_match"] is not None
+
+        if filesystem["group"] is None:
+            unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
+            measurements.append(unit)
+        else:
+            grp_name = filesystem["group"]
+            if grp_name not in group_units:
+                unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
+                unit["name"] = grp_name
+                group_units[grp_name] = unit
+                measurements.append(unit)
+            else:
+                group_units[grp_name] = add_filesystem_to_measurement_unit(group_units[grp_name], filesystem)
+    return measurements
+
+
+def _evaluate_measurements(config: dict, overall: dict, measurements: list) -> tuple[str, str]:
+    if measurements:
+        for unit in measurements:
+            unit_sc = evaluate_filesystem(unit, config["display_inodes_perfdata"], config["display_unit"])
+            overall["subchecks"].append(unit_sc)
+    else:
+        none_sc = create_subcheck(output="No filesystems were found for the provided parameters")
+        if config["ignore_missing"]:
+            none_sc["state"] = STATE_OK
+        else:
+            none_sc["state"] = STATE_UNKNOWN
+        overall["subchecks"].append(none_sc)
+
+    return build_nagios_output(overall)
+
+
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     global level_of_detail
 
@@ -1167,25 +1280,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             if config["erronly"]:
                 level_of_detail = MP_DETAIL_NON_OK_ONLY
 
-            if not config["path_ignored"]:
-                set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
-
-            # Error if no match found for specified paths
-            remaining = []
-            for elem in config["path_select_list"]:
-                if not elem["best_match"] and config["ignore_missing"]:
-                    continue
-                if not elem["best_match"]:
-                    exit_status = "CRITICAL"
-                    exit_message = "DISK CRITICAL: " + elem["name"] + " not found"
-                    break
-                remaining.append(elem)
-            if exit_status == "CRITICAL":
-                config["path_select_list"] = []
+            err_status, err_msg = _resolve_matches(config)
+            if err_status is not None:
+                exit_status = err_status
+                exit_message = err_msg
             else:
-                config["path_select_list"] = remaining
-
-            if exit_status != "CRITICAL":
                 overall = create_check(ok_summary="Filesystem checks succeeded")
 
                 if len(config["path_select_list"]) == 0:
@@ -1198,101 +1297,14 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
                     overall["subchecks"].append(none_sc)
                     exit_status, exit_message = build_nagios_output(overall)
                 else:
-                    # Filter list first
-                    filtered_paths = []
-                    for path in config["path_select_list"]:
-                        if not path["best_match"]:
-                            continue
-
-                        mount_entry = path["best_match"]
-
-                        if mount_entry["me_mountdir"] in config["seen"]:
-                            continue
-
-                        if path["group"] is None:
-                            if config["fs_exclude_list"] and any(rx.search(mount_entry["me_type"]) for rx in config["fs_exclude_list"]):
-                                continue
-
-                            if config["device_path_exclude_list"] and (mount_entry["me_devname"] in config["device_path_exclude_list"] or mount_entry["me_mountdir"] in config["device_path_exclude_list"]):
-                                continue
-
-                            if config["fs_include_list"] and not any(rx.search(mount_entry["me_type"]) for rx in config["fs_include_list"]):
-                                continue
-
-                            if mount_entry["me_remote"] and config["show_local_fs"]:
-                                if config["stat_remote_fs"]:
-                                    stat_ok, stat_err = stat_path(path, config["ignore_missing"])
-                                    if not stat_ok and stat_err is not None:
-                                        exit_status = "CRITICAL"
-                                        exit_message = stat_err
-                                        break
-                                continue
-
-                            stat_ok, stat_err = stat_path(path, config["ignore_missing"])
-                            if not stat_ok:
-                                if stat_err is not None:
-                                    exit_status = "CRITICAL"
-                                    exit_message = stat_err
-                                    break
-                                continue
-
-                        config["seen"].add(mount_entry["me_mountdir"])
-                        filtered_paths.append(path)
-                    config["path_select_list"] = filtered_paths
-
-                    if exit_status != "CRITICAL":
-                        # Get actual measurements
-                        measured_paths = []
-                        for filesystem in config["path_select_list"]:
-                            mount_entry = filesystem["best_match"]
-                            try:
-                                st = os.statvfs(mount_entry["me_mountdir"])
-                            except OSError:
-                                continue
-
-                            if st.f_blocks != 0 and mount_entry["me_mountdir"] != "none":
-                                filesystem = get_path_stats(filesystem, st, config["freespace_ignore_reserved"])
-                                blocksize = st.f_frsize if st.f_frsize else st.f_bsize
-                                infomsg("For " + mount_entry["me_mountdir"] + ", used_units=" + str(filesystem["used_bytes"]) + " free_units=" + str(filesystem["free_bytes"]) + " total_units=" + str(filesystem["total_bytes"]) + " fsp.fsu_blocksize=" + str(blocksize))
-                                measured_paths.append(filesystem)
-                        config["path_select_list"] = measured_paths
-
-                        for filesystem in config["path_select_list"]:
-                            assert filesystem["best_match"] is not None
-
-                        # Create measuring units, handling groups
-                        measurements = []
-                        group_units = {}
-                        for filesystem in config["path_select_list"]:
-                            assert filesystem["best_match"] is not None
-
-                            if filesystem["group"] is None:
-                                unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
-                                measurements.append(unit)
-                            else:
-                                grp_name = filesystem["group"]
-                                if grp_name not in group_units:
-                                    unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
-                                    unit["name"] = grp_name
-                                    group_units[grp_name] = unit
-                                    measurements.append(unit)
-                                else:
-                                    group_units[grp_name] = add_filesystem_to_measurement_unit(group_units[grp_name], filesystem)
-
-                        # Process every unit in list
-                        if measurements:
-                            for unit in measurements:
-                                unit_sc = evaluate_filesystem(unit, config["display_inodes_perfdata"], config["display_unit"])
-                                overall["subchecks"].append(unit_sc)
-                        else:
-                            none_sc = create_subcheck(output="No filesystems were found for the provided parameters")
-                            if config["ignore_missing"]:
-                                none_sc["state"] = STATE_OK
-                            else:
-                                none_sc["state"] = STATE_UNKNOWN
-                            overall["subchecks"].append(none_sc)
-
-                        exit_status, exit_message = build_nagios_output(overall)
+                    err_status, err_msg = _filter_paths(config)
+                    if err_status is not None:
+                        exit_status = err_status
+                        exit_message = err_msg
+                    else:
+                        _measure_paths(config)
+                        measurements = _build_measurements(config)
+                        exit_status, exit_message = _evaluate_measurements(config, overall, measurements)
 
     except TimeoutError as e:
         exit_status = "CRITICAL"
