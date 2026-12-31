@@ -42,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -198,28 +198,33 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
 
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
-
-    if (args.login == ""):
-        exitnagios("CRITICAL", "login not defined")
-
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
+    if exclist > 1:
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+    elif exclist < 1:
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif args.hostname == "":
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
+    elif args.login == "":
+        exit_status = "CRITICAL"
+        exit_message = "login not defined"
     else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exit_status, exit_message = await dokubernetesdnscheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.key, args.login, args.autoaccept)
-        exitnagios(exit_status, exit_message)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            exit_status, exit_message = await dokubernetesdnscheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.key, args.login, args.autoaccept)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

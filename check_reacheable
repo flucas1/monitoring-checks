@@ -182,8 +182,8 @@ async def dopingtestmulti(protocol: str, interface: str, packets: int, timeoutva
 
     tasks = []
     for hostsingle in hosts:
-        for protocol in protocolslist:
-            task = dopingtestsingle(protocol, interface, packets, timeoutvalue, hostsingle, warningms, warningpercent, criticalms, criticalpercent)
+        for protocolelem in protocolslist:
+            task = dopingtestsingle(protocolelem, interface, packets, timeoutvalue, hostsingle, warningms, warningpercent, criticalms, criticalpercent)
             tasks.append(task)
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -272,29 +272,35 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
     if not args.hostname:
-        exitnagios("CRITICAL", "hostname not defined")
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
 
-    timeoutparts = args.timeout.split(":")
-    timeoutvalue = int(timeoutparts[0])
-    timeoutstatus = "CRITICAL"
-    if len(timeoutparts) > 1:
-        timeoutstatus = timeoutparts[1]
+    if exit_status == "UNKNOWN":
+        timeoutparts = args.timeout.split(":")
+        timeoutvalue = int(timeoutparts[0])
+        timeoutstatus = "CRITICAL"
+        if len(timeoutparts) > 1:
+            timeoutstatus = timeoutparts[1]
 
-    warningparts = args.warning.split(",")
-    warningms = int(float(warningparts[0]))
-    warningpercent = int(float(warningparts[1].replace("%", "")))
-    criticalparts = args.critical.split(",")
-    criticalms = int(float(criticalparts[0]))
-    criticalpercent = int(float(criticalparts[1].replace("%", "")))
-    retries = int(args.retries)
+        warningparts = args.warning.split(",")
+        warningms = int(float(warningparts[0]))
+        warningpercent = int(float(warningparts[1].replace("%", "")))
+        criticalparts = args.critical.split(",")
+        criticalms = int(float(criticalparts[0]))
+        criticalpercent = int(float(criticalparts[1].replace("%", "")))
+        retries = int(args.retries)
 
-    exit_status, exit_message = await dopingtestretry(retries, protocol, args.interface, args.packets, timeoutvalue, timeoutstatus, args.hostname, args.minimum, warningms, warningpercent, criticalms, criticalpercent)
+        exit_status, exit_message = await dopingtestretry(retries, protocol, args.interface, args.packets, timeoutvalue, timeoutstatus, args.hostname, args.minimum, warningms, warningpercent, criticalms, criticalpercent)
+
     exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
