@@ -6,6 +6,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import aiofiles
 import selenium
 import selenium.webdriver
@@ -49,9 +50,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -99,14 +100,14 @@ async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
 
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, 80), timeout=timeoutvalue)
         writer.close()
         await writer.wait_closed()
     except (OSError, asyncio.TimeoutError):
-        exitnagios(timeoutstatus, "Cannot reach target IP on port 80 " + ip)
+        return (timeoutstatus, "Cannot reach target IP on port 80 " + ip)
 
     driver = await generatedriver(proxy)
 
@@ -130,7 +131,7 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
 
         elemusername = driver.find_element(by=selenium.webdriver.common.by.By.NAME, value="login_username")
         if elemusername is None:
-            exitnagios("CRITICAL", "could not locate the elemusername input")
+            return ("CRITICAL", "could not locate the elemusername input")
         else:
             infomsg(elemusername.get_attribute("outerHTML"))
             action.move_to_element(elemusername).perform()
@@ -140,7 +141,7 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
 
         elempassword = driver.find_element(by=selenium.webdriver.common.by.By.NAME, value="login_passwd")
         if elempassword is None:
-            exitnagios("CRITICAL", "could not locate the elempassword input")
+            return ("CRITICAL", "could not locate the elempassword input")
         else:
             infomsg(elempassword.get_attribute("outerHTML"))
             action.move_to_element(elempassword).perform()
@@ -160,7 +161,7 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
             except Exception:
                 pass
         if login is None:
-            exitnagios("CRITICAL", "could not locate the login button")
+            return ("CRITICAL", "could not locate the login button")
         else:
             infomsg(login.get_attribute("outerHTML"))
             action.move_to_element(login).perform()
@@ -170,7 +171,7 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
         await asyncio.sleep(5)
         await wait_page_loaded(driver)
     except Exception as e:
-        exitnagios("UNKNOWN", str(e))
+        return ("UNKNOWN", str(e))
 
     # end login
 
@@ -181,7 +182,7 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
     if current_url in ["http://" + ip + "/GameDashboard.asp", "http://" + ip + "/index.asp"]:
         infomsg("Logged In")
     else:
-        exitnagios("CRITICAL", "error during log in --- arrived unexpectedly to " + current_url)
+        return ("CRITICAL", "error during log in --- arrived unexpectedly to " + current_url)
 
     # end check login
 
@@ -216,22 +217,22 @@ async def do_is_newest(proxy: str, username: str, password: str, ip: str, timeou
         wait.until(selenium.webdriver.support.expected_conditions.visibility_of_element_located((selenium.webdriver.common.by.By.ID, "checkNewFW")))
         infomsg("check button found")
     except Exception:
-        exitnagios("WARNING", "issue detecting the update status")
+        return ("WARNING", "issue detecting the update status")
 
     available = driver.find_element(by=selenium.webdriver.common.by.By.ID, value="checkNewFW")
     infomsg(available.get_attribute("outerHTML"))
     elements = available.find_elements(by=selenium.webdriver.common.by.By.CSS_SELECTOR, value="*")
     if not elements:
-        exitnagios("CRITICAL", "could not extract firmware update status text")
+        return ("CRITICAL", "could not extract firmware update status text")
     target = elements[0].get_attribute("innerHTML").strip()
     infomsg(target)
 
     # end check upgrade
 
     if target == "The router's current firmware is the latest version.":
-        exitnagios("OK", "there are no firmware updates")
+        return ("OK", "there are no firmware updates")
     else:
-        exitnagios("CRITICAL", "there is a new firmware " + target + " and the current one is " + actual)
+        return ("CRITICAL", "there is a new firmware " + target + " and the current one is " + actual)
 
 
 async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
@@ -251,7 +252,7 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -265,9 +266,13 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "UNKNOWN"
+    exit_message = "unexpected error"
+    done = False
 
     protocol = None
     exclist = 0
@@ -281,38 +286,53 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+        done = True
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+        done = True
 
-    if args.filecred == "":
-        exitnagios("CRITICAL", "filecred is not specified")
-    else:
-        async with aiofiles.open(args.filecred, mode="rb") as f:
-            filecontents = await f.read()
-        filecontentslines = filecontents.decode("utf-8").splitlines()
-        username = filecontentslines[0]
-        password = filecontentslines[1]
+    if not done:
+        if args.filecred == "":
+            exit_status = "CRITICAL"
+            exit_message = "filecred is not specified"
+            done = True
+        else:
+            async with aiofiles.open(args.filecred, mode="rb") as f:
+                filecontents = await f.read()
+            filecontentslines = filecontents.decode("utf-8").splitlines()
+            username = filecontentslines[0]
+            password = filecontentslines[1]
 
-    if args.hostname is None or args.hostname == "":
-        exitnagios("CRITICAL", "please specify a target hostname")
+    if not done:
+        if args.hostname is None or args.hostname == "":
+            exit_status = "CRITICAL"
+            exit_message = "please specify a target hostname"
+            done = True
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        try:
-            address = await resolve_hostname_to_ip(args.hostname, protocol)
-            infomsg("The target ip is: " + address)
-            proxy = args.proxy
-            await do_is_newest(proxy, username, password, address, timeoutvalue, timeoutstatus)
-        except Exception as e:
-            exitnagios("UNKNOWN", str(e))
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    if not done:
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            try:
+                address = await resolve_hostname_to_ip(args.hostname, protocol)
+                infomsg("The target ip is: " + address)
+                proxy = args.proxy
+                exit_status, exit_message = await do_is_newest(proxy, username, password, address, timeoutvalue, timeoutstatus)
+            except Exception as e:
+                exit_status = "UNKNOWN"
+                exit_message = str(e)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
