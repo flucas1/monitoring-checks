@@ -4,6 +4,7 @@
 import sys
 import asyncio
 import argparse
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -11,22 +12,22 @@ import argparse
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -40,30 +41,49 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def doretrycall(cmdline):
+def mapexitcodetostatus(exitcode: int) -> str:
+    if exitcode == 0:
+        status = "OK"
+    elif exitcode == 1:
+        status = "WARNING"
+    elif exitcode == 2:
+        status = "CRITICAL"
+    elif exitcode == 3:
+        status = "UNKNOWN"
+    else:
+        status = "UNKNOWN"
+    return status
+
+
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return exitcode, output, errors
+
+
+async def doretrycall(cmdline: list[str]) -> int:
     counter = 0
     retries = 3
     while True:
         counter = counter + 1
         infomsg(str(cmdline))
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        exitcode, output, errors = await run_cmd(cmdline)
         if exitcode == 0:
             if output != "":
                 infomsg(output)
@@ -83,7 +103,7 @@ async def doretrycall(cmdline):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Retry a command multiple times")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("cmdline", nargs=argparse.REMAINDER, help="Command and arguments to execute")
@@ -93,16 +113,19 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     cmdline = args.cmdline
     result = await doretrycall(cmdline)
     if result == 0:
-        exitnagios("OK", "Command succeeded after " + str(cmdline))
+        exit_status = "OK"
+        exit_message = "Command succeeded after " + str(cmdline)
     else:
-        exitnagios("CRITICAL", "Command failed with exit code " + str(result))
+        exit_status = mapexitcodetostatus(result)
+        exit_message = "Command returned exit code " + str(result)
+    exitnagios(exit_status=exit_status, exit_message=exit_message)
 
 
 # -------------------------------------------------------------------------------

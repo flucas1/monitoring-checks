@@ -4,6 +4,7 @@
 import argparse
 import sys
 import time
+import typing
 import netifaces
 import asyncio
 import selenium
@@ -47,12 +48,26 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-async def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
+
 # -------------------------------------------------------------------------------
+
+
+async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return output, errors, exitcode
 
 
 async def generatedriver(proxy: str) -> selenium.webdriver.Chrome:
@@ -103,15 +118,7 @@ async def findswitchesininterface(interface: str, model: str) -> list:
     for index in range(2):
         infomsg("interface " + interface + " - iteration " + str(index))
         cmdline = ["/etc/nagios/scripts/prosafe/psl-cli.py", "--interface", interface, "discover"]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        output, errors, exitcode = await run_cmd(cmdline)
         if errors != "":
             infomsg("stderr: " + errors)
         if exitcode == 0:
@@ -156,15 +163,7 @@ async def queryversion(interface: str, mac: str, strict: bool) -> str | None:
         maxversions = 2
     for index in range(maxversions):
         cmdline = ["/etc/nagios/scripts/prosafe/psl-cli.py", "--interface", interface, "query", "--mac", mac, "firmwarever"]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        output, errors, exitcode = await run_cmd(cmdline)
         if errors != "":
             infomsg("stderr: " + errors)
         if exitcode == 0:
@@ -194,7 +193,7 @@ async def getversions(switches: dict, strict: bool) -> dict:
     return results
 
 
-async def doprosafecall(model: str, expected: str, strict: bool) -> None:
+async def doprosafecall(model: str, expected: str, strict: bool) -> tuple[str, str]:
     switches = await findallswitches(model)
     infomsg(str(switches))
     versions = await getversions(switches, strict)
@@ -210,9 +209,13 @@ async def doprosafecall(model: str, expected: str, strict: bool) -> None:
             failures[key] = value
 
     if len(failures) == 0:
-        await exitnagios("OK", "all switches found are OK - valid " + str(valid) + " | found=" + str(len(versions)) + " failures=" + str(len(failures)) + " valid=" + str(len(valid)) + " version=" + expected)
+        exit_status = "OK"
+        exit_message = "all switches found are OK - valid " + str(valid) + " | found=" + str(len(versions)) + " failures=" + str(len(failures)) + " valid=" + str(len(valid)) + " version=" + expected
     else:
-        await exitnagios("WARNING", "some switches are not as expected - failures " + str(failures) + " - valid " + str(valid) + " | found=" + str(len(versions)) + " failures=" + str(len(failures)) + " valid=" + str(len(valid)) + " version=" + expected)
+        exit_status = "WARNING"
+        exit_message = "some switches are not as expected - failures " + str(failures) + " - valid " + str(valid) + " | found=" + str(len(versions)) + " failures=" + str(len(failures)) + " valid=" + str(len(valid)) + " version=" + expected
+
+    return exit_status, exit_message
 
 
 async def getexpected(proxy: str, model: str) -> str:
@@ -257,7 +260,7 @@ async def getexpected(proxy: str, model: str) -> str:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--model", dest="model", default="", help="netgear prosafe model to check")
     parser.add_argument("-e", "--expected", dest="expected", default="auto", help="expected firmware version")
@@ -269,7 +272,7 @@ def parse_args(forcedargs: list | None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
@@ -283,7 +286,9 @@ async def main(forcedargs: list | None) -> None:
     else:
         expected = args.expected
 
-    await doprosafecall(model, expected, strict)
+    exit_status, exit_message = await doprosafecall(model, expected, strict)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
