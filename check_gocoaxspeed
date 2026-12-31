@@ -7,6 +7,7 @@ import time
 import socket
 import asyncio
 import aiofiles
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -48,9 +49,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -111,13 +112,15 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         family = socket.AF_INET6
     try:
         result = socket.getaddrinfo(hostname, None, family=family)
-        targetip = result[0][4][0]
+        first_entry = result[0]
+        family_val, socktype, proto, canonname, sockaddr = first_entry
+        targetip, *rest = sockaddr
         return targetip
     except Exception:
         return ""
 
 
-async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: str, warning: str, critical: str, hostname: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: str, warning: str, critical: str, hostname: str, timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
     driver = None
     ip = None
 
@@ -132,7 +135,7 @@ async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: 
             raise Exception("Cannot reach target IP on port 80 " + ip)
 
     except Exception as e:
-        exitnagios(timeoutstatus, str(e))
+        return (timeoutstatus, str(e))
 
     if ip is not None:
         try:
@@ -140,9 +143,9 @@ async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: 
 
             wait = selenium.webdriver.support.ui.WebDriverWait(driver, 20)
         except Exception as e:
-            exitnagios("CRITICAL", str(e))
+            return ("CRITICAL", str(e))
     else:
-        exitnagios("CRITICAL", "The hostname " + hostname + " was not resolved")
+        return ("CRITICAL", "The hostname " + hostname + " was not resolved")
 
     if driver is not None:
         try:
@@ -195,7 +198,7 @@ async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: 
                 for item in values:
                     try:
                         parsed = float(item)
-                    except:
+                    except Exception:
                         parsed = 0
                     total = total + parsed
                 infomsg("total " + str(total))
@@ -203,24 +206,24 @@ async def dogocoaxspeedcall(protocol: str, proxy: str, username: str, password: 
                 speed = round(average)
 
             if (critical != "") and (speed < float(critical)):
-                exitnagios("CRITICAL", "the speed is less than " + str(critical) + " - currently " + str(speed) + " | speed=" + str(speed))
+                return ("CRITICAL", "the speed is less than " + str(critical) + " - currently " + str(speed) + " | speed=" + str(speed))
             elif (warning != "") and (speed < float(warning)):
-                exitnagios("WARNING", "the speed is less than " + str(warning) + " - currently " + str(speed) + " | speed=" + str(speed))
+                return ("WARNING", "the speed is less than " + str(warning) + " - currently " + str(speed) + " | speed=" + str(speed))
             else:
-                exitnagios("OK", "The speed is " + str(speed) + " | speed=" + str(speed))
+                return ("OK", "The speed is " + str(speed) + " | speed=" + str(speed))
 
         except Exception as e:
-            exitnagios("CRITICAL", str(e))
+            return ("CRITICAL", str(e))
         finally:
             driver.quit()
     else:
-        exitnagios("CRITICAL", "the driver was not initialized")
+        return ("CRITICAL", "the driver was not initialized")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -236,7 +239,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -279,7 +282,8 @@ async def main(forcedargs: list = None) -> None:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
         proxy = args.proxy
-        await dogocoaxspeedcall(protocol, proxy, username, password, args.warning, args.critical, args.hostname, timeoutvalue, timeoutstatus)
+        exit_status, exit_message = await dogocoaxspeedcall(protocol, proxy, username, password, args.warning, args.critical, args.hostname, timeoutvalue, timeoutstatus)
+        exitnagios(exit_status, exit_message)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 

@@ -4,6 +4,7 @@
 import sys
 import asyncio
 import argparse
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,16 +41,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, str, str]:
+async def run_cmd(cmdline: typing.List[str], timeout: typing.Optional[int] = None) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -79,7 +80,7 @@ async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, 
     return (exitcode, output, errors)
 
 
-async def dotest(host: str, multiargs: list[str], multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: int | None, childtimeoutstatus: str | None) -> tuple[int, str, str]:
+async def dotest(host: str, multiargs: typing.List[str], multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: typing.Optional[int], childtimeoutstatus: typing.Optional[str]) -> typing.Tuple[int, str, str]:
     try:
         infomsg(str(childtimeoutvalue))
         infomsg(str(childtimeoutstatus))
@@ -111,7 +112,7 @@ def build_final_message(host: str, output: str, errors: str) -> str:
     return finalmsg
 
 
-async def domultiaddrcall(multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: int | None, childtimeoutstatus: str | None, allhosts: list[str], multiargs: list[str]) -> None:
+async def domultiaddrcall(multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: typing.Optional[int], childtimeoutstatus: typing.Optional[str], allhosts: typing.List[str], multiargs: typing.List[str]) -> typing.Tuple[str, str]:
     tasks = []
     mappings = {}
     for host in allhosts:
@@ -129,30 +130,30 @@ async def domultiaddrcall(multitimeoutvalue: int, multitimeoutstatus: str, child
         infomsg(str(exitcode) + "\n" + output + "\n" + errors)
         if exitcode == 0:
             finalmsg = build_final_message(mappings[task], output, errors)
-            exitnagios("OK", finalmsg)
+            return ("OK", finalmsg)
 
     # If no OK, check for CRITICAL
     for i, task in enumerate(tasks):
         (exitcode, output, errors) = results[i]
         if exitcode == 2:
             finalmsg = build_final_message(mappings[task], output, errors)
-            exitnagios("CRITICAL", finalmsg)
+            return ("CRITICAL", finalmsg)
 
     # Then WARNING
     for i, task in enumerate(tasks):
         (exitcode, output, errors) = results[i]
         if exitcode == 1:
             finalmsg = build_final_message(mappings[task], output, errors)
-            exitnagios("WARNING", finalmsg)
+            return ("WARNING", finalmsg)
 
     # Check for UNKNOWN
     for i, task in enumerate(tasks):
         (exitcode, output, errors) = results[i]
         if exitcode == 3:
             finalmsg = build_final_message(mappings[task], output, errors)
-            exitnagios(childtimeoutstatus, finalmsg)
+            return (childtimeoutstatus, finalmsg)
 
-    exitnagios(multitimeoutstatus, "no results obtained for any alternative")
+    return (multitimeoutstatus, "no results obtained for any alternative")
 
 
 # -------------------------------------------------------------------------------
@@ -224,7 +225,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     infomsg("allhosts: " + str(allhosts))
     infomsg("multiargs: " + str(multiargs))
 
-    await domultiaddrcall(multitimeoutvalue, multitimeoutstatus, childtimeoutvalue, childtimeoutstatus, allhosts, multiargs)
+    exit_status, exit_message = await domultiaddrcall(multitimeoutvalue, multitimeoutstatus, childtimeoutvalue, childtimeoutstatus, allhosts, multiargs)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
