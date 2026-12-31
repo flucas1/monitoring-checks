@@ -178,9 +178,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = "OK"
-    exit_message = ""
-
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -192,15 +189,14 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    errors = 0
-    if errors == 0:
+    else:
         url = "http://" + str(args.hostaddress) + ":" + str(args.port) + "/xml/v3/server"
 
         TIMEOUT = 20

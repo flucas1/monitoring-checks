@@ -120,9 +120,7 @@ async def checkcameravalid(camerapath: str, entry: str) -> bool:
         im = PIL.Image.open(io.BytesIO(imagedata))
         pixel = im.getpixel((2, 2))
         infomsg("pixel " + str(pixel))
-        red = pixel[0]
-        green = pixel[1]
-        blue = pixel[2]
+        red, green, blue = pixel
         result = checkcolorframegreen([str(red), str(green), str(blue)])
 
     return result
