@@ -51,6 +51,10 @@ def exitnagios(status: str, message: str) -> None:
     sys.exit(exitcode)
 
 
+class DiskTimeoutError(Exception):
+    pass
+
+
 # -------------------------------------------------------------------------------
 
 
@@ -339,7 +343,7 @@ def get_overall_check_state(check: dict) -> int:
     return overall
 
 
-def mp_exit(overall: dict) -> None:
+def build_nagios_output(overall: dict) -> tuple[str, str]:
     state = get_overall_check_state(overall)
     state_names = {
         STATE_OK: "OK",
@@ -370,11 +374,9 @@ def mp_exit(overall: dict) -> None:
     lines = [header] + summaries[1:]
     body = "\n".join(lines)
     if perf_text:
-        exitnagios(state_str, body + " | " + perf_text)
-        # exitnagios(state_str, detail_text + " | " + perf_text)
+        return (state_str, body + " | " + perf_text)
     else:
-        exitnagios(state_str, body)
-        # exitnagios(state_str, detail_text)
+        return (state_str, body)
 
 
 def create_mount_entry(me_devname: str, me_mountdir: str, me_type: str, me_dummy: bool = False, me_remote: bool = False) -> dict:
@@ -600,16 +602,16 @@ def set_all_thresholds(path: dict, warn_freespace_units: str | None, crit_freesp
             set_crit_threshold(path["freeinodes_percent"], rng)
 
 
-def stat_path(parameters: dict, ignore_missing: bool) -> bool:
+def stat_path(parameters: dict, ignore_missing: bool) -> tuple[bool, str | None]:
     infomsg("calling stat on " + parameters["name"])
     try:
         os.stat(parameters["name"])
     except OSError as e:
         infomsg("stat failed on " + parameters["name"])
         if ignore_missing:
-            return False
-        exitnagios("CRITICAL", "DISK CRITICAL - " + parameters["name"] + " is not accessible: " + os.strerror(e.errno))
-    return True
+            return (False, None)
+        return (False, "DISK CRITICAL - " + parameters["name"] + " is not accessible: " + os.strerror(e.errno))
+    return (True, None)
 
 
 def get_path_stats(parameters: dict, st: os.statvfs_result, freespace_ignore_reserved: bool) -> dict:
@@ -811,7 +813,7 @@ def evaluate_filesystem(measurement_unit: dict, display_inodes_perfdata: bool, u
     return result
 
 
-def build_config(args: argparse.Namespace, mount_list: list | None = None) -> dict:
+def build_config(args: argparse.Namespace, mount_list: list | None = None) -> tuple[dict | None, str | None, str | None]:
     config = create_check_disk_config()
     if mount_list is not None:
         config["mount_list"] = mount_list
@@ -830,7 +832,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
 
     if args.warning:
         if not is_percentage_expression(args.warning) and not is_numeric(args.warning):
-            exitnagios("UNKNOWN", "Argument for --warning invalid or missing: " + args.warning)
+            return (None, "UNKNOWN", "Argument for --warning invalid or missing: " + args.warning)
         if "%" in args.warning:
             cleaned = args.warning.replace("%", "")
             warn_freespace_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
@@ -839,7 +841,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
 
     if args.critical:
         if not is_percentage_expression(args.critical) and not is_numeric(args.critical):
-            exitnagios("UNKNOWN", "Argument for --critical invalid or missing: " + args.critical)
+            return (None, "UNKNOWN", "Argument for --critical invalid or missing: " + args.critical)
         if "%" in args.critical:
             cleaned = args.critical.replace("%", "")
             crit_freespace_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
@@ -848,13 +850,13 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
 
     if args.iwarning:
         if not is_percentage_expression(args.iwarning) and not is_numeric(args.iwarning):
-            exitnagios("UNKNOWN", "Argument for --iwarning invalid or missing: " + args.iwarning)
+            return (None, "UNKNOWN", "Argument for --iwarning invalid or missing: " + args.iwarning)
         cleaned = args.iwarning.replace("%", "")
         warn_freeinodes_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
 
     if args.icritical:
         if not is_percentage_expression(args.icritical) and not is_numeric(args.icritical):
-            exitnagios("UNKNOWN", "Argument for --icritical invalid or missing: " + args.icritical)
+            return (None, "UNKNOWN", "Argument for --icritical invalid or missing: " + args.icritical)
         cleaned = args.icritical.replace("%", "")
         crit_freeinodes_percent = cleaned if cleaned.startswith("@") else "@" + cleaned
 
@@ -864,7 +866,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
         elif args.units in UNIT_MAP:
             unit = UNIT_MAP[args.units]
         else:
-            exitnagios("UNKNOWN", "unit type " + args.units + " not known")
+            return (None, "UNKNOWN", "unit type " + args.units + " not known")
     elif args.kilobytes:
         unit = KIBIBYTES_FACTOR
     elif args.megabytes:
@@ -876,7 +878,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
         elif args.display_unit in UNIT_MAP:
             config["display_unit"] = UNIT_MAP[args.display_unit]
         else:
-            exitnagios("UNKNOWN", "unit type " + args.display_unit + " not known")
+            return (None, "UNKNOWN", "unit type " + args.display_unit + " not known")
 
     if args.stat_remote_fs:
         config["stat_remote_fs"] = True
@@ -891,7 +893,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
 
     if args.path:
         if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
-            exitnagios("UNKNOWN", "DISK UNKNOWN: Must set a threshold value before using -p")
+            return (None, "UNKNOWN", "DISK UNKNOWN: Must set a threshold value before using -p")
         for p in args.path:
             search_entry = find_path_elem(config["path_select_list"], p)
             if search_entry is None:
@@ -918,14 +920,14 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
             try:
                 config["fs_exclude_list"].append(re.compile(x))
             except re.error as e:
-                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                return (None, "UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
 
     if args.include_type:
         for n in args.include_type:
             try:
                 config["fs_include_list"].append(re.compile(n))
             except re.error as e:
-                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                return (None, "UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
 
     if args.quiet or args.errors_only:
         config["erronly"] = True
@@ -947,13 +949,13 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
                 pattern_specs.extend((p, 0) for p in args.ereg_path)
 
         if not (warn_freespace_units or crit_freespace_units or warn_freespace_percent or crit_freespace_percent or warn_freeinodes_percent or crit_freeinodes_percent):
-            exitnagios("UNKNOWN", "DISK UNKNOWN: Must set a threshold value before using -r/-R/-A (--ereg-path/--eregi-path/--all)")
+            return (None, "UNKNOWN", "DISK UNKNOWN: Must set a threshold value before using -r/-R/-A (--ereg-path/--eregi-path/--all)")
 
         for optarg, flags in pattern_specs:
             try:
                 regex = re.compile(optarg, flags)
             except re.error as e:
-                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                return (None, "UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
 
             found = False
             for me in config["mount_list"]:
@@ -979,13 +981,13 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
                 if config["ignore_missing"]:
                     config["path_ignored"] = True
                 else:
-                    exitnagios("UNKNOWN", "DISK UNKNOWN: Regular expression did not match any path or disk - " + optarg)
+                    return (None, "UNKNOWN", "DISK UNKNOWN: Regular expression did not match any path or disk - " + optarg)
 
         path_selected = True
 
     if args.ignore_ereg_path or args.ignore_eregi_path:
         if not path_selected:
-            exitnagios("UNKNOWN", "DISK UNKNOWN: Paths need to be selected before using -i/-I. Use -A to select all paths explicitly")
+            return (None, "UNKNOWN", "DISK UNKNOWN: Paths need to be selected before using -i/-I. Use -A to select all paths explicitly")
         set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
         ignore_specs = []
         if args.ignore_ereg_path:
@@ -996,7 +998,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
             try:
                 regex = re.compile(pattern_str, flags)
             except re.error as e:
-                exitnagios("UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
+                return (None, "UNKNOWN", "DISK UNKNOWN: Could not compile regular expression - " + str(e))
             filtered = []
             for elem in config["path_select_list"]:
                 if elem["best_match"] and regex_match_mount_entry(elem["best_match"], regex):
@@ -1040,7 +1042,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
         infomsg("Got a positional warn threshold: " + str(args.warn_percent))
         tmp_range = parse_range_string(str(args.warn_percent))
         if tmp_range is None:
-            exitnagios("UNKNOWN", "failed to parse warning threshold")
+            return (None, "UNKNOWN", "failed to parse warning threshold")
         warn_freespace_percent = range_to_string(tmp_range)
         infomsg("Positional warning threshold transformed to: " + warn_freespace_percent)
 
@@ -1048,7 +1050,7 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
         infomsg("Got a positional crit threshold: " + str(args.crit_percent))
         tmp_range = parse_range_string(str(args.crit_percent))
         if tmp_range is None:
-            exitnagios("UNKNOWN", "failed to parse critical threshold")
+            return (None, "UNKNOWN", "failed to parse critical threshold")
         crit_freespace_percent = range_to_string(tmp_range)
         infomsg("Positional critical threshold transformed to: " + crit_freespace_percent)
 
@@ -1093,11 +1095,11 @@ def build_config(args: argparse.Namespace, mount_list: list | None = None) -> di
         if tmp["freespace_units"]["warning_is_set"]:
             tmp["freespace_units"]["warning"] = multiply_range(tmp["freespace_units"]["warning"], unit)
 
-    return config
+    return (config, None, None)
 
 
 def _timeout_handler(signum: int, frame: object) -> None:
-    exitnagios("CRITICAL", "DISK CRITICAL - Plugin timed out")
+    raise DiskTimeoutError("DISK CRITICAL - Plugin timed out")
 
 
 # -------------------------------------------------------------------------------
@@ -1151,126 +1153,153 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     if args.timeout and args.timeout > 0 and hasattr(signal, "SIGALRM"):
         signal.signal(signal.SIGALRM, _timeout_handler)
         signal.alarm(args.timeout)
 
-    mount_list = await read_file_system_list()
-    config = build_config(args, mount_list)
+    try:
+        mount_list = await read_file_system_list()
+        config_result = build_config(args, mount_list)
+        config = config_result[0]
+        if config is None:
+            exit_status = config_result[1]
+            exit_message = config_result[2]
+            exitnagios(exit_status, exit_message)
 
-    if config["erronly"]:
-        level_of_detail = MP_DETAIL_NON_OK_ONLY
+        if config["erronly"]:
+            level_of_detail = MP_DETAIL_NON_OK_ONLY
 
-    if not config["path_ignored"]:
-        set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
+        if not config["path_ignored"]:
+            set_best_match(config["path_select_list"], config["mount_list"], config["exact_match"])
 
-    # Error if no match found for specified paths
-    remaining = []
-    for elem in config["path_select_list"]:
-        if not elem["best_match"] and config["ignore_missing"]:
-            continue
-        if not elem["best_match"]:
-            exitnagios("CRITICAL", "DISK CRITICAL: " + elem["name"] + " not found")
-        remaining.append(elem)
-    config["path_select_list"] = remaining
+        # Error if no match found for specified paths
+        remaining = []
+        for elem in config["path_select_list"]:
+            if not elem["best_match"] and config["ignore_missing"]:
+                continue
+            if not elem["best_match"]:
+                exit_status = "CRITICAL"
+                exit_message = "DISK CRITICAL: " + elem["name"] + " not found"
+                exitnagios(exit_status, exit_message)
+            remaining.append(elem)
+        config["path_select_list"] = remaining
 
-    overall = create_check(ok_summary="Filesystem checks succeeded")
+        overall = create_check(ok_summary="Filesystem checks succeeded")
 
-    if len(config["path_select_list"]) == 0:
-        none_sc = create_subcheck(output="No filesystems were found for the provided parameters")
-        if config["ignore_missing"]:
-            none_sc["state"] = STATE_OK
-        else:
-            none_sc["state"] = STATE_UNKNOWN
-            infomsg("None of the provided paths were found")
-        overall["subchecks"].append(none_sc)
-        mp_exit(overall)
+        if len(config["path_select_list"]) == 0:
+            none_sc = create_subcheck(output="No filesystems were found for the provided parameters")
+            if config["ignore_missing"]:
+                none_sc["state"] = STATE_OK
+            else:
+                none_sc["state"] = STATE_UNKNOWN
+                infomsg("None of the provided paths were found")
+            overall["subchecks"].append(none_sc)
+            exit_status, exit_message = build_nagios_output(overall)
+            exitnagios(exit_status, exit_message)
 
-    # Filter list first
-    filtered_paths = []
-    for path in config["path_select_list"]:
-        if not path["best_match"]:
-            continue
-
-        mount_entry = path["best_match"]
-
-        if mount_entry["me_mountdir"] in config["seen"]:
-            continue
-
-        if path["group"] is None:
-            if config["fs_exclude_list"] and any(rx.search(mount_entry["me_type"]) for rx in config["fs_exclude_list"]):
+        # Filter list first
+        filtered_paths = []
+        for path in config["path_select_list"]:
+            if not path["best_match"]:
                 continue
 
-            if config["device_path_exclude_list"] and (mount_entry["me_devname"] in config["device_path_exclude_list"] or mount_entry["me_mountdir"] in config["device_path_exclude_list"]):
+            mount_entry = path["best_match"]
+
+            if mount_entry["me_mountdir"] in config["seen"]:
                 continue
 
-            if config["fs_include_list"] and not any(rx.search(mount_entry["me_type"]) for rx in config["fs_include_list"]):
+            if path["group"] is None:
+                if config["fs_exclude_list"] and any(rx.search(mount_entry["me_type"]) for rx in config["fs_exclude_list"]):
+                    continue
+
+                if config["device_path_exclude_list"] and (mount_entry["me_devname"] in config["device_path_exclude_list"] or mount_entry["me_mountdir"] in config["device_path_exclude_list"]):
+                    continue
+
+                if config["fs_include_list"] and not any(rx.search(mount_entry["me_type"]) for rx in config["fs_include_list"]):
+                    continue
+
+                if mount_entry["me_remote"] and config["show_local_fs"]:
+                    if config["stat_remote_fs"]:
+                        stat_result = stat_path(path, config["ignore_missing"])
+                        if not stat_result[0] and stat_result[1] is not None:
+                            exit_status = "CRITICAL"
+                            exit_message = stat_result[1]
+                            exitnagios(exit_status, exit_message)
+                    continue
+
+                stat_result = stat_path(path, config["ignore_missing"])
+                if not stat_result[0]:
+                    if stat_result[1] is not None:
+                        exit_status = "CRITICAL"
+                        exit_message = stat_result[1]
+                        exitnagios(exit_status, exit_message)
+                    continue
+
+            config["seen"].add(mount_entry["me_mountdir"])
+            filtered_paths.append(path)
+        config["path_select_list"] = filtered_paths
+
+        # Get actual measurements
+        measured_paths = []
+        for filesystem in config["path_select_list"]:
+            mount_entry = filesystem["best_match"]
+            try:
+                st = os.statvfs(mount_entry["me_mountdir"])
+            except OSError:
                 continue
 
-            if mount_entry["me_remote"] and config["show_local_fs"]:
-                if config["stat_remote_fs"]:
-                    stat_path(path, config["ignore_missing"])
-                continue
+            if st.f_blocks != 0 and mount_entry["me_mountdir"] != "none":
+                filesystem = get_path_stats(filesystem, st, config["freespace_ignore_reserved"])
+                blocksize = st.f_frsize if st.f_frsize else st.f_bsize
+                infomsg("For " + mount_entry["me_mountdir"] + ", used_units=" + str(filesystem["used_bytes"]) + " free_units=" + str(filesystem["free_bytes"]) + " total_units=" + str(filesystem["total_bytes"]) + " fsp.fsu_blocksize=" + str(blocksize))
+                measured_paths.append(filesystem)
+        config["path_select_list"] = measured_paths
 
-            if not stat_path(path, config["ignore_missing"]):
-                continue
+        for filesystem in config["path_select_list"]:
+            assert filesystem["best_match"] is not None
 
-        config["seen"].add(mount_entry["me_mountdir"])
-        filtered_paths.append(path)
-    config["path_select_list"] = filtered_paths
+        # Create measuring units, handling groups
+        measurements = []
+        group_units = {}
+        for filesystem in config["path_select_list"]:
+            assert filesystem["best_match"] is not None
 
-    # Get actual measurements
-    measured_paths = []
-    for filesystem in config["path_select_list"]:
-        mount_entry = filesystem["best_match"]
-        try:
-            st = os.statvfs(mount_entry["me_mountdir"])
-        except OSError:
-            continue
-
-        if st.f_blocks != 0 and mount_entry["me_mountdir"] != "none":
-            filesystem = get_path_stats(filesystem, st, config["freespace_ignore_reserved"])
-            blocksize = st.f_frsize if st.f_frsize else st.f_bsize
-            infomsg("For " + mount_entry["me_mountdir"] + ", used_units=" + str(filesystem["used_bytes"]) + " free_units=" + str(filesystem["free_bytes"]) + " total_units=" + str(filesystem["total_bytes"]) + " fsp.fsu_blocksize=" + str(blocksize))
-            measured_paths.append(filesystem)
-    config["path_select_list"] = measured_paths
-
-    for filesystem in config["path_select_list"]:
-        assert filesystem["best_match"] is not None
-
-    # Create measuring units, handling groups
-    measurements = []
-    group_units = {}
-    for filesystem in config["path_select_list"]:
-        assert filesystem["best_match"] is not None
-
-        if filesystem["group"] is None:
-            unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
-            measurements.append(unit)
-        else:
-            grp_name = filesystem["group"]
-            if grp_name not in group_units:
+            if filesystem["group"] is None:
                 unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
-                unit["name"] = grp_name
-                group_units[grp_name] = unit
                 measurements.append(unit)
             else:
-                group_units[grp_name] = add_filesystem_to_measurement_unit(group_units[grp_name], filesystem)
+                grp_name = filesystem["group"]
+                if grp_name not in group_units:
+                    unit = create_measurement_unit_from_filesystem(filesystem, config["display_mntp"])
+                    unit["name"] = grp_name
+                    group_units[grp_name] = unit
+                    measurements.append(unit)
+                else:
+                    group_units[grp_name] = add_filesystem_to_measurement_unit(group_units[grp_name], filesystem)
 
-    # Process every unit in list
-    if measurements:
-        for unit in measurements:
-            unit_sc = evaluate_filesystem(unit, config["display_inodes_perfdata"], config["display_unit"])
-            overall["subchecks"].append(unit_sc)
-    else:
-        none_sc = create_subcheck(output="No filesystems were found for the provided parameters")
-        if config["ignore_missing"]:
-            none_sc["state"] = STATE_OK
+        # Process every unit in list
+        if measurements:
+            for unit in measurements:
+                unit_sc = evaluate_filesystem(unit, config["display_inodes_perfdata"], config["display_unit"])
+                overall["subchecks"].append(unit_sc)
         else:
-            none_sc["state"] = STATE_UNKNOWN
-        overall["subchecks"].append(none_sc)
+            none_sc = create_subcheck(output="No filesystems were found for the provided parameters")
+            if config["ignore_missing"]:
+                none_sc["state"] = STATE_OK
+            else:
+                none_sc["state"] = STATE_UNKNOWN
+            overall["subchecks"].append(none_sc)
 
-    mp_exit(overall)
+        exit_status, exit_message = build_nagios_output(overall)
+        exitnagios(exit_status, exit_message)
+
+    except DiskTimeoutError as e:
+        exit_status = "CRITICAL"
+        exit_message = str(e)
+        exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
