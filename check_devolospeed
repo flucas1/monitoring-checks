@@ -64,7 +64,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return (exitcode, output, errors)
 
 
-async def getmacfromip(remoteIP: str) -> str:
+async def getmacfromip(remoteIP: str) -> str | None:
     errors = 0
     cmdline = ["/usr/sbin/arp", "-n", str(remoteIP)]
     exitcode, output, errormsg = await run_cmd(cmdline)
@@ -72,7 +72,7 @@ async def getmacfromip(remoteIP: str) -> str:
     if exitcode != 0:
         errors = errors + 1
         infomsg("getmacfromip stderr: " + errormsg)
-        return ""
+        return None
     rows = output.split("\n")
     infomsg(str(rows))
     if len(rows) > 0:
@@ -81,10 +81,10 @@ async def getmacfromip(remoteIP: str) -> str:
         if len(parts) > 2:
             infomsg(str(parts))
             return parts[2]
-    return ""
+    return None
 
 
-async def findinterfaces() -> list[str]:
+async def findinterfaces() -> list[str] | None:
     errors = 0
     cmdline = ["/usr/bin/plcdevs"]
     exitcode, output, errormsg = await run_cmd(cmdline)
@@ -92,7 +92,7 @@ async def findinterfaces() -> list[str]:
     if exitcode != 0:
         errors = errors + 1
         infomsg("findinterfaces stderr: " + errormsg)
-        return []
+        return None
     result = []
     for row in output.split("\n"):
         parts = row.split()
@@ -204,8 +204,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
             exitnagios("CRITICAL", "It was not possible to resolve hostname into IP having hostname as " + hostname)
 
         tempmac = await getmacfromip(targetip)
-        infomsg(tempmac)
-        if (tempmac == ""):
+        infomsg(str(tempmac))
+        if (tempmac is None):
             exitnagios("CRITICAL", "It was not possible to resolve IP into MAC. having hostname as " + hostname + " and targetip as " + targetip)
         targetmac = change_mac(tempmac, 1)
     else:
@@ -219,6 +219,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
         interfaces = await findinterfaces()
+        if interfaces is None:
+            exitnagios(timeoutstatus, "It was not possible to retreive speeds having targetmac as " + targetmac)
         for interface in interfaces:
             infomsg(interface)
             speeds = await getspeeds(interface, targetmac)

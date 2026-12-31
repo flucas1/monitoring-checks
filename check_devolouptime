@@ -263,7 +263,7 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = "CRITICAL"
+    exit_status = "UNKNOWN"
     exit_message = ""
 
     protocol = None

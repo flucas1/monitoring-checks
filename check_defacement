@@ -51,7 +51,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def get_connector(protocol: str = None) -> aiohttp.TCPConnector:
+def get_connector(protocol: typing.Optional[str] = None) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -61,8 +61,6 @@ def get_connector(protocol: str = None) -> aiohttp.TCPConnector:
 
 
 async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordlist: list, session: aiohttp.ClientSession) -> None:
-    errors = 0
-
     try:
         async with session.get(url) as resp:
             text = await resp.text()
@@ -106,7 +104,6 @@ async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordli
             word_match.append(word)
 
     if len(word_match) > 0:
-        errors = errors + 1
         exitnagios("CRITICAL", "Suspicious content detected, verify that the following " + str(len(word_match)) + " words '" + (", ".join(word_match)) + "', are legitimate in the following web page: " + url)
     else:
         exitnagios("OK", "No issues found")
@@ -129,7 +126,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -169,8 +166,6 @@ async def main(forcedargs: list = None) -> None:
         await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
 
     infomsg("Defacement check completed successfully.")
-    if errors > 0:
-        sys.exit(1)
 
 
 # -------------------------------------------------------------------------------
