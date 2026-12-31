@@ -5,6 +5,7 @@ import argparse
 import sys
 import os
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,9 +41,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -56,7 +57,7 @@ async def run_cmd(cmdline: list[str], env: dict = None) -> tuple[bytes, bytes, i
     return (stdout, stderr, returncode)
 
 
-async def dofwupdmgrcall() -> None:
+async def dofwupdmgrcall() -> typing.Optional[tuple[str, str]]:
     customenv = os.environ.copy()
     customenv["NO_COLOR"] = "1"
     cmdline = ["/usr/bin/fwupdmgr", "get-updates", "--assume-yes"]
@@ -68,27 +69,29 @@ async def dofwupdmgrcall() -> None:
         infomsg(output)
         infomsg(errors)
         if errors.endswith("No updates available") or errors.endswith("No updatable devices"):
-            exitnagios("OK", "there are no fwupdmgr updates")
+            return ("OK", "there are no fwupdmgr updates")
         else:
-            exitnagios("WARNING", "there are fwupdmgr updates")
+            return ("WARNING", "there are fwupdmgr updates")
     else:
-        exitnagios("CRITICAL", "issue running fwupdmgr updates")
+        return ("CRITICAL", "issue running fwupdmgr updates")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dofwupdmgrcall()
+
+    exit_status, exit_message = await dofwupdmgrcall()
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

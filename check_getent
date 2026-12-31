@@ -4,6 +4,7 @@
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -57,7 +58,7 @@ async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
     return process
 
 
-async def checkgetent(database: str, key: str, value: str | None, partial: bool, outputlevel: str) -> None:
+async def checkgetent(database: str, key: str, value: typing.Optional[str], partial: bool, outputlevel: str) -> tuple[str, str]:
     errors = 0
     cmdline = ["/usr/bin/getent", database]
     infomsg(str(cmdline))
@@ -70,14 +71,14 @@ async def checkgetent(database: str, key: str, value: str | None, partial: bool,
         exitcode = process.returncode
         if exitcode != 0:
             errors = errors + 1
-            exitnagios("CRITICAL", "non-zero exit code from getent")
+            return ("CRITICAL", "non-zero exit code from getent")
     except Exception as e:
         errors = errors + 1
-        exitnagios("CRITICAL", "exception during getent call: " + str(e))
+        return ("CRITICAL", "exception during getent call: " + str(e))
 
     if output in ["", None]:
         errors = errors + 1
-        exitnagios("CRITICAL", "no output from getent")
+        return ("CRITICAL", "no output from getent")
     else:
         lines = output.splitlines()
         found = False
@@ -86,24 +87,25 @@ async def checkgetent(database: str, key: str, value: str | None, partial: bool,
             if line.startswith(key + ":"):
                 found = True
                 if (value is None) or (value == ""):
-                    exitnagios("OK", "found key and no expected value was set - " + line)
+                    return ("OK", "found key and no expected value was set - " + line)
                 elif (line == key + value):
-                    exitnagios("OK", "found fully matching expected line " + line)
+                    return ("OK", "found fully matching expected line " + line)
                 elif partial and (line.startswith(key + value)):
-                    exitnagios("OK", "found partial match with expected line " + line)
+                    return ("OK", "found partial match with expected line " + line)
                 else:
                     errors = errors + 1
-                    exitnagios(outputlevel, "found unexpected line " + line + " but it was expected " + key + value)
+                    return (outputlevel, "found unexpected line " + line + " but it was expected " + key + value)
                 break
         if found == False:
             errors = errors + 1
-            exitnagios("CRITICAL", "key not found " + key)
+            return ("CRITICAL", "key not found " + key)
+    return ("UNKNOWN", "unexpected end of checkgetent")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-b", "--database", dest="database", required=True, help="database to use (passwd, group, ...)")
     parser.add_argument("-k", "--key", dest="key", required=True, help="key to search")
@@ -116,7 +118,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -125,7 +127,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     else:
         outputlevel = "WARNING"
 
-    await checkgetent(args.database, args.key, args.value, args.partial, outputlevel)
+    exit_status, exit_message = await checkgetent(args.database, args.key, args.value, args.partial, outputlevel)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
