@@ -213,7 +213,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     setcandebug(args.debug)
     infomsg("-d given, enabling debug")
 
-    exit_status = "OK"
+    exit_status = "UNKNOWN"
     exit_message = ""
 
     threshold_error = check_thresholds(args)
