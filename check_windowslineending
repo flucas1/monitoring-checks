@@ -142,9 +142,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         all_found_files.extend(found_files)
 
     if len(all_found_files) > 0:
-        exitnagios("CRITICAL", "Files with Windows line endings: " + str(all_found_files))
+        exit_status = "CRITICAL"
+        exit_message = "Files with Windows line endings: " + str(all_found_files)
     else:
-        exitnagios("OK", "No files with Windows line endings found")
+        exit_status = "OK"
+        exit_message = "No files with Windows line endings found"
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

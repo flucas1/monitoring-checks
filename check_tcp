@@ -10,6 +10,7 @@ import socket
 import ssl
 import sys
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -46,9 +47,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -275,7 +276,7 @@ def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: in
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     global socket_timeout, address_family
 
     parser = argparse.ArgumentParser(description="TCP service check")
@@ -335,7 +336,7 @@ def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     global socket_timeout, address_family
 
     args = parse_args(forcedargs)

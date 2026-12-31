@@ -49,7 +49,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+async def run_cmd(cmdline: list[str]) -> tuple[int, bytes, bytes]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -59,7 +59,7 @@ async def run_cmd(cmdline: list[str]) -> tuple:
     return (process.returncode, stdout, stderr)
 
 
-async def doipv6racall(interface: str, expected: list, ignored: list) -> tuple:
+async def doipv6racall(interface: str, expected: list[str], ignored: list[str]) -> tuple[str, str]:
     infomsg("expected: " + str(expected))
     infomsg("ignored: " + str(ignored))
 

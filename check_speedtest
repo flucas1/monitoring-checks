@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,16 +41,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def run_speedtest_command(cmdline: list[str]) -> str:
+async def run_cmd(cmdline: list[str]) -> str:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -104,7 +105,7 @@ def build_output(ping: float, pingUOM: str, download: float, downloadUOM: str, u
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning-download", type=float, required=True, help="Download Warning Level - *Required*")
     parser.add_argument("-c", "--critical-download", type=float, required=True, help="Download Critical Level - *Required*")
@@ -120,7 +121,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -155,7 +156,7 @@ async def main(forcedargs: list[str] | None = None) -> None:
             exitnagios("UNKNOWN", "Error: URL required for Internal Mini Server")
 
     try:
-        output = await run_speedtest_command(cmdline)
+        output = await run_cmd(cmdline)
         infomsg(output)
     except Exception as e:
         exitnagios("UNKNOWN", "Speedtest command failed: " + str(e))

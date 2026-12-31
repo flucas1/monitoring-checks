@@ -6,6 +6,7 @@ import os
 import argparse
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -50,7 +51,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dosmstoolscall(modem: str) -> None:
+async def dosmstoolscall(modem: str) -> typing.Tuple[str, str]:
     filename = "/var/log/smstools/smsd_stats/status"
     resultstatus = ""
     resultmsg = ""
@@ -110,21 +111,21 @@ async def dosmstoolscall(modem: str) -> None:
             infomsg("Exception: " + str(e))
 
         if resultmsg != "" and resultstatus != "":
-            exitnagios(resultstatus, resultmsg)
+            return (resultstatus, resultmsg)
         else:
             infomsg("sleeping...")
             await asyncio.sleep(5)
 
     if found:
-        exitnagios("CRITICAL", "modem ID " + modem + " could not be parsed | signal=0")
+        return ("CRITICAL", "modem ID " + modem + " could not be parsed | signal=0")
     else:
-        exitnagios("CRITICAL", "modem ID " + modem + " is not defined | signal=0")
+        return ("CRITICAL", "modem ID " + modem + " is not defined | signal=0")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--modem", dest="modem", default="", help="modem ID")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -132,10 +133,11 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dosmstoolscall(args.modem)
+    exit_status, exit_message = await dosmstoolscall(args.modem)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

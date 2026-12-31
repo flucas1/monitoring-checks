@@ -61,7 +61,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return returncode, stdout.decode(), stderr.decode()
 
 
-async def check_timers(timeout: int) -> list[str]:
+async def check_timers(timeout: int) -> tuple[str, str]:
     errors = 0
 
     # Reload the systemd manager configuration
@@ -69,9 +69,9 @@ async def check_timers(timeout: int) -> list[str]:
     try:
         returncode, stdout, stderr = await run_cmd(cmdline)
         if returncode != 0:
-            exitnagios("UNKNOWN", "Error reloading daemon: " + stderr.strip())
+            return "UNKNOWN", "Error reloading daemon: " + stderr.strip()
     except Exception as e:
-        exitnagios("UNKNOWN", "Error reloading daemon: " + str(e))
+        return "UNKNOWN", "Error reloading daemon: " + str(e)
 
     # Get the list of enabled unit files, omitting pagers and legends
     cmdline = [
@@ -83,10 +83,10 @@ async def check_timers(timeout: int) -> list[str]:
     try:
         returncode, stdout, stderr = await run_cmd(cmdline)
         if returncode != 0:
-            exitnagios("UNKNOWN", "Error listing unit files: " + stderr.strip())
+            return "UNKNOWN", "Error listing unit files: " + stderr.strip()
         list_result = stdout
     except Exception as e:
-        exitnagios("UNKNOWN", "Error listing unit files: " + str(e))
+        return "UNKNOWN", "Error listing unit files: " + str(e)
 
     # Filter for the first column and items ending in ".timer"
     units = []
@@ -122,8 +122,9 @@ async def check_timers(timeout: int) -> list[str]:
 
     if errors > 0:
         infomsg("Found " + str(errors) + " problematic service(s)")
+        return "WARNING", "There are issues with " + " ".join(problematic_services)
 
-    return problematic_services
+    return "OK", "No issues"
 
 
 # -------------------------------------------------------------------------------
@@ -141,13 +142,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    problematic_services = await check_timers(args.timeout)
-
-    if problematic_services:
-        result_str = " ".join(problematic_services)
-        exitnagios("WARNING", "There are issues with " + result_str)
-    else:
-        exitnagios("OK", "OK")
+    exit_status, exit_message = await check_timers(args.timeout)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -40,16 +40,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def check_rsync(remote: str, rsync_port: int, timeoutvalue: float, timeoutstatus: str) -> None:
+async def check_rsync(remote: str, rsync_port: int, timeoutvalue: float, timeoutstatus: str) -> tuple[str, str]:
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(remote, rsync_port), timeout=timeoutvalue)
         try:
@@ -59,14 +59,14 @@ async def check_rsync(remote: str, rsync_port: int, timeoutvalue: float, timeout
             rsync_out = rsync_out.decode("utf-8", errors="ignore").strip()
 
             if rsync_out.startswith("@RSYNCD:"):
-                exitnagios("OK", rsync_out)
+                return ("OK", rsync_out)
             else:
-                exitnagios("WARNING", "rsync out: " + rsync_out)
+                return ("WARNING", "rsync out: " + rsync_out)
         finally:
             writer.close()
             await writer.wait_closed()
     except (asyncio.TimeoutError, OSError):
-        exitnagios(timeoutstatus, "Could not connect to " + remote + ":" + str(rsync_port))
+        return (timeoutstatus, "Could not connect to " + remote + ":" + str(rsync_port))
 
 
 # -------------------------------------------------------------------------------
@@ -90,8 +90,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     timeoutvalue = float(timeout_parts[0])
     timeoutstatus = timeout_parts[1] if len(timeout_parts) > 1 else "CRITICAL"
 
-    await check_rsync(args.remote, args.rsync_port, timeoutvalue, timeoutstatus)
-    exitnagios("UNKNOWN", "unexpected case")
+    exit_status, exit_message = await check_rsync(args.remote, args.rsync_port, timeoutvalue, timeoutstatus)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
