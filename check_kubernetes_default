@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -75,7 +76,7 @@ async def check_kubernetes(mode: str, namespace: str) -> tuple[int, str, str]:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--mode", action="store", dest="mode", default="pipeline", help="choose one of: monitoring,pipeline")
     parser.add_argument("-n", "--namespace", action="store", dest="namespace", default="", help="only check this namespace")
@@ -84,20 +85,26 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     errors, output, erroutput = await check_kubernetes(args.mode, args.namespace)
 
     if errors == 0:
-        exitnagios("OK", "Kubernetes check completed without issues")
+        exit_status = "OK"
+        exit_message = "Kubernetes check completed without issues"
     elif errors == 1:
-        exitnagios("WARNING", output + " - " + erroutput)
+        exit_status = "WARNING"
+        exit_message = output + " - " + erroutput
     elif errors == 2:
-        exitnagios("CRITICAL", output + " - " + erroutput)
+        exit_status = "CRITICAL"
+        exit_message = output + " - " + erroutput
     else:
-        exitnagios("UNKNOWN", output + " - " + erroutput)
+        exit_status = "UNKNOWN"
+        exit_message = output + " - " + erroutput
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

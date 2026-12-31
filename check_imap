@@ -183,22 +183,27 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
+    if (exclist > 1):
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+    elif (exclist < 1):
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
     else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exit_status, exit_message = await doimapcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays)
-        exitnagios(exit_status, exit_message)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            exit_status, exit_message = await doimapcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

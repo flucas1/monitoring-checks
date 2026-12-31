@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 import xml.etree.ElementTree
 
 # -------------------------------------------------------------------------------
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -114,7 +115,7 @@ def mergestatus(final: str, partial: str) -> str:
     return final
 
 
-async def nvidiasmicheck(gpu_warning: float, gpu_critical: float, memory_warning: float, memory_critical: float, temperature_warning: float, temperature_critical: float, device: int) -> None:
+async def nvidiasmicheck(gpu_warning: float, gpu_critical: float, memory_warning: float, memory_critical: float, temperature_warning: float, temperature_critical: float, device: int) -> tuple[str, str]:
     cmdline = ["/usr/bin/nvidia-smi", "-q", "-x", "-i", str(device)]
     infomsg(str(cmdline))
     process = await run_cmd(cmdline)
@@ -126,12 +127,12 @@ async def nvidiasmicheck(gpu_warning: float, gpu_critical: float, memory_warning
     if exitcode != 0:
         infomsg(output)
         infomsg(errors)
-        exitnagios("CRITICAL", "error retrieving the information from nvidia-smi")
+        return "CRITICAL", "error retrieving the information from nvidia-smi"
     else:
         xml_root = xml.etree.ElementTree.fromstring(output)
         gpu = xml_root.find("gpu")
         if gpu is None:
-            exitnagios("CRITICAL", "no gpu information for device " + str(device))
+            return "CRITICAL", "no gpu information for device " + str(device)
         else:
             status_gpu = parse_element(gpu, "utilization", "gpu_util")
             infomsg("GPU: " + str(status_gpu))
@@ -157,17 +158,17 @@ async def nvidiasmicheck(gpu_warning: float, gpu_critical: float, memory_warning
 
             performance = "gpuload=" + str(status_gpu) + " memoryload=" + str(status_memory) + " temperature=" + str(status_temperature)
             if len(issues) == 0 and finalstatus in ["", "OK"]:
-                exitnagios("OK", "no issues found | " + performance)
+                return "OK", "no issues found | " + performance
             else:
-                exitnagios(finalstatus, " ".join(issues) + " | " + performance)
+                return finalstatus, " ".join(issues) + " | " + performance
 
-    exitnagios("CRITICAL", "unexpected case")
+    return "CRITICAL", "unexpected case"
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--gpu_warning", dest="gpu_warning", default=0, help="warning if threshold is outside low,high")
     parser.add_argument("-c", "--gpu_critical", dest="gpu_critical", default=0, help="critical if threshold is outside low,high")
@@ -181,10 +182,11 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await nvidiasmicheck(float(args.gpu_warning), float(args.gpu_critical), float(args.mem_warning), float(args.mem_critical), float(args.temp_warning), float(args.temp_critical), args.device)
+    exit_status, exit_message = await nvidiasmicheck(float(args.gpu_warning), float(args.gpu_critical), float(args.mem_warning), float(args.mem_critical), float(args.temp_warning), float(args.temp_critical), args.device)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

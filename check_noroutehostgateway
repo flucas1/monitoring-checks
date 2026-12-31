@@ -40,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str = "UNKNOWN", exit_message: str = "") -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -57,9 +57,9 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     )
     stdout, stderr = await process.communicate()
     output = stdout.decode("utf-8").strip() if stdout else ""
-    errtext = stderr.decode("utf-8").strip() if stderr else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
-    return (exitcode, output, errtext)
+    return (exitcode, output, errors)
 
 
 def checkifaddress(test: str) -> bool:
@@ -72,21 +72,16 @@ def checkifaddress(test: str) -> bool:
 
 
 async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> tuple[int, list[str]]:
-    errors = 0
     errormsgs = []
 
     cmdline = ["/usr/bin/ip", protocol, "route"]
     infomsg(str(cmdline))
 
-    result = await run_cmd(cmdline)
-    exitcode = result[0]
-    output = result[1]
-    errtext = result[2]
+    exitcode, output, errors = await run_cmd(cmdline)
 
     if exitcode != 0:
-        errors = errors + 1
         errormsgs.append(protocol + ": cannot read routes table")
-        return (errors, errormsgs)
+        return errormsgs
 
     exclusion = []
     for item in whitelist.lower().split(","):
@@ -114,10 +109,9 @@ async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> tuple[int, 
                                 else:
                                     exception = True
                         if exception is False:
-                            errors = errors + 1
                             errormsgs.append(protocol + ": found UGH route " + parts[0] + "/" + parts[2] + "/" + parts[4])
 
-    return (errors, errormsgs)
+    return errormsgs
 
 
 # -------------------------------------------------------------------------------
@@ -135,18 +129,18 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    errors = 0
-    errormsgs = []
-
+    all_msgs = []
     for protocol in ["-4", "-6"]:
-        proto_errors, proto_msgs = await donoroutehostgatewaycall(protocol, args.whitelist)
-        errors += proto_errors
-        errormsgs.extend(proto_msgs)
+        proto_msgs = await donoroutehostgatewaycall(protocol, args.whitelist)
+        all_msgs += proto_msgs
 
-    if errors == 0:
-        exitnagios("OK", "routes table looks normal")
+    if len(all_msgs) == 0:
+        exit_status = "OK"
+        exit_message = "routes table looks normal"
     else:
-        exitnagios("CRITICAL", str(errormsgs))
+        exit_status = "CRITICAL"
+        exit_message = str(all_msgs)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

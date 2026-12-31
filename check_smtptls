@@ -6,6 +6,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -48,9 +49,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -131,7 +132,7 @@ async def tryfindbyclassname(driver: selenium.webdriver.Chrome, classname: str) 
 # -------------------------------------------------------------------------------
 
 
-async def dosmtptlscall(domain: str, proxy: str) -> None:
+async def dosmtptlscall(domain: str, proxy: str) -> tuple:
     driver = None
     try:
         driver = await generatedriver(proxy)
@@ -153,23 +154,23 @@ async def dosmtptlscall(domain: str, proxy: str) -> None:
         infomsg("finding base element")
         element = await tryfindbyid(driver, "success")
         if len(element) == 0:
-            exitnagios("CRITICAL", "no result from page")
+            return ("CRITICAL", "no result from page")
 
         infomsg("finding error message")
         error = await tryfindbyclassname(driver, "tool_alert_error")
         if len(error) > 0:
-            exitnagios("CRITICAL", error[0].text.strip())
+            return ("CRITICAL", error[0].text.strip())
         else:
             infomsg("finding valid message")
             valid = await tryfindbyclassname(driver, "tool_alert_success")
             if len(valid) > 0:
-                exitnagios("OK", valid[0].text.strip())
+                return ("OK", valid[0].text.strip())
             else:
                 infomsg(element[0].text.strip())
-                exitnagios("CRITICAL", "unexpected scenario")
+                return ("CRITICAL", "unexpected scenario")
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
     finally:
         if driver is not None:
             driver.quit()
@@ -177,7 +178,7 @@ async def dosmtptlscall(domain: str, proxy: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-p", "--proxy", dest="proxy", default="", help="use a proxy")
@@ -186,12 +187,17 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     proxy = args.proxy
-    await dosmtptlscall(args.host, proxy)
+    try:
+        exit_status, exit_message = await dosmtptlscall(args.host, proxy)
+    except Exception as e:
+        exit_status = "CRITICAL"
+        exit_message = "unexpected error during the check " + str(e)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

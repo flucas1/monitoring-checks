@@ -2,8 +2,9 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import sys
 import asyncio
+import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,16 +40,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+async def run_cmd(cmdline: typing.List[str]) -> typing.Tuple[int, bytes, bytes]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -59,8 +60,7 @@ async def run_cmd(cmdline: list[str]) -> tuple:
     return returncode, stdout, stderr
 
 
-async def dopostgresclustercountcall(expected: int) -> None:
-    errors = 0
+async def dopostgresclustercountcall(expected: int) -> typing.Tuple[str, str]:
     cmdline = ["/usr/bin/pg_lsclusters", "--no-header"]
     returncode, stdout, stderr = await run_cmd(cmdline)
     output = stdout.decode("utf-8").strip() if stdout else ""
@@ -70,18 +70,21 @@ async def dopostgresclustercountcall(expected: int) -> None:
         lines = output.splitlines()
         found = len(lines)
         if found == expected:
-            exitnagios("OK", "there are " + str(found) + " postgres clusters as expected | count=" + str(found))
+            exit_status = "OK"
+            exit_message = "there are " + str(found) + " postgres clusters as expected | count=" + str(found)
         else:
-            exitnagios("CRITICAL", "there are " + str(found) + " postgres clusters, but it was expected to find " + str(expected) + " - " + str(lines) + " | count=" + str(found))
+            exit_status = "CRITICAL"
+            exit_message = "there are " + str(found) + " postgres clusters, but it was expected to find " + str(expected) + " - " + str(lines) + " | count=" + str(found)
     else:
-        errors = 1
-        exitnagios("CRITICAL", "issue retrieving the list of postgres clusters | count=-1")
+        exit_status = "CRITICAL"
+        exit_message = "issue retrieving the list of postgres clusters | count=-1"
+    return exit_status, exit_message
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-e", "--expected", dest="expected", default="1", help="expected")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -89,12 +92,13 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     expected = int(args.expected)
-    await dopostgresclustercountcall(expected)
+    exit_status, exit_message = await dopostgresclustercountcall(expected)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
