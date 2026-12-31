@@ -50,20 +50,20 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str], env: typing.Optional[dict] = None) -> tuple[bytes, bytes, int]:
+async def run_cmd(cmdline: list[str], env: typing.Optional[dict] = None) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(*cmdline, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     stdout, stderr = await process.communicate()
     returncode = process.returncode
-    return (stdout, stderr, returncode)
+    stdout_str = stdout.decode("utf-8").strip() if stdout else ""
+    stderr_str = stderr.decode("utf-8").strip() if stderr else ""
+    return (returncode, stdout_str, stderr_str)
 
 
 async def dofwupdmgrcall() -> typing.Optional[tuple[str, str]]:
     customenv = os.environ.copy()
     customenv["NO_COLOR"] = "1"
     cmdline = ["/usr/bin/fwupdmgr", "get-updates", "--assume-yes"]
-    stdout, stderr, exitcode = await run_cmd(cmdline, env=customenv)
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode, output, errors = await run_cmd(cmdline, env=customenv)
 
     if exitcode in [0, 2]:
         infomsg(output)

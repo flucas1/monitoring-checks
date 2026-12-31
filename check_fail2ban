@@ -55,7 +55,7 @@ def get_fail2ban_client_path() -> str:
     return "/usr/bin/fail2ban-client"
 
 
-async def run_cmd(cmdline: list[str]) -> str | None:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     try:
         process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         stdout, stderr = await process.communicate()
@@ -66,21 +66,19 @@ async def run_cmd(cmdline: list[str]) -> str | None:
             infomsg("Command failed:")
             infomsg(output)
             infomsg(errors)
-            return None
-        else:
-            return output
+        return (exitcode, output, errors)
     except Exception as e:
         infomsg("exception - " + str(e))
-    return None
+        return (1, "", str(e))
 
 
 async def check_fail2ban_status(max_retries: int, delay: int) -> bool:
     cmdline = [get_fail2ban_client_path(), "ping"]
     for attempt in range(max_retries):
         infomsg("Running command (Attempt " + str(attempt + 1) + "/" + str(max_retries) + "): " + str(cmdline))
-        output = await run_cmd(cmdline)
-        infomsg("Fail2Ban server response: " + str(output))
-        if output is not None and "Server replied: pong" in output:
+        exitcode, stdout, stderr = await run_cmd(cmdline)
+        infomsg("Fail2Ban server response: " + stdout)
+        if exitcode == 0 and "Server replied: pong" in stdout:
             return True
         if attempt < max_retries - 1:
             infomsg("Fail2Ban not ready (output was None or missing pong). Retrying in " + str(delay) + " seconds...")
@@ -91,9 +89,9 @@ async def check_fail2ban_status(max_retries: int, delay: int) -> bool:
 async def get_jail_list() -> list | None:
     cmdline = [get_fail2ban_client_path(), "status"]
     infomsg("Running command: " + str(cmdline))
-    output = await run_cmd(cmdline)
-    if output is not None:
-        for line in output.splitlines():
+    exitcode, stdout, stderr = await run_cmd(cmdline)
+    if exitcode == 0:
+        for line in stdout.splitlines():
             if "Jail list:" in line:
                 jail_list = [jail.strip() for jail in line.split("Jail list:")[-1].strip().split(",")]
                 infomsg("Jails list: " + ", ".join(jail_list))
@@ -104,9 +102,9 @@ async def get_jail_list() -> list | None:
 async def get_banned_ips(jail_name: str) -> list | None:
     cmdline = [get_fail2ban_client_path(), "status", jail_name]
     infomsg("Running command: " + str(cmdline))
-    output = await run_cmd(cmdline)
-    if output is not None:
-        for line in output.splitlines():
+    exitcode, stdout, stderr = await run_cmd(cmdline)
+    if exitcode == 0:
+        for line in stdout.splitlines():
             if "Banned IP list:" in line:
                 banned_ips = [ip.strip() for ip in line.split("Banned IP list:")[-1].strip().split()]
                 infomsg("Currently banned IPs for jail " + jail_name + ": " + " ".join(banned_ips))

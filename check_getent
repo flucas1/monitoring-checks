@@ -49,26 +49,25 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
-    return process
+    stdout, stderr = await process.communicate()
+    exitcode = process.returncode
+    stdout_str = stdout.decode("utf-8").strip() if stdout else ""
+    stderr_str = stderr.decode("utf-8").strip() if stderr else ""
+    return (exitcode, stdout_str, stderr_str)
 
 
 async def checkgetent(database: str, key: str, value: typing.Optional[str], partial: bool, outputlevel: str) -> tuple[str, str]:
     errors = 0
     cmdline = ["/usr/bin/getent", database]
     infomsg(str(cmdline))
-    output = ""
     try:
-        process = await run_cmd(cmdline)
-        stdout, stderr = await process.communicate()
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        erroutput = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
+        exitcode, output, erroutput = await run_cmd(cmdline)
         if exitcode != 0:
             errors = errors + 1
             return ("CRITICAL", "non-zero exit code from getent")
