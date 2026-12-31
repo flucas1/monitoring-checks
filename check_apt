@@ -103,7 +103,7 @@ def construct_cmdline(upgrade_mode: str, opts: str | None) -> list[str]:
     return ["/usr/bin/apt-get"] + shlex.split(opts_str) + [aptcmd]
 
 
-async def run_cmd(cmdline: list[str], timeout_interval: int, start_time: float | None) -> tuple[int, list[str], list[str], int]:
+async def run_cmd(cmdline: list[str], timeout_interval: int, start_time: float | None) -> tuple[int, str, str]:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -111,11 +111,9 @@ async def run_cmd(cmdline: list[str], timeout_interval: int, start_time: float |
             stderr=asyncio.subprocess.PIPE
         )
         stdout, stderr = await process.communicate()
-        out_lines = stdout.decode().splitlines()
-        err_lines = stderr.decode().splitlines()
-        return process.returncode, out_lines, err_lines, len(stderr)
+        return process.returncode, stdout.decode(), stderr.decode()
     except OSError as exc:
-        return 1, [], [str(exc)], len(str(exc))
+        return 1, "", str(exc)
 
 
 async def run_update(update_opts: str | None, timeout_interval: int, start_time: float | None) -> dict[str, object]:
@@ -128,20 +126,20 @@ async def run_update(update_opts: str | None, timeout_interval: int, start_time:
     sc_state = STATE_OK
     sc_output = "executing '" + cmd_str + "' first"
 
-    cmd_error, chld_out, chld_err, err_len = await run_cmd(cmdline, timeout_interval, start_time)
+    cmd_error, chld_out, chld_err = await run_cmd(cmdline, timeout_interval, start_time)
 
     if cmd_error != 0:
         exec_warning = True
         sc_state = STATE_CRITICAL
         sc_output = "'" + cmd_str + "' exited with non-zero status.\n"
 
-    for line in chld_out:
+    for line in chld_out.splitlines():
         infomsg(line)
 
-    if err_len > 0:
+    if len(chld_err) > 0:
         stderr_warning = True
         sc_state = max(sc_state, STATE_WARNING)
-        for line in chld_err:
+        for line in chld_err.splitlines():
             infomsg(line)
 
     return {
@@ -189,15 +187,14 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
         try:
             async with aiofiles.open(input_filename, "r", encoding="utf-8", errors="replace") as f:
                 content = await f.read()
-            chld_out = content.splitlines()
-            chld_err = []
-            err_len = 0
+            chld_out = content
+            chld_err = ""
             cmd_rc = 0
         except OSError as exc:
             result["fatal_error"] = "Failed to read input file '" + input_filename + "': " + str(exc)
             return result
     else:
-        cmd_rc, chld_out, chld_err, err_len = await run_cmd(cmdline, timeout_interval, start_time)
+        cmd_rc, chld_out, chld_err = await run_cmd(cmdline, timeout_interval, start_time)
 
     if cmd_rc != 0:
         result["exec_warning"] = True
@@ -208,7 +205,7 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
     package_counter = 0
     security_package_counter = 0
 
-    for line in chld_out:
+    for line in chld_out.splitlines():
         infomsg(line)
 
         if line.startswith(pkginst_prefix) and (include_regex is None or include_regex.search(line) is not None):
@@ -228,11 +225,11 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
     result["packages_list"] = pkglist
     result["secpackages_list"] = secpkglist
 
-    if input_filename is None and err_len > 0:
+    if input_filename is None and len(chld_err) > 0:
         stderr_warning = True
         result["stderr_warning"] = stderr_warning
         result["errorcode"] = STATE_CRITICAL
-        for line in chld_err:
+        for line in chld_err.splitlines():
             infomsg(line)
 
     return result
