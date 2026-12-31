@@ -95,10 +95,12 @@ def get_threshold(arg: str) -> typing.Optional[typing.List[float]]:
     return parsed_values
 
 
-async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, bytes, bytes]:
+async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    stdout, stderr = await process.communicate()
+    stdout_bytes, stderr_bytes = await process.communicate()
     returncode = process.returncode
+    stdout = stdout_bytes.decode()
+    stderr = stderr_bytes.decode()
     return returncode, stdout, stderr
 
 
@@ -123,7 +125,7 @@ async def get_top_consuming_processes(n_procs_to_show: int) -> typing.Tuple[int,
             errors = 1
             return errors, []
 
-        lines = [line for line in stdout.decode().splitlines() if line.strip()]
+        lines = [line for line in stdout.splitlines() if line.strip()]
         if len(lines) < 2:
             infomsg("Some error occurred getting procs list.")
             errors = 1
@@ -151,7 +153,7 @@ def format_perfdata(label: str, value: float, threshold: typing.Optional[typing.
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="This plugin tests the current system load average.")
 
     parser.add_argument("-w", "--warning", dest="warning", help="Exit with WARNING status if load average exceeds WLOADn")
@@ -169,11 +171,15 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     errors = 0
+
+    exit_status = "UNKNOWN"
+    exit_message = ""
+    early_exit = False
 
     config: typing.Dict[str, typing.Any] = {
         "th_load": [
@@ -188,119 +194,127 @@ async def main(forcedargs: list[str] | None = None) -> None:
         w_ranges = get_threshold(args.warning)
         if w_ranges is None:
             exit_status = "UNKNOWN"
-            exit_message = "UNKNOWN - Warning/Critical threshold must be float or float triplet!"
-            exitnagios(exit_status, exit_message)
-        for i in range(3):
-            config["th_load"][i]["warning"] = w_ranges[i]
-            config["th_load"][i]["warning_is_set"] = True
+            exit_message = "Warning/Critical threshold must be float or float triplet!"
+            early_exit = True
+        else:
+            for i in range(3):
+                config["th_load"][i]["warning"] = w_ranges[i]
+                config["th_load"][i]["warning_is_set"] = True
 
-    if args.critical:
+    if not early_exit and args.critical:
         c_ranges = get_threshold(args.critical)
         if c_ranges is None:
             exit_status = "UNKNOWN"
-            exit_message = "UNKNOWN - Warning/Critical threshold must be float or float triplet!"
-            exitnagios(exit_status, exit_message)
-        for i in range(3):
-            config["th_load"][i]["critical"] = c_ranges[i]
-            config["th_load"][i]["critical_is_set"] = True
+            exit_message = "Warning/Critical threshold must be float or float triplet!"
+            early_exit = True
+        else:
+            for i in range(3):
+                config["th_load"][i]["critical"] = c_ranges[i]
+                config["th_load"][i]["critical_is_set"] = True
 
     remaining = len(args.positional)
-    if remaining == 2:
+    if not early_exit and remaining == 2:
         w_ranges = get_threshold(args.positional[0])
         if w_ranges is None:
             exit_status = "UNKNOWN"
-            exit_message = "UNKNOWN - Warning/Critical threshold must be float or float triplet!"
-            exitnagios(exit_status, exit_message)
-        c_ranges = get_threshold(args.positional[1])
-        if c_ranges is None:
-            exit_status = "UNKNOWN"
-            exit_message = "UNKNOWN - Warning/Critical threshold must be float or float triplet!"
-            exitnagios(exit_status, exit_message)
-        for i in range(3):
-            config["th_load"][i]["warning"] = w_ranges[i]
-            config["th_load"][i]["warning_is_set"] = True
-            config["th_load"][i]["critical"] = c_ranges[i]
-            config["th_load"][i]["critical_is_set"] = True
-    elif remaining == 1:
+            exit_message = "Warning/Critical threshold must be float or float triplet!"
+            early_exit = True
+        else:
+            c_ranges = get_threshold(args.positional[1])
+            if c_ranges is None:
+                exit_status = "UNKNOWN"
+                exit_message = "Warning/Critical threshold must be float or float triplet!"
+                early_exit = True
+            else:
+                for i in range(3):
+                    config["th_load"][i]["warning"] = w_ranges[i]
+                    config["th_load"][i]["warning_is_set"] = True
+                    config["th_load"][i]["critical"] = c_ranges[i]
+                    config["th_load"][i]["critical_is_set"] = True
+    elif not early_exit and remaining == 1:
         c_ranges = get_threshold(args.positional[0])
         if c_ranges is None:
             exit_status = "UNKNOWN"
-            exit_message = "UNKNOWN - Warning/Critical threshold must be float or float triplet!"
-            exitnagios(exit_status, exit_message)
-        for i in range(3):
-            config["th_load"][i]["critical"] = c_ranges[i]
-            config["th_load"][i]["critical_is_set"] = True
-
-    try:
-        load1, load5, load15 = os.getloadavg()
-    except (OSError, AttributeError):
-        exit_status = "UNKNOWN"
-        exit_message = "UNKNOWN - Failed to retrieve load values"
-        exitnagios(exit_status, exit_message)
-
-    overall_state = STATE_OK
-    perfdata_list: typing.List[str] = []
-    subcheck_details: typing.List[str] = []
-
-    numcpus = os.cpu_count()
-    is_using_scaled_load_values = bool(config["take_into_account_cpus"] and numcpus is not None and numcpus > 0)
-
-    if is_using_scaled_load_values and numcpus is not None:
-        scaled_load1 = load1 / numcpus
-        scaled_load5 = load5 / numcpus
-        scaled_load15 = load15 / numcpus
-        summary = "Scaled Load (" + str(numcpus) + " CPUs): 1m: " + "%.2f" % scaled_load1 + " - 5m: " + "%.2f" % scaled_load5 + " - 15m: " + "%.2f" % scaled_load15
-
-        labels = ["scaled_load1", "scaled_load5", "scaled_load15"]
-        periods = ["1 Minute", "5 Minutes", "15 Minutes"]
-        subcheck_details.append("Scaled Load (divided by number of CPUs):")
-
-        scaled_values = [scaled_load1, scaled_load5, scaled_load15]
-        for i in range(3):
-            state = evaluate_threshold(config["th_load"][i], scaled_values[i])
-            overall_state = max(overall_state, state)
-            perfdata_list.append(format_perfdata(labels[i], scaled_values[i], config["th_load"][i]))
-            subcheck_details.append("  " + periods[i] + ": " + "%.2f" % scaled_values[i])
-    else:
-        summary = "Load: 1m: " + "%.2f" % load1 + " - 5m: " + "%.2f" % load5 + " - 15m: " + "%.2f" % load15
-
-    # Always report total load subchecks & perfdata
-    total_labels = ["load1", "load5", "load15"]
-    periods = ["1 Minute", "5 Minutes", "15 Minutes"]
-    subcheck_details.append("Total Load:")
-
-    total_values = [load1, load5, load15]
-    for i in range(3):
-        if not is_using_scaled_load_values:
-            state = evaluate_threshold(config["th_load"][i], total_values[i])
-            overall_state = max(overall_state, state)
-            perfdata_list.append(format_perfdata(total_labels[i], total_values[i], config["th_load"][i]))
+            exit_message = "Warning/Critical threshold must be float or float triplet!"
+            early_exit = True
         else:
-            perfdata_list.append(format_perfdata(total_labels[i], total_values[i], None))
-        subcheck_details.append("  " + periods[i] + ": " + "%.2f" % total_values[i])
+            for i in range(3):
+                config["th_load"][i]["critical"] = c_ranges[i]
+                config["th_load"][i]["critical_is_set"] = True
 
-    # Optional top CPU-consuming processes
-    if config["n_procs_to_show"] > 0:
-        sub_errors, top_procs = await get_top_consuming_processes(config["n_procs_to_show"])
-        errors = errors + sub_errors
-        subcheck_details.append("Top " + str(config["n_procs_to_show"]) + " CPU time consuming processes:")
-        if sub_errors == 0:
-            subcheck_details.extend(top_procs)
+    if not early_exit:
+        try:
+            load1, load5, load15 = os.getloadavg()
+        except (OSError, AttributeError):
+            exit_status = "UNKNOWN"
+            exit_message = "Failed to retrieve load values"
+            early_exit = True
 
-    state_names = {
-        STATE_OK: "OK",
-        STATE_WARNING: "WARNING",
-        STATE_CRITICAL: "CRITICAL",
-        STATE_UNKNOWN: "UNKNOWN",
-    }
+    if not early_exit:
+        overall_state = STATE_OK
+        perfdata_list: typing.List[str] = []
+        subcheck_details: typing.List[str] = []
 
-    perfdata_str = " ".join(perfdata_list)
-    first_line = summary + " | " + perfdata_str
+        numcpus = os.cpu_count()
+        is_using_scaled_load_values = bool(config["take_into_account_cpus"] and numcpus is not None and numcpus > 0)
 
-    infomsg("\n".join(subcheck_details))
+        if is_using_scaled_load_values and numcpus is not None:
+            scaled_load1 = load1 / numcpus
+            scaled_load5 = load5 / numcpus
+            scaled_load15 = load15 / numcpus
+            summary = "Scaled Load (" + str(numcpus) + " CPUs): 1m: " + "%.2f" % scaled_load1 + " - 5m: " + "%.2f" % scaled_load5 + " - 15m: " + "%.2f" % scaled_load15
 
-    exit_status = state_names[overall_state]
-    exit_message = first_line
+            labels = ["scaled_load1", "scaled_load5", "scaled_load15"]
+            periods = ["1 Minute", "5 Minutes", "15 Minutes"]
+            subcheck_details.append("Scaled Load (divided by number of CPUs):")
+
+            scaled_values = [scaled_load1, scaled_load5, scaled_load15]
+            for i in range(3):
+                state = evaluate_threshold(config["th_load"][i], scaled_values[i])
+                overall_state = max(overall_state, state)
+                perfdata_list.append(format_perfdata(labels[i], scaled_values[i], config["th_load"][i]))
+                subcheck_details.append("  " + periods[i] + ": " + "%.2f" % scaled_values[i])
+        else:
+            summary = "Load: 1m: " + "%.2f" % load1 + " - 5m: " + "%.2f" % load5 + " - 15m: " + "%.2f" % load15
+
+        # Always report total load subchecks & perfdata
+        total_labels = ["load1", "load5", "load15"]
+        periods = ["1 Minute", "5 Minutes", "15 Minutes"]
+        subcheck_details.append("Total Load:")
+
+        total_values = [load1, load5, load15]
+        for i in range(3):
+            if not is_using_scaled_load_values:
+                state = evaluate_threshold(config["th_load"][i], total_values[i])
+                overall_state = max(overall_state, state)
+                perfdata_list.append(format_perfdata(total_labels[i], total_values[i], config["th_load"][i]))
+            else:
+                perfdata_list.append(format_perfdata(total_labels[i], total_values[i], None))
+            subcheck_details.append("  " + periods[i] + ": " + "%.2f" % total_values[i])
+
+        # Optional top CPU-consuming processes
+        if config["n_procs_to_show"] > 0:
+            sub_errors, top_procs = await get_top_consuming_processes(config["n_procs_to_show"])
+            errors = errors + sub_errors
+            subcheck_details.append("Top " + str(config["n_procs_to_show"]) + " CPU time consuming processes:")
+            if sub_errors == 0:
+                subcheck_details.extend(top_procs)
+
+        state_names = {
+            STATE_OK: "OK",
+            STATE_WARNING: "WARNING",
+            STATE_CRITICAL: "CRITICAL",
+            STATE_UNKNOWN: "UNKNOWN",
+        }
+
+        perfdata_str = " ".join(perfdata_list)
+        first_line = summary + " | " + perfdata_str
+
+        infomsg("\n".join(subcheck_details))
+
+        exit_status = state_names[overall_state]
+        exit_message = first_line
+
     exitnagios(exit_status, exit_message)
 
 

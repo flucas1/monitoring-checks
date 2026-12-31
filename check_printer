@@ -5,6 +5,7 @@ import sys
 import argparse
 import re
 import asyncio
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -48,17 +49,17 @@ def exitnagios(status: str, message: str) -> None:
     sys.exit(exitcode)
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+# -------------------------------------------------------------------------------
+
+
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await process.communicate()
-    return process.returncode, stdout, stderr
-
-
-# -------------------------------------------------------------------------------
+    return process.returncode, stdout.decode(), stderr.decode()
 
 
 STATE_OK = 0
@@ -99,19 +100,16 @@ async def walk_snmp(args: argparse.Namespace, oid: str, raw: bool = True) -> str
         cmdline.extend(["-c", args.community])
     cmdline.extend([args.host, oid])
 
-    try:
-        returncode, stdout, stderr = await run_cmd(cmdline)
+    returncode, stdout, stderr = await run_cmd(cmdline)
 
-        if returncode != 0:
-            exitnagios("UNKNOWN", "snmpwalk command error.\n" + stderr.decode().strip())
+    if returncode != 0:
+        raise RuntimeError("snmpwalk command error.\n" + stderr.strip())
 
-        text = stdout.decode().strip()
-        if raw:
-            # Remove leading whitespace and quotes like sed/tr in bash
-            text = "\n".join([line.lstrip().replace('"', "") for line in text.splitlines()])
-        return text
-    except Exception as e:
-        exitnagios("UNKNOWN", "snmpwalk command error.\n" + str(e))
+    text = stdout.strip()
+    if raw:
+        # Remove leading whitespace and quotes like sed/tr in bash
+        text = "\n".join([line.lstrip().replace('"', "") for line in text.splitlines()])
+    return text
 
 
 async def check_model(args: argparse.Namespace) -> tuple:
@@ -510,7 +508,7 @@ async def check_paper_trays(args: argparse.Namespace, param: str, arg_token: str
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Nagios plugin to check the status of networked printers.")
     parser.add_argument("-H", "--host", default="localhost", help="Host name or IP address")
     parser.add_argument("-v", "--snmpversion", choices=["1", "2c", "3"], default="2c", help="SNMP version")
@@ -531,7 +529,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -544,33 +542,36 @@ async def main(forcedargs: list = None) -> None:
     state_string = "No valid check type specified"
     perfdata = ""
 
-    if check_type == "MODEL":
-        state, state_string, perfdata = await check_model(args)
-    elif check_type == "MESSAGES":
-        state, state_string, perfdata = await check_messages(args)
-    elif check_type in ("PAGES", "COUNT", "PAGECOUNT"):
-        state, state_string, perfdata = await check_pagecount(args)
-    elif check_type == "DISPLAY":
-        state, state_string, perfdata = await check_display(args)
-    elif check_type == "STATUS":
-        state, state_string, perfdata = await check_printer_status(args)
-    elif check_type == "CONSUM":
-        state, state_string, perfdata = await check_consumables(args, parameter)
-    elif check_type == "CONSUMX":
-        state, state_string, perfdata = await check_exact_consumable(args, parameter)
-    elif check_type == "TONER":
-        state, state_string, perfdata = await check_toner_levels(args)
-    elif check_type in ("TRAY", "TRAYS"):
-        state, state_string, perfdata = await check_paper_trays(args, parameter, arg_token)
+    try:
+        if check_type == "MODEL":
+            state, state_string, perfdata = await check_model(args)
+        elif check_type == "MESSAGES":
+            state, state_string, perfdata = await check_messages(args)
+        elif check_type in ("PAGES", "COUNT", "PAGECOUNT"):
+            state, state_string, perfdata = await check_pagecount(args)
+        elif check_type == "DISPLAY":
+            state, state_string, perfdata = await check_display(args)
+        elif check_type == "STATUS":
+            state, state_string, perfdata = await check_printer_status(args)
+        elif check_type == "CONSUM":
+            state, state_string, perfdata = await check_consumables(args, parameter)
+        elif check_type == "CONSUMX":
+            state, state_string, perfdata = await check_exact_consumable(args, parameter)
+        elif check_type == "TONER":
+            state, state_string, perfdata = await check_toner_levels(args)
+        elif check_type in ("TRAY", "TRAYS"):
+            state, state_string, perfdata = await check_paper_trays(args, parameter, arg_token)
+    except Exception as e:
+        state = STATE_UNK
+        state_string = "snmpwalk command error.\n" + str(e)
+        perfdata = ""
 
     # Map integer state to status string for exitnagios
     status_map = {STATE_OK: "OK", STATE_WARN: "WARNING", STATE_CRIT: "CRITICAL", STATE_UNK: "UNKNOWN"}
-    status_str = status_map.get(state, "UNKNOWN")
+    exit_status = status_map.get(state, "UNKNOWN")
+    exit_message = state_string + " | " + perfdata
 
-    if perfdata:
-        exitnagios(status_str, state_string + " | " + perfdata)
-    else:
-        exitnagios(status_str, state_string)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
