@@ -158,19 +158,27 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         status_code, reason, content = await fetch_status(protocol, url, args.username, args.password, verify, args.timeout)
         infomsg("http status: " + str(status_code) + " " + reason)
         if status_code >= 500:
-            status_prefix = "CRITICAL" if args.unreachable else "UNKNOWN"
-            exitnagios(status_prefix, reason)
+            exit_status = "CRITICAL" if args.unreachable else "UNKNOWN"
+            exit_message = reason
+            exitnagios(exit_status, exit_message)
         elif status_code != 200:
-            exitnagios("CRITICAL", reason)
+            exit_status = "CRITICAL"
+            exit_message = reason
+            exitnagios(exit_status, exit_message)
     except asyncio.TimeoutError:
-        status_prefix = "CRITICAL" if args.unreachable else "UNKNOWN"
-        exitnagios(status_prefix, "plugin timed out")
+        exit_status = "CRITICAL" if args.unreachable else "UNKNOWN"
+        exit_message = "plugin timed out"
+        exitnagios(exit_status, exit_message)
     except Exception as e:
-        exitnagios("UNKNOWN", str(e))
+        exit_status = "UNKNOWN"
+        exit_message = str(e)
+        exitnagios(exit_status, exit_message)
 
     match = re.search(r"ReqPerSec:\s([0-9\.]+).*?BytesPerSec:\s([0-9\.]+).*?BusyWorkers:\s([0-9]+).*?IdleWorkers:\s([0-9]+).*?Scoreboard:\s(\S*)", content, re.DOTALL)
     if not match:
-        exitnagios("UNKNOWN", "No status information found at " + url)
+        exit_status = "UNKNOWN"
+        exit_message = "No status information found at " + url
+        exitnagios(exit_status, exit_message)
 
     req_per_sec = match.group(1)
     bytes_per_sec = match.group(2)
@@ -207,15 +215,15 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     perf_string = " ".join(perfdata)
 
     if overall_status == 0:
-        status_str = "OK"
+        exit_status = "OK"
     elif overall_status == 1:
-        status_str = "WARNING"
+        exit_status = "WARNING"
     elif overall_status == 2:
-        status_str = "CRITICAL"
+        exit_status = "CRITICAL"
     else:
-        status_str = "UNKNOWN"
-
-    exitnagios(status_str, output + " | " + perf_string)
+        exit_status = "UNKNOWN"
+    exit_message = output + " | " + perf_string
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
