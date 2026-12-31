@@ -272,8 +272,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = "UNKNOWN"
-    exit_message = "unexpected error"
     convertedip = None
     timeoutvalue = 0
     timeoutstatus = "CRITICAL"
@@ -289,30 +287,26 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
+
+    if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling | valid=-1"
-    elif (exclist < 1):
+    elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected | valid=-1"
-
-    if exit_status == "UNKNOWN" and (args.hostname == ""):
+    elif args.hostname == "":
         exit_status = "CRITICAL"
         exit_message = "hostname not defined | valid=-1"
-
-    if exit_status == "UNKNOWN" and (args.mode == ""):
+    elif args.mode == "":
         exit_status = "CRITICAL"
         exit_message = "mode not defined | valid=-1"
-
-    if exit_status == "UNKNOWN" and (args.port == ""):
+    elif args.port == "":
         exit_status = "CRITICAL"
         exit_message = "port not defined | valid=-1"
-
-    if exit_status == "UNKNOWN" and args.filtered not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+    elif args.filtered not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
         exit_status = "CRITICAL"
         exit_message = "filtered status is not valid | valid=-1"
-
-    if exit_status == "UNKNOWN":
+    else:
         parts = args.timeout.split(":")
         timeoutvalue = int(parts[0])
         if len(parts) > 1:
@@ -320,23 +314,20 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         if timeoutstatus not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
             exit_status = "CRITICAL"
             exit_message = "timeout status is not valid | valid=-1"
-
-    if exit_status == "UNKNOWN" and args.sourceip is not None:
-        if args.sourceip in ["private"]:
-            convertedip = findprivateaddress(protocol)
-            if convertedip is None:
+        else:
+            if args.sourceip in ["private"]:
+                convertedip = findprivateaddress(protocol)
+            else:
+                try:
+                    convertedip = resolve_ip_or_interface(protocol, args.sourceip)
+                except:
+                    convertedip = None
+            if convertedip != None:
+                expectedresponses = args.response.split(",")
+                exit_status, exit_message = await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, expectedresponses, args.filtered, timeoutvalue, timeoutstatus, convertedip)
+            else:
                 exit_status = "CRITICAL"
                 exit_message = "invalid sourceip | valid=-1"
-        else:
-            try:
-                convertedip = resolve_ip_or_interface(protocol, args.sourceip)
-            except:
-                exit_status = "CRITICAL"
-                exit_message = "invalid sourceip from interface | valid=-1"
-
-    if exit_status == "UNKNOWN":
-        expectedresponses = args.response.split(",")
-        exit_status, exit_message = await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, expectedresponses, args.filtered, timeoutvalue, timeoutstatus, convertedip)
 
     exitnagios(exit_status, exit_message)
 
