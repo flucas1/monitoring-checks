@@ -8,6 +8,7 @@ import netifaces
 import ipaddress
 import asyncio
 import random
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -43,9 +44,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -64,15 +65,15 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-def processservice(port: int, status: str, service: str, expectedservice: str, exitstatus: str) -> None:
+def processservice(port: int, status: str, service: str, expectedservice: str, exitstatus: str) -> tuple[str, str]:
     if expectedservice == "":
-        exitnagios(exitstatus, "Port is " + status + " and found service " + service + " listening on port " + str(port) + " - no expected service specified | valid=0.5")
+        return (exitstatus, "Port is " + status + " and found service " + service + " listening on port " + str(port) + " - no expected service specified | valid=0.5")
     elif service == expectedservice:
-        exitnagios(exitstatus, "Port is " + status + " and found service " + service + " listening on port " + str(port) + " - and the expected service matches | valid=1")
+        return (exitstatus, "Port is " + status + " and found service " + service + " listening on port " + str(port) + " - and the expected service matches | valid=1")
     elif service == "unknown":
-        exitnagios("CRITICAL", "Port is " + status + " but unknown service listening on port " + str(port) + " - it was expected " + expectedservice + " | valid=0")
+        return ("CRITICAL", "Port is " + status + " but unknown service listening on port " + str(port) + " - it was expected " + expectedservice + " | valid=0")
     else:
-        exitnagios("WARNING", "Port is " + status + " but incorrect service " + service + " listening on port " + str(port) + " - it was expected " + expectedservice + " | valid=0.5")
+        return ("WARNING", "Port is " + status + " but incorrect service " + service + " listening on port " + str(port) + " - it was expected " + expectedservice + " | valid=0.5")
 
 
 def is_local_ipv6(target: str) -> bool:
@@ -95,7 +96,7 @@ def is_local_ipv6(target: str) -> bool:
     return False
 
 
-async def donmapcall(protocol: str, mode: str, hostname: str, port: int, expectedservice: str, expectedresponses: list[str], filteredstatus: str, timeoutvalue: int, timeoutstatus: str, sourceip: str | None) -> None:
+async def donmapcall(protocol: str, mode: str, hostname: str, port: int, expectedservice: str, expectedresponses: list[str], filteredstatus: str, timeoutvalue: int, timeoutstatus: str, sourceip: str | None) -> tuple[str, str]:
     parts = 4
     initial_rtt = str(int(round(timeoutvalue / parts))) + "s"
     max_rtt = str(int(round(timeoutvalue / parts))) + "s"
@@ -107,7 +108,7 @@ async def donmapcall(protocol: str, mode: str, hostname: str, port: int, expecte
         sflag = "-sT" if is_local_ipv6(hostname) else "-sS"
         pflag = ""  # "-PS" #
     else:
-        exitnagios("CRITICAL", "mode must be udp or tcp | valid=-1")
+        return ("CRITICAL", "mode must be udp or tcp | valid=-1")
 
     cmdline = ["/usr/bin/nmap"]
     if protocol != "":
@@ -123,7 +124,7 @@ async def donmapcall(protocol: str, mode: str, hostname: str, port: int, expecte
     exitcode, output, errors = await run_cmd(cmdline)
 
     if exitcode >= 2:
-        exitnagios("CRITICAL", "nmap returned error code " + str(exitcode) + ": " + errors + " | valid=-1")
+        return ("CRITICAL", "nmap returned error code " + str(exitcode) + ": " + errors + " | valid=-1")
 
     response = ""
     for line in output.splitlines():
@@ -151,37 +152,37 @@ async def donmapcall(protocol: str, mode: str, hostname: str, port: int, expecte
 
             valid_statuses = {"open", "open|filtered", "filtered", "closed"}
             if status not in valid_statuses:
-                exitnagios("CRITICAL", "cannot map status | valid=-1")
+                return ("CRITICAL", "cannot map status | valid=-1")
 
             # Check if nmap's status matches any of the requested statuses
             if status in normalized_expected:
                 if status == "closed":
-                    exitnagios("OK", "Port " + str(port) + " is closed | valid=1")
+                    return ("OK", "Port " + str(port) + " is closed | valid=1")
                 else:
-                    processservice(port, status, service, expectedservice, "OK")
+                    return processservice(port, status, service, expectedservice, "OK")
             else:
                 # Handle non-matching statuses
                 if status == "closed":
-                    exitnagios("CRITICAL", "Port " + str(port) + " is closed instead of " + ",".join(expectedresponses) + " | valid=0")
+                    return ("CRITICAL", "Port " + str(port) + " is closed instead of " + ",".join(expectedresponses) + " | valid=0")
                 elif "closed" in normalized_expected:
                     # Expected closed, but port is reachable
                     if status == "filtered":
-                        exitnagios("WARNING", "Port " + str(port) + " is reachable (filtered) | valid=0.5")
+                        return ("WARNING", "Port " + str(port) + " is reachable (filtered) | valid=0.5")
                     else:
-                        exitnagios("CRITICAL", "Port " + str(port) + " is reachable (" + status + ") | valid=0")
+                        return ("CRITICAL", "Port " + str(port) + " is reachable (" + status + ") | valid=0")
                 elif status == "filtered":
                     # Filtered wasn't in expectedresponses, fall back to -f/--filtered
-                    processservice(port, status, service, expectedservice, filteredstatus)
+                    return processservice(port, status, service, expectedservice, filteredstatus)
                 else:
                     # e.g., got "open" or "open|filtered" when only "filtered" was expected
-                    processservice(port, status, service, expectedservice, "WARNING")
+                    return processservice(port, status, service, expectedservice, "WARNING")
 
         except Exception as e:
-            exitnagios("CRITICAL", "exception - " + str(e) + " | valid=-1")
+            return ("CRITICAL", "exception - " + str(e) + " | valid=-1")
     else:
-        exitnagios(timeoutstatus, "nmap response is empty for command \"" + " ".join(cmdline) + "\"" + " | valid=-1")
+        return (timeoutstatus, "nmap response is empty for command \"" + " ".join(cmdline) + "\"" + " | valid=-1")
 
-    exitnagios("CRITICAL", "unexpected scenario" + " | valid=-1")
+    return ("CRITICAL", "unexpected scenario" + " | valid=-1")
 
 # -------------------------------------------------------------------------------
 
@@ -249,7 +250,7 @@ def resolve_ip_or_interface(protocol: str, target: str) -> str:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -267,9 +268,15 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "UNKNOWN"
+    exit_message = "unexpected error"
+    convertedip = None
+    timeoutvalue = 0
+    timeoutstatus = "CRITICAL"
 
     protocol = None
     exclist = 0
@@ -283,46 +290,55 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling | valid=-1")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling | valid=-1"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected | valid=-1")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected | valid=-1"
 
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined | valid=-1")
+    if exit_status == "UNKNOWN" and (args.hostname == ""):
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined | valid=-1"
 
-    if (args.mode == ""):
-        exitnagios("CRITICAL", "mode not defined | valid=-1")
+    if exit_status == "UNKNOWN" and (args.mode == ""):
+        exit_status = "CRITICAL"
+        exit_message = "mode not defined | valid=-1"
 
-    if (args.port == ""):
-        exitnagios("CRITICAL", "port not defined | valid=-1")
+    if exit_status == "UNKNOWN" and (args.port == ""):
+        exit_status = "CRITICAL"
+        exit_message = "port not defined | valid=-1"
 
-    if args.filtered not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exitnagios("CRITICAL", "filtered status is not valid | valid=-1")
+    if exit_status == "UNKNOWN" and args.filtered not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+        exit_status = "CRITICAL"
+        exit_message = "filtered status is not valid | valid=-1"
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exitnagios("CRITICAL", "timeout status is not valid | valid=-1")
+    if exit_status == "UNKNOWN":
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        if timeoutstatus not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid | valid=-1"
 
-    if args.sourceip is not None:
+    if exit_status == "UNKNOWN" and args.sourceip is not None:
         if args.sourceip in ["private"]:
             convertedip = findprivateaddress(protocol)
             if convertedip is None:
-                exitnagios("CRITICAL", "invalid sourceip | valid=-1")
+                exit_status = "CRITICAL"
+                exit_message = "invalid sourceip | valid=-1"
         else:
             try:
                 convertedip = resolve_ip_or_interface(protocol, args.sourceip)
             except:
-                exitnagios("CRITICAL", "invalid sourceip from interface | valid=-1")
-    else:
-        convertedip = None
+                exit_status = "CRITICAL"
+                exit_message = "invalid sourceip from interface | valid=-1"
 
-    expectedresponses = args.response.split(",")
-    await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, expectedresponses, args.filtered, timeoutvalue, timeoutstatus, convertedip)
+    if exit_status == "UNKNOWN":
+        expectedresponses = args.response.split(",")
+        exit_status, exit_message = await donmapcall(protocol, args.mode, args.hostname, int(args.port), args.service, expectedresponses, args.filtered, timeoutvalue, timeoutstatus, convertedip)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

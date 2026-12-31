@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import hmac
+import typing
 import hashlib
 import argparse
 import aiohttp
@@ -45,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -141,7 +142,7 @@ async def checkblockedemails(domain: str, session: aiohttp.ClientSession, creden
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="target hostname")
     parser.add_argument("-f", "--filetokens", dest="filetokens", default="", help="file with tokens")
@@ -152,75 +153,83 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = "unknown error"
+
     hostname = args.hostname
     if (hostname == ""):
-        exitnagios("CRITICAL", "hostname not specified")
+        exit_status = "CRITICAL"
+        exit_message = "hostname not specified"
+    else:
+        filetokens = args.filetokens
+        if (filetokens == ""):
+            dir_path = os.path.dirname(os.path.realpath(__file__))
+            filetokens = os.path.join(dir_path, "ovhmailtoken")
 
-    filetokens = args.filetokens
-    if (filetokens == ""):
-        dir_path = os.path.dirname(os.path.realpath(__file__))
-        filetokens = os.path.join(dir_path, "ovhmailtoken")
+        credentials = None
+        for counter in range(5):
+            if credentials == None:
+                credentials = await generateOvhCredentials(filetokens)
+            if (credentials == None) and (counter < 4):
+                await asyncio.sleep(10)
+            else:
+                break
 
-    credentials = None
-    for counter in range(5):
+        listdomains = hostname.split(",")
+        finallist = []
         if credentials == None:
-            credentials = await generateOvhCredentials(filetokens)
-        if (credentials == None) and (counter < 4):
-            await asyncio.sleep(10)
+            infomsg("Unable to generate OVH client")
+            result = False
+            # raise exception only on failure, if cannot check status, let monitoring system handle notifications
         else:
-            break
+            infomsg("Checking blocked emails")
+            result = True
+            async with aiohttp.ClientSession() as session:
+                # https://github.com/ovh/python-ovh
+                # Instantiate. Visit https://api.ovh.com/createToken/?GET=/me to get your credentials
+                try:
+                    me_info = await ovh_api_get(session, "/me", credentials)
+                    infomsg("Logged in OVH as " + me_info["email"])
+                    api_info = await ovh_api_get(session, "/me/api/application", credentials)
+                    infomsg("List of applications in OVH as " + str(api_info))
+                except Exception as e:
+                    infomsg("exception - " + str(e))
+                    result = False
 
-    listdomains = hostname.split(",")
-    finallist = []
-    if credentials == None:
-        infomsg("Unable to generate OVH client")
-        result = False
-        # raise exception only on failure, if cannot check status, let monitoring system handle notifications
-    else:
-        infomsg("Checking blocked emails")
-        result = True
-        async with aiohttp.ClientSession() as session:
-            # https://github.com/ovh/python-ovh
-            # Instantiate. Visit https://api.ovh.com/createToken/?GET=/me to get your credentials
-            try:
-                me_info = await ovh_api_get(session, "/me", credentials)
-                infomsg("Logged in OVH as " + me_info["email"])
-                api_info = await ovh_api_get(session, "/me/api/application", credentials)
-                infomsg("List of applications in OVH as " + str(api_info))
-            except Exception as e:
-                infomsg("exception - " + str(e))
-                result = False
+                if result:
+                    for domain in listdomains:
+                        gotresults = False
+                        for index in range(3):
+                            blocked = await checkblockedemails(domain.strip(), session, credentials)
+                            if blocked == None:
+                                result = False
+                            elif blocked == False:
+                                gotresults = True
+                                result = False
+                            elif len(blocked) > 0:
+                                finallist = finallist + blocked
+                                gotresults = True
+                                result = False
+                            else:
+                                gotresults = True
+                            if gotresults == False:
+                                infomsg("waiting...")
+                                await asyncio.sleep(60)
+                            else:
+                                break
 
-            if result:
-                for domain in listdomains:
-                    gotresults = False
-                    for index in range(3):
-                        blocked = await checkblockedemails(domain.strip(), session, credentials)
-                        if blocked == None:
-                            result = False
-                        elif blocked == False:
-                            gotresults = True
-                            result = False
-                        elif len(blocked) > 0:
-                            finallist = finallist + blocked
-                            gotresults = True
-                            result = False
-                        else:
-                            gotresults = True
-                        if gotresults == False:
-                            infomsg("waiting...")
-                            await asyncio.sleep(60)
-                        else:
-                            break
+        if (result == True):
+            exit_status = "OK"
+            exit_message = "no accounts blocked"
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "there are issues with the domain settings or blocked accounts - " + " ".join(finallist)
 
-    if (result == True):
-        exitnagios("OK", "no accounts blocked")
-    else:
-        exitnagios("CRITICAL", "there are issues with the domain settings or blocked accounts - " + " ".join(finallist))
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

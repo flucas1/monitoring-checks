@@ -52,7 +52,18 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_threshold(thresh_str: str | None) -> tuple[float, float, bool]:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return returncode, stdout.decode("utf-8"), stderr.decode("utf-8")
+
+
+def parse_threshold(thresh_str: str | None) -> tuple[float | None, float | None, bool]:
     if not thresh_str:
         return None, None, False
     thresh_str = str(thresh_str).strip()
@@ -99,29 +110,21 @@ def check_threshold(value: str, warning: str | None, critical: str | None) -> st
 
 async def run_squidclient(squidclient: str, host: str, port: int, user: str, password: str) -> str:
     cmdline = [squidclient, "-h", host, "-p", str(port), "-U", user, "-W", password, "mgr:info"]
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
+    returncode, stdout, stderr = await run_cmd(cmdline)
 
-    if process.returncode != 0:
-        raise RuntimeError("Command failed with return code " + str(process.returncode))
+    if returncode != 0:
+        raise RuntimeError("Command failed with return code " + str(returncode))
 
-    return stdout.decode("utf-8")
+    return stdout
 
 
 async def read_credentials(file_path: str) -> tuple[str, str]:
-    try:
-        async with aiofiles.open(file_path, "rb") as f:
-            content = await f.read()
-            lines = content.decode("utf-8").strip().splitlines()
-            user = lines[0] if len(lines) > 0 else ""
-            password = lines[1] if len(lines) > 1 else ""
-            return user, password
-    except Exception as e:
-        exitnagios("CRITICAL", "Could not open " + str(file_path) + " for reading: " + str(e))
+    async with aiofiles.open(file_path, "rb") as f:
+        content = await f.read()
+        lines = content.decode("utf-8").strip().splitlines()
+        user = lines[0] if len(lines) > 0 else ""
+        password = lines[1] if len(lines) > 1 else ""
+        return user, password
 
 
 # -------------------------------------------------------------------------------
@@ -155,132 +158,161 @@ async def main(forcedargs: list[str] | None = None) -> None:
     critical = args.critical
     squidclient = "/usr/bin/squidclient"
 
+    exit_status = "UNKNOWN"
+    exit_message = "unknown error"
+
+    output = None
+
     if args.filecreds:
-        user, password = await read_credentials(args.filecreds)
-
-    try:
-        output = await run_squidclient(squidclient, host, port, user, password)
-    except Exception as e:
-        exitnagios("CRITICAL", "error executing " + str(squidclient) + ": " + str(e))
-
-    parsed_data = {}
-
-    for line in output.splitlines():
-        m = re.search(r"\s+Number of clients accessing cache:\s+([0-9]+)", line)
-        if m:
-            parsed_data["connection_nbclient"] = m.group(1)
-
-        m = re.search(r"\s+Number of HTTP requests received:\s+([0-9]+)", line)
-        if m:
-            parsed_data["connection_nbhttpreceived"] = m.group(1)
-
-        m = re.search(r"\s+Number of ICP messages received:\s+([0-9]+)", line)
-        if m:
-            parsed_data["connection_nbicpreceived"] = m.group(1)
-
-        m = re.search(r"\s+Number of ICP messages sent:\s+([0-9]+)", line)
-        if m:
-            parsed_data["connection_nbicpsent"] = m.group(1)
-
-        m = re.search(r"\s+Number of queued ICP replies:\s+([0-9]+)", line)
-        if m:
-            parsed_data["connection_nbicpqueued"] = m.group(1)
-
-        m = re.search(r"\s+Request Hit Ratios:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["cache_requesthitratio5"] = m.group(1)
-            parsed_data["cache_requesthitratio60"] = m.group(2)
-
-        m = re.search(r"\s+Byte Hit Ratios:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["cache_bytehitratio5"] = m.group(1)
-            parsed_data["cache_bytehitratio60"] = m.group(2)
-
-        m = re.search(r"\s+Hits as % of all requests:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["cache_requesthitratio5"] = m.group(1)
-            parsed_data["cache_requesthitratio60"] = m.group(2)
-
-        m = re.search(r"\s+Hits as % of bytes sent:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["cache_bytehitratio5"] = m.group(1)
-            parsed_data["cache_bytehitratio60"] = m.group(2)
-
-        m = re.search(r"\s+CPU Usage:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["resource_cpu5s"] = m.group(1)
-
-        m = re.search(r"\s+CPU Usage, 5 minute avg:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["resource_cpu5m"] = m.group(1)
-
-        m = re.search(r"\s+CPU Usage, 60 minute avg:\s+([0-9\.]+)%", line)
-        if m:
-            parsed_data["resource_cpu60m"] = m.group(1)
-
-        m = re.search(r"\s+Total in use:\s+([0-9]+)", line)
-        if m:
-            parsed_data["memory_used"] = m.group(1)
-
-        m = re.search(r"\s+Total size:\s+([0-9]+)", line)
-        if m:
-            parsed_data["memory_available"] = m.group(1)
-
-        m = re.search(r"\s+Maximum number of file descriptors:\s+([0-9]+)", line)
-        if m:
-            parsed_data["fd_available"] = m.group(1)
-
-        m = re.search(r"\s+Number of file desc currently in use:\s+([0-9]+)", line)
-        if m:
-            parsed_data["fd_used"] = m.group(1)
-
-    if re.search(r"Connections", data_type, re.IGNORECASE):
-        if "connection_nbclient" not in parsed_data:
-            exitnagios("CRITICAL", "cannot parse connections data")
+        try:
+            user, password = await read_credentials(args.filecreds)
+        except Exception as e:
+            exit_status = "CRITICAL"
+            exit_message = "Could not open " + str(args.filecreds) + " for reading: " + str(e)
         else:
-            msg = "Squid have " + str(parsed_data["connection_nbclient"]) + " clients and " + str(parsed_data.get("connection_nbicpqueued", 0)) + " ICP requests queued"
-            perf = "\"HTTP requests\"=" + str(parsed_data.get("connection_nbhttpreceived", 0)) + "c \"sent ICP requests\"=" + str(parsed_data.get("connection_nbicpsent", 0)) + "c \"received ICP requests\"=" + str(parsed_data.get("connection_nbicpreceived", 0)) + "c"
-            exitnagios("OK", msg + " | " + perf)
+            try:
+                output = await run_squidclient(squidclient, host, port, user, password)
+            except Exception as e:
+                exit_status = "CRITICAL"
+                exit_message = "error executing " + str(squidclient) + ": " + str(e)
+    else:
+        try:
+            output = await run_squidclient(squidclient, host, port, user, password)
+        except Exception as e:
+            exit_status = "CRITICAL"
+            exit_message = "error executing " + str(squidclient) + ": " + str(e)
 
-    elif re.search(r"Cache", data_type, re.IGNORECASE):
-        if "cache_requesthitratio5" not in parsed_data:
-            exitnagios("CRITICAL", "cannot parse cache data")
-        else:
-            msg = "Requests Hit Ratio 5min: " + str(parsed_data["cache_requesthitratio5"]) + ", Requests Hit Ratio 60min: " + str(parsed_data["cache_requesthitratio60"]) + ", Byte Hit Ratio 5min: " + str(parsed_data["cache_bytehitratio5"]) + ", Byte Hit Ratio 60min: " + str(parsed_data["cache_bytehitratio60"])
-            perf = "\"Requests Hit Ratio 5min\"=" + str(parsed_data["cache_requesthitratio5"]) + "% \"Requests Hit Ratio 60min\"=" + str(parsed_data["cache_requesthitratio60"]) + "% \"Byte Hit Ratio 5min\"=" + str(parsed_data["cache_bytehitratio5"]) + "% \"Byte Hit Ratio 60min\"=" + str(parsed_data["cache_bytehitratio60"]) + "%"
-            exitnagios("OK", msg + " | " + perf)
+    if output is not None:
+        parsed_data = {}
 
-    elif re.search(r"Resources", data_type, re.IGNORECASE):
-        if "resource_cpu5s" not in parsed_data:
-            exitnagios("CRITICAL", "cannot parse resources data")
-        else:
-            msg = "CPU used 5s: " + str(parsed_data["resource_cpu5s"]) + ", CPU used 5m: " + str(parsed_data.get("resource_cpu5m", 0)) + ", CPU used 60m: " + str(parsed_data.get("resource_cpu60m", 0))
-            perf = "\"CPU used 5s\"=" + str(parsed_data["resource_cpu5s"]) + "% \"CPU used 5m\"=" + str(parsed_data.get("resource_cpu5m", 0)) + "% \"CPU used 60m\"=" + str(parsed_data.get("resource_cpu60m", 0)) + "%"
-            exitnagios("OK", msg + " | " + perf)
+        for line in output.splitlines():
+            m = re.search(r"\s+Number of clients accessing cache:\s+([0-9]+)", line)
+            if m:
+                parsed_data["connection_nbclient"] = m.group(1)
 
-    elif re.search(r"Memory", data_type, re.IGNORECASE):
-        if "memory_used" not in parsed_data:
-            exitnagios("CRITICAL", "cannot parse memory data")
-        else:
-            val = parsed_data["memory_used"]
-            status = check_threshold(val, warning, critical)
-            msg = "Squid use " + str(val) + " KB of memory"
-            warn_str = str(warning) if warning else ""
-            crit_str = str(critical) if critical else ""
-            perf = "\"Memory used\"=" + str(val) + "KB;" + warn_str + ";" + crit_str + " \"Memory available\"=" + str(parsed_data.get("memory_available", 0)) + "KB"
-            exitnagios(status, msg + " | " + perf)
+            m = re.search(r"\s+Number of HTTP requests received:\s+([0-9]+)", line)
+            if m:
+                parsed_data["connection_nbhttpreceived"] = m.group(1)
 
-    elif re.search(r"FileDescriptors", data_type, re.IGNORECASE):
-        if "fd_used" not in parsed_data:
-            exitnagios("CRITICAL", "cannot parse filedescriptors data")
-        else:
-            val = parsed_data["fd_used"]
-            status = check_threshold(val, warning, critical)
-            msg = "Squid work fine."
-            warn_str = str(warning) if warning else ""
-            crit_str = str(critical) if critical else ""
-            perf = "\"Max FD\"=" + str(parsed_data.get("fd_available", 0)) + " \"Cur FD\"=" + str(val) + ";" + warn_str + ";" + crit_str
-            exitnagios(status, msg + " | " + perf)
+            m = re.search(r"\s+Number of ICP messages received:\s+([0-9]+)", line)
+            if m:
+                parsed_data["connection_nbicpreceived"] = m.group(1)
+
+            m = re.search(r"\s+Number of ICP messages sent:\s+([0-9]+)", line)
+            if m:
+                parsed_data["connection_nbicpsent"] = m.group(1)
+
+            m = re.search(r"\s+Number of queued ICP replies:\s+([0-9]+)", line)
+            if m:
+                parsed_data["connection_nbicpqueued"] = m.group(1)
+
+            m = re.search(r"\s+Request Hit Ratios:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["cache_requesthitratio5"] = m.group(1)
+                parsed_data["cache_requesthitratio60"] = m.group(2)
+
+            m = re.search(r"\s+Byte Hit Ratios:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["cache_bytehitratio5"] = m.group(1)
+                parsed_data["cache_bytehitratio60"] = m.group(2)
+
+            m = re.search(r"\s+Hits as % of all requests:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["cache_requesthitratio5"] = m.group(1)
+                parsed_data["cache_requesthitratio60"] = m.group(2)
+
+            m = re.search(r"\s+Hits as % of bytes sent:\s+5min:\s+([0-9\.]+)%,\s+60min:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["cache_bytehitratio5"] = m.group(1)
+                parsed_data["cache_bytehitratio60"] = m.group(2)
+
+            m = re.search(r"\s+CPU Usage:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["resource_cpu5s"] = m.group(1)
+
+            m = re.search(r"\s+CPU Usage, 5 minute avg:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["resource_cpu5m"] = m.group(1)
+
+            m = re.search(r"\s+CPU Usage, 60 minute avg:\s+([0-9\.]+)%", line)
+            if m:
+                parsed_data["resource_cpu60m"] = m.group(1)
+
+            m = re.search(r"\s+Total in use:\s+([0-9]+)", line)
+            if m:
+                parsed_data["memory_used"] = m.group(1)
+
+            m = re.search(r"\s+Total size:\s+([0-9]+)", line)
+            if m:
+                parsed_data["memory_available"] = m.group(1)
+
+            m = re.search(r"\s+Maximum number of file descriptors:\s+([0-9]+)", line)
+            if m:
+                parsed_data["fd_available"] = m.group(1)
+
+            m = re.search(r"\s+Number of file desc currently in use:\s+([0-9]+)", line)
+            if m:
+                parsed_data["fd_used"] = m.group(1)
+
+        if re.search(r"Connections", data_type, re.IGNORECASE):
+            if "connection_nbclient" not in parsed_data:
+                exit_status = "CRITICAL"
+                exit_message = "cannot parse connections data"
+            else:
+                msg = "Squid have " + str(parsed_data["connection_nbclient"]) + " clients and " + str(parsed_data.get("connection_nbicpqueued", 0)) + " ICP requests queued"
+                perf = "\"HTTP requests\"=" + str(parsed_data.get("connection_nbhttpreceived", 0)) + "c \"sent ICP requests\"=" + str(parsed_data.get("connection_nbicpsent", 0)) + "c \"received ICP requests\"=" + str(parsed_data.get("connection_nbicpreceived", 0)) + "c"
+                exit_status = "OK"
+                exit_message = msg + " | " + perf
+
+        elif re.search(r"Cache", data_type, re.IGNORECASE):
+            if "cache_requesthitratio5" not in parsed_data:
+                exit_status = "CRITICAL"
+                exit_message = "cannot parse cache data"
+            else:
+                msg = "Requests Hit Ratio 5min: " + str(parsed_data["cache_requesthitratio5"]) + ", Requests Hit Ratio 60min: " + str(parsed_data["cache_requesthitratio60"]) + ", Byte Hit Ratio 5min: " + str(parsed_data["cache_bytehitratio5"]) + ", Byte Hit Ratio 60min: " + str(parsed_data["cache_bytehitratio60"])
+                perf = "\"Requests Hit Ratio 5min\"=" + str(parsed_data["cache_requesthitratio5"]) + "% \"Requests Hit Ratio 60min\"=" + str(parsed_data["cache_requesthitratio60"]) + "% \"Byte Hit Ratio 5min\"=" + str(parsed_data["cache_bytehitratio5"]) + "% \"Byte Hit Ratio 60min\"=" + str(parsed_data["cache_bytehitratio60"]) + "%"
+                exit_status = "OK"
+                exit_message = msg + " | " + perf
+
+        elif re.search(r"Resources", data_type, re.IGNORECASE):
+            if "resource_cpu5s" not in parsed_data:
+                exit_status = "CRITICAL"
+                exit_message = "cannot parse resources data"
+            else:
+                msg = "CPU used 5s: " + str(parsed_data["resource_cpu5s"]) + ", CPU used 5m: " + str(parsed_data.get("resource_cpu5m", 0)) + ", CPU used 60m: " + str(parsed_data.get("resource_cpu60m", 0))
+                perf = "\"CPU used 5s\"=" + str(parsed_data["resource_cpu5s"]) + "% \"CPU used 5m\"=" + str(parsed_data.get("resource_cpu5m", 0)) + "% \"CPU used 60m\"=" + str(parsed_data.get("resource_cpu60m", 0)) + "%"
+                exit_status = "OK"
+                exit_message = msg + " | " + perf
+
+        elif re.search(r"Memory", data_type, re.IGNORECASE):
+            if "memory_used" not in parsed_data:
+                exit_status = "CRITICAL"
+                exit_message = "cannot parse memory data"
+            else:
+                val = parsed_data["memory_used"]
+                status = check_threshold(val, warning, critical)
+                msg = "Squid use " + str(val) + " KB of memory"
+                warn_str = str(warning) if warning else ""
+                crit_str = str(critical) if critical else ""
+                perf = "\"Memory used\"=" + str(val) + "KB;" + warn_str + ";" + crit_str + " \"Memory available\"=" + str(parsed_data.get("memory_available", 0)) + "KB"
+                exit_status = status
+                exit_message = msg + " | " + perf
+
+        elif re.search(r"FileDescriptors", data_type, re.IGNORECASE):
+            if "fd_used" not in parsed_data:
+                exit_status = "CRITICAL"
+                exit_message = "cannot parse filedescriptors data"
+            else:
+                val = parsed_data["fd_used"]
+                status = check_threshold(val, warning, critical)
+                msg = "Squid work fine."
+                warn_str = str(warning) if warning else ""
+                crit_str = str(critical) if critical else ""
+                perf = "\"Max FD\"=" + str(parsed_data.get("fd_available", 0)) + " \"Cur FD\"=" + str(val) + ";" + warn_str + ";" + crit_str
+                exit_status = status
+                exit_message = msg + " | " + perf
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

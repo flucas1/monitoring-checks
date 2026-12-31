@@ -9,6 +9,7 @@ import pwd
 import re
 import sys
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -45,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -223,19 +224,19 @@ def parse_int_arg(value: str, error_message: str) -> int:
     try:
         return int(value)
     except ValueError:
-        exitnagios(STATE_UNKNOWN, error_message)
+        raise ValueError(error_message)
 
 
 def parse_float_arg(value: str, error_message: str) -> float:
     try:
         return float(value)
     except ValueError:
-        exitnagios(STATE_UNKNOWN, error_message)
+        raise ValueError(error_message)
 
 
 def parse_positive_int_arg(value: str) -> int:
     if not value.isdigit() or int(value) <= 0:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Timeout interval must be a positive integer: " + value)
+        raise ValueError("PROCS UNKNOWN: Timeout interval must be a positive integer: " + value)
     return int(value)
 
 
@@ -249,7 +250,7 @@ def parse_user_arg(value: str) -> tuple[int, str]:
             uid = pw.pw_uid
     except KeyError:
         msg = "UID was not found" if value.isdigit() else "User name was not found"
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: " + msg + ": " + value)
+        raise ValueError("PROCS UNKNOWN: " + msg + ": " + value)
     return uid, pw.pw_name
 
 
@@ -257,16 +258,16 @@ def parse_regex_arg(value: str) -> re.Pattern:
     try:
         return re.compile(value)
     except re.error as err:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not compile regular expression - " + str(err))
+        raise ValueError("PROCS UNKNOWN: Could not compile regular expression - " + str(err))
 
 
 def parse_metric_arg(value: str) -> int:
     if value not in METRIC_MAP:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!")
+        raise ValueError("PROCS UNKNOWN: Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!")
     return METRIC_MAP[value]
 
 
-def process_arguments(args: argparse.Namespace) -> None:
+def process_arguments(args: argparse.Namespace) -> tuple[str, str] | None:
     global timeout_interval
     if args.timeout is not None:
         timeout_interval = args.timeout
@@ -359,10 +360,11 @@ def process_arguments(args: argparse.Namespace) -> None:
             "critical": parse_range(args.critical_range),
         }
     except ValueError:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Invalid threshold range specified")
+        return (STATE_UNKNOWN, "PROCS UNKNOWN: Invalid threshold range specified")
 
     args.options = options or ALL
     args.fmt = ", ".join(fmt_parts)
+    return None
 
 
 def get_self_identity(args: argparse.Namespace) -> tuple[int, int, int, int]:
@@ -380,45 +382,55 @@ def get_self_identity(args: argparse.Namespace) -> tuple[int, int, int, int]:
     return mypid, myppid, mydev, myino
 
 
-async def read_process_lines(args: argparse.Namespace) -> list[str]:
+async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, bytes, bytes]:
+    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        if timeout is not None:
+            stdout_data, stderr_data = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        else:
+            stdout_data, stderr_data = await process.communicate()
+    except asyncio.TimeoutError:
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await process.wait()
+        raise
+    return process.returncode, stdout_data, stderr_data
+
+
+async def read_process_lines(args: argparse.Namespace) -> tuple[list[str] | None, str | None, str | None]:
     cmdline = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
     infomsg("CMD: " + " ".join(cmdline))
 
     if args.input_filename is None:
-        process = None
         try:
-            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            stdout_data, stderr_data = await asyncio.wait_for(process.communicate(), timeout=timeout_interval)
+            returncode, stdout_data, stderr_data = await run_cmd(cmdline, timeout=timeout_interval)
         except asyncio.TimeoutError:
-            if process is not None and process.returncode is None:
-                try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-                await process.wait()
-            exitnagios(STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(timeout_interval) + " seconds")
+            return (None, STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(timeout_interval) + " seconds")
         except OSError as exc:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Failed to execute ps command: " + str(exc))
+            return (None, STATE_UNKNOWN, "PROCS UNKNOWN: Failed to execute ps command: " + str(exc))
 
-        if process.returncode != 0:
-            exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: ps command failed with return code " + str(process.returncode))
+        if returncode != 0:
+            return (None, STATE_UNKNOWN, "PROCS UNKNOWN: ps command failed with return code " + str(returncode))
         if stderr_data:
             err_lines = stderr_data.decode(errors="replace").splitlines()
             first_err = err_lines[0] if err_lines else ""
             infomsg("System call sent warnings to stderr: " + first_err)
-            exitnagios(STATE_WARNING, "PROCS WARNING: " + first_err)
-        return stdout_data.decode(errors="replace").splitlines()
+            return (None, STATE_WARNING, "PROCS WARNING: " + first_err)
+        return (stdout_data.decode(errors="replace").splitlines(), None, None)
 
     start_time = time.monotonic()
     try:
         async with aiofiles.open(args.input_filename, "r", encoding="utf-8", errors="replace") as f:
             content = await f.read()
     except OSError as exc:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not open input file: " + str(exc))
+        return (None, STATE_UNKNOWN, "PROCS UNKNOWN: Could not open input file: " + str(exc))
     elapsed = time.monotonic() - start_time
     if elapsed > timeout_interval:
-        exitnagios(STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(timeout_interval) + " seconds")
-    return content.splitlines()
+        return (None, STATE_CRITICAL, "CRITICAL - Plugin timed out after " + str(timeout_interval) + " seconds")
+    return (content.splitlines(), None, None)
 
 
 def parse_process_lines(lines: list[str]) -> tuple[list[tuple], int]:
@@ -533,7 +545,7 @@ def evaluate_metric_status(args: argparse.Namespace, procvsz: int, procrss: int,
     return STATE_OK
 
 
-def evaluate_processes(args: argparse.Namespace, parsed_procs: list[tuple], kthread_ppid: int, self_identity: tuple[int, int, int, int]) -> tuple[str, int, int, int, str]:
+def evaluate_processes(args: argparse.Namespace, parsed_procs: list[tuple], kthread_ppid: int, self_identity: tuple[int, int, int, int]) -> tuple[str, int, int, int, str, str | None, str | None]:
     result = STATE_UNKNOWN
     warn = 0
     crit = 0
@@ -571,7 +583,7 @@ def evaluate_processes(args: argparse.Namespace, parsed_procs: list[tuple], kthr
                 result = max_state(result, temporary_result)
 
     if found == 0:
-        exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Unable to read output")
+        return (None, 0, 0, 0, "", STATE_UNKNOWN, "PROCS UNKNOWN: Unable to read output")
 
     if result == STATE_UNKNOWN:
         result = STATE_OK
@@ -579,7 +591,7 @@ def evaluate_processes(args: argparse.Namespace, parsed_procs: list[tuple], kthr
     if args.metric == METRIC_PROCS:
         result = max_state(result, get_status(float(procs), args.procs_thresholds))
 
-    return result, procs, warn, crit, fails
+    return (result, procs, warn, crit, fails, None, None)
 
 
 def format_output(args: argparse.Namespace, fails: str, result: str, procs: int, warn: int, crit: int) -> str:
@@ -617,7 +629,7 @@ def format_output(args: argparse.Namespace, fails: str, result: str, procs: int,
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     if forcedargs is None:
         forcedargs = sys.argv[1:]
 
@@ -650,17 +662,36 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return parsed
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
-    args = parse_args(forcedargs)
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    exit_status = STATE_UNKNOWN
+    exit_message = ""
+
+    try:
+        args = parse_args(forcedargs)
+    except ValueError as exc:
+        exitnagios(STATE_UNKNOWN, str(exc))
+        return
+
     setcandebug(args.debug)
 
-    process_arguments(args)
-    self_identity = get_self_identity(args)
-    lines = await read_process_lines(args)
-    parsed_procs, kthread_ppid = parse_process_lines(lines)
-    result, procs, warn, crit, fails = evaluate_processes(args, parsed_procs, kthread_ppid, self_identity)
-    message = format_output(args, fails, result, procs, warn, crit)
+    proc_err = process_arguments(args)
+    if proc_err is not None:
+        exitnagios(proc_err[0], proc_err[1])
+        return
 
+    self_identity = get_self_identity(args)
+    lines, read_status, read_message = await read_process_lines(args)
+    if read_status is not None:
+        exitnagios(read_status, read_message)
+        return
+
+    parsed_procs, kthread_ppid = parse_process_lines(lines)
+    result, procs, warn, crit, fails, eval_status, eval_message = evaluate_processes(args, parsed_procs, kthread_ppid, self_identity)
+    if eval_status is not None:
+        exitnagios(eval_status, eval_message)
+        return
+
+    message = format_output(args, fails, result, procs, warn, crit)
     exitnagios(result, message)
 
 

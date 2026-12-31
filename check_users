@@ -43,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -56,6 +56,12 @@ STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
+
+
+async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, bytes, bytes]:
+    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    stdout, stderr = await process.communicate()
+    return (process.returncode, stdout, stderr)
 
 
 def parse_range_string(range_str: str) -> typing.Tuple[float, float, bool, bool, bool]:
@@ -123,9 +129,8 @@ async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
     if os.path.isdir("/run/systemd/seats"):
         try:
             cmdline = ["/usr/bin/loginctl", "list-sessions", "--no-legend"]
-            process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            stdout, _ = await process.communicate()
-            if process.returncode != 0:
+            returncode, stdout, _ = await run_cmd(cmdline)
+            if returncode != 0:
                 raise RuntimeError("loginctl list-sessions failed")
             sessions = []
             for line in stdout.decode().splitlines():
@@ -136,9 +141,8 @@ async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
                     origin = ""
 
                     cmdline = ["/usr/bin/loginctl", "show-session", session_id, "-p", "RemoteHost", "-p", "TTY", "-p", "Seat", "-p", "Service", "-p", "Class"]
-                    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                    stdout2, _ = await process.communicate()
-                    if process.returncode == 0:
+                    returncode2, stdout2, _ = await run_cmd(cmdline)
+                    if returncode2 == 0:
                         props = {}
                         for prop_line in stdout2.decode().splitlines():
                             if "=" in prop_line:
@@ -153,9 +157,8 @@ async def get_logged_in_users() -> typing.List[typing.Tuple[str, str]]:
 
     try:
         cmdline = ["/usr/bin/who"]
-        process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        stdout, _ = await process.communicate()
-        if process.returncode != 0:
+        returncode, stdout, _ = await run_cmd(cmdline)
+        if returncode != 0:
             raise RuntimeError("Failed to execute who command")
         sessions = []
         for line in stdout.decode().splitlines():
@@ -188,69 +191,86 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     try:
         args, unknown = parser.parse_known_args(forcedargs)
         if unknown:
-            exitnagios("UNKNOWN", "UNKNOWN - Unrecognised arguments")
+            raise ValueError("Unrecognised arguments")
     except SystemExit:
-        exitnagios("UNKNOWN", "UNKNOWN - Argument parsing failed")
+        raise ValueError("Argument parsing failed")
 
     return args
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
-    warning_raw = args.warning or ""
-    critical_raw = args.critical or ""
-    warn_range = None
-    crit_range = None
-
-    if warning_raw:
-        try:
-            warn_range = parse_range_string(warning_raw)
-        except ValueError:
-            exitnagios("UNKNOWN", "UNKNOWN - Failed to parse warning range: " + warning_raw)
-
-    if critical_raw:
-        try:
-            crit_range = parse_range_string(critical_raw)
-        except ValueError:
-            exitnagios("UNKNOWN", "UNKNOWN - Failed to parse critical range: " + critical_raw)
+    exit_status = "UNKNOWN"
+    exit_message = "UNKNOWN - Unexpected error"
+    early_exit = False
 
     try:
-        logged_in_sessions = await get_logged_in_users()
-    except Exception:
-        exitnagios("UNKNOWN", "USERS UNKNOWN - Failed to retrieve logged in users")
+        args = parse_args(forcedargs)
+    except ValueError as exc:
+        exit_status = "UNKNOWN"
+        exit_message = "UNKNOWN - " + str(exc)
+        early_exit = True
 
-    num_users = len(logged_in_sessions)
-    user_origins = collections.defaultdict(list)
-    for user, origin in logged_in_sessions:
-        user_origins[user].append(origin)
+    if not early_exit:
+        setcandebug(args.debug)
 
-    formatted_users = []
-    for user, origins in sorted(user_origins.items()):
-        count = len(origins)
-        origins_str = ", ".join(origins)
-        if count > 1:
-            formatted_users.append(user + " (" + str(count) + ": " + origins_str + ")")
-        else:
-            formatted_users.append(user + " (" + origins_str + ")")
+        warning_raw = args.warning or ""
+        critical_raw = args.critical or ""
+        warn_range = None
+        crit_range = None
 
-    users_csv = ", ".join(formatted_users) if formatted_users else "none"
+        if warning_raw:
+            try:
+                warn_range = parse_range_string(warning_raw)
+            except ValueError:
+                exit_status = "UNKNOWN"
+                exit_message = "UNKNOWN - Failed to parse warning range: " + warning_raw
+                early_exit = True
 
-    if crit_range is not None and check_violation(num_users, crit_range):
-        status = STATE_CRITICAL
-        state_str = "CRITICAL"
-    elif warn_range is not None and check_violation(num_users, warn_range):
-        status = STATE_WARNING
-        state_str = "WARNING"
-    else:
-        status = STATE_OK
-        state_str = "OK"
+        if not early_exit and critical_raw:
+            try:
+                crit_range = parse_range_string(critical_raw)
+            except ValueError:
+                exit_status = "UNKNOWN"
+                exit_message = "UNKNOWN - Failed to parse critical range: " + critical_raw
+                early_exit = True
 
-    detail = str(num_users) + " users currently logged in: " + users_csv
-    perfdata = "users=" + str(num_users) + ";" + warning_raw + ";" + critical_raw + ";0"
+        if not early_exit:
+            try:
+                logged_in_sessions = await get_logged_in_users()
+            except Exception:
+                exit_status = "UNKNOWN"
+                exit_message = "USERS UNKNOWN - Failed to retrieve logged in users"
+                early_exit = True
 
-    exitnagios(state_str, detail + " | " + perfdata)
+        if not early_exit:
+            num_users = len(logged_in_sessions)
+            user_origins = collections.defaultdict(list)
+            for user, origin in logged_in_sessions:
+                user_origins[user].append(origin)
+
+            formatted_users = []
+            for user, origins in sorted(user_origins.items()):
+                count = len(origins)
+                origins_str = ", ".join(origins)
+                if count > 1:
+                    formatted_users.append(user + " (" + str(count) + ": " + origins_str + ")")
+                else:
+                    formatted_users.append(user + " (" + origins_str + ")")
+
+            users_csv = ", ".join(formatted_users) if formatted_users else "none"
+
+            if crit_range is not None and check_violation(num_users, crit_range):
+                exit_status = "CRITICAL"
+            elif warn_range is not None and check_violation(num_users, warn_range):
+                exit_status = "WARNING"
+            else:
+                exit_status = "OK"
+
+            detail = str(num_users) + " users currently logged in: " + users_csv
+            perfdata = "users=" + str(num_users) + ";" + warning_raw + ";" + critical_raw + ";0"
+            exit_message = detail + " | " + perfdata
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
