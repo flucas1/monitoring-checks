@@ -116,7 +116,7 @@ async def run_dns_check(protocol: str, nodename: str, timeoutvalue: int, server:
     return None
 
 
-async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, key: str, login: str, autoaccept: bool) -> tuple[int, str, int]:
+async def dokubernetesdnscheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, key: str, login: str, autoaccept: bool) -> None:
     serverv4 = None
     serverv6 = None
 

@@ -52,8 +52,9 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def get_memory_info() -> tuple[int, int, int, int]:
-    used_memory_kb = 0
+async def get_memory_info() -> tuple[int, int, int, int, int]:
+    errors = 0
+    free_memory_kb = 0
     free_memory_kb = 0
     total_memory_kb = 0
     caches_kb = 0
@@ -91,7 +92,7 @@ async def get_memory_info() -> tuple[int, int, int, int]:
                     hugepages_size = int(m5.group(1))
                     continue
     except IOError:
-        pass
+        errors += 1
 
     hugepages_kb = hugepages_nr * hugepages_size
     used_memory_kb = total_memory_kb - free_memory_kb
@@ -110,15 +111,15 @@ async def get_memory_info() -> tuple[int, int, int, int]:
                         h_nr = int(content.decode("utf-8").strip())
                     hugepages_kb += h_nr * h_size
                 except IOError:
-                    pass
+                    errors += 1
 
-    return free_memory_kb, used_memory_kb, caches_kb, hugepages_kb
+    return free_memory_kb, used_memory_kb, caches_kb, hugepages_kb, errors
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--free", action="store_true", dest="free")
     parser.add_argument("-u", "--used", action="store_true", dest="used")
@@ -145,7 +146,10 @@ async def main(forcedargs: list[str] | None = None) -> None:
     elif args.warning >= args.critical and args.used:
         exitnagios("UNKNOWN", "WARNING level must not be greater than CRITICAL when checking USED memory!")
 
-    free_kb, used_kb, caches_kb, hugepages_kb = await get_memory_info()
+    free_kb, used_kb, caches_kb, hugepages_kb, errors = await get_memory_info()
+
+    if errors > 0:
+        exitnagios("UNKNOWN", "Failed to read memory information!")
 
     infomsg(str(free_kb) + " Free\n" + str(used_kb) + " Used\n" + str(caches_kb) + " Cache")
     if args.huge:

@@ -49,6 +49,36 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        if timeout is not None:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        else:
+            stdout, stderr = await process.communicate()
+        output = stdout.decode("utf-8").strip() if stdout else ""
+        errors = stderr.decode("utf-8").strip() if stderr else ""
+        exitcode = process.returncode
+    except asyncio.TimeoutError:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        await process.wait()
+        output = "timeout"
+        errors = ""
+        exitcode = mapstatustoexitcode(multitimeoutstatus)
+    except Exception as e:
+        output = "unknown error"
+        errors = str(e)
+        exitcode = 3
+    return (exitcode, output, errors)
+
+
 async def dotest(host: str, multiargs: list[str], multitimeoutvalue: int, multitimeoutstatus: str, childtimeoutvalue: int | None, childtimeoutstatus: str | None) -> tuple[int, str, str]:
     try:
         infomsg(str(childtimeoutvalue))
@@ -58,30 +88,7 @@ async def dotest(host: str, multiargs: list[str], multitimeoutvalue: int, multit
             cmdline = cmdline + ["-t", str(childtimeoutvalue) + ":" + childtimeoutstatus]
         infomsg("cmdline -> " + str(cmdline))
 
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-
-        try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=multitimeoutvalue)
-            output = stdout.decode("utf-8").strip() if stdout else ""
-            errors = stderr.decode("utf-8").strip() if stderr else ""
-            exitcode = process.returncode
-        except asyncio.TimeoutError:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
-            output = "timeout"
-            errors = ""
-            exitcode = mapstatustoexitcode(multitimeoutstatus)
-        except Exception as e:
-            output = "unknown error"
-            errors = str(e)
-            exitcode = 2
+        (exitcode, output, errors) = await run_cmd(cmdline, multitimeoutvalue)
 
         infomsg(str(exitcode))
         return (exitcode, output, errors)
