@@ -355,14 +355,19 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     tolerancedns = int(args.tolerancedns)
     infomsg(tolerancedns)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     if ((len(problematicip) != 0) and (len(expectedip) != 0)) or ((len(problematicdns) != 0) and (len(expecteddns) != 0)):
-        exitnagios("CRITICAL", "problematic and expected flags are mutually exclusive")
+        exit_status = "CRITICAL"
+        exit_message = "problematic and expected flags are mutually exclusive"
+    elif (problematicip == "") and (problematicdns == "") and (expectedip == "") and (expecteddns == ""):
+        exit_status = "CRITICAL"
+        exit_message = "a problematic or expected flag must be specified"
+    else:
+        exit_status, exit_message = await dodnsleakcall(args.proxy, problematicip, problematicdns, expectedip, expecteddns, tolerancedns)
 
-    if (problematicip == "") and (problematicdns == "") and (expectedip == "") and (expecteddns == ""):
-        exitnagios("CRITICAL", "a problematic or expected flag must be specified")
-
-    status, message = await dodnsleakcall(args.proxy, problematicip, problematicdns, expectedip, expecteddns, tolerancedns)
-    exitnagios(status, message)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

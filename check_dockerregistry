@@ -40,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -101,8 +101,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if port <= 0:
         exitnagios("CRITICAL", "port must be a positive integer")
 
-    status, message = await dodockerregistrycheck(port)
-    exitnagios(status, message)
+    exit_status, exit_message = await dodockerregistrycheck(port)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
