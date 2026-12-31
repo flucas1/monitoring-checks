@@ -11,7 +11,7 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 ## Async & I/O
 - **Async First**: All scripts must be asynchronous, using `asyncio.run(main())` as the entry point.
 - **Async I/O**: File reading and writing must always be async (using `aiofiles`).
-- **Prohibited Async**: Avoid `aiofiles.os`, `asyncio.to_thread`, `asyncio.get_event_loop`, and `asyncio.get_running_loop`.
+- **Prohibited Async**: Avoid `aiofiles.os`, `asyncio.to_thread`, `asyncio.get_event_loop`, `asyncio.get_running_loop` and `asyncio.getaddrinfo`.
 - **Networking & Concurrency**: Replace legacy `subprocess`, `urllib`, `requests`, and `concurrent.futures` with async alternatives.
 - **Protocol Selection**: `aiohttp.ClientSession` and `asyncssh.connect` must follow the selected protocol parameter (`ipv4`, `ipv6`, or undefined).
 

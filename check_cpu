@@ -343,27 +343,6 @@ async def cpu_stats_get_time(ncpus: int) -> typing.List[typing.Dict[str, typing.
     return stats
 
 
-# -------------------------------------------------------------------------------
-
-
-def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="This plugin checks the CPU (user mode) utilization")
-
-    parser.add_argument("-m", "--no-cpu-model", action="store_false", dest="cpu_model", default=True, help="do not display the CPU model in the output message")
-    parser.add_argument("-p", "--per-cpu", action="store_true", dest="per_cpu_stats", default=False, help="display the utilization of each CPU")
-    parser.add_argument("-w", "--warning", metavar="PERCENT", help="warning threshold")
-    parser.add_argument("-c", "--critical", metavar="PERCENT", help="critical threshold")
-    parser.add_argument("-i", "--cpuinfo", action="store_true", default=False, help="show the CPU characteristics (for debugging)")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
-
-    if forcedargs is not None:
-        args = parser.parse_args(forcedargs)
-    else:
-        args = parser.parse_args()
-    return args
-
-
 def parse_sampling_params(positional: typing.List[str]) -> typing.Tuple[int, int]:
     delay = DELAY_DEFAULT
     count = COUNT_DEFAULT
@@ -530,6 +509,27 @@ async def format_nagios_output(
 
     detail_str = " (" + ", ".join(alert_details) + ")" if alert_details else ""
     return cpu_model_str + "- cpu user " + str(round(cpu_perc, 1)) + "%" + detail_str + " |" + "".join(perfdata)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="This plugin checks the CPU (user mode) utilization")
+
+    parser.add_argument("-m", "--no-cpu-model", action="store_false", dest="cpu_model", default=True, help="do not display the CPU model in the output message")
+    parser.add_argument("-p", "--per-cpu", action="store_true", dest="per_cpu_stats", default=False, help="display the utilization of each CPU")
+    parser.add_argument("-w", "--warning", metavar="PERCENT", help="warning threshold")
+    parser.add_argument("-c", "--critical", metavar="PERCENT", help="critical threshold")
+    parser.add_argument("-i", "--cpuinfo", action="store_true", default=False, help="show the CPU characteristics (for debugging)")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+    parser.add_argument("positional", nargs="*", help=argparse.SUPPRESS)
+
+    if forcedargs is not None:
+        args = parser.parse_args(forcedargs)
+    else:
+        args = parser.parse_args()
+    return args
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:

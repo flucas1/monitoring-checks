@@ -2,8 +2,9 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import sys
 import asyncio
+import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -62,16 +63,26 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def doconnectionscall(warning: str, critical: str) -> None:
+async def doconnectionscall(warning: str, critical: str) -> int:
+    errors = 0
     cmdline = ["/usr/bin/ss", "-s"]
-    exitcode, output, errors = await run_cmd(cmdline)
+    exitcode, output, err_output = await run_cmd(cmdline)
 
-    if exitcode == 0:
+    if exitcode != 0:
+        errors = 1
+        exitnagios("CRITICAL", "ss command failed: " + err_output)
+    else:
         lines = output.splitlines()
-        if len(lines) > 0:
+        if len(lines) == 0:
+            errors = 1
+            exitnagios("UNKNOWN", "unexpected ss output format - no lines returned")
+        else:
             totalline = lines[0]
             parts = totalline.split()
-            if len(parts) > 1:
+            if len(parts) <= 1:
+                errors = 1
+                exitnagios("UNKNOWN", "unexpected ss output format - insufficient parts in first line")
+            else:
                 try:
                     totalconnections = int(parts[1])
                     infomsg(str(totalconnections))
@@ -82,13 +93,10 @@ async def doconnectionscall(warning: str, critical: str) -> None:
                     else:
                         exitnagios("OK", "no issues found - " + str(totalconnections) + " connections | connections=" + str(totalconnections))
                 except ValueError:
+                    errors = 1
                     exitnagios("UNKNOWN", "failed to parse connection count from ss output")
-            else:
-                exitnagios("UNKNOWN", "unexpected ss output format - insufficient parts in first line")
-        else:
-            exitnagios("UNKNOWN", "unexpected ss output format - no lines returned")
-    else:
-        exitnagios("CRITICAL", "ss command failed: " + errors)
+    return errors
+
 
 # -------------------------------------------------------------------------------
 
@@ -103,10 +111,11 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     await doconnectionscall(args.warning, args.critical)
+
 
 # -------------------------------------------------------------------------------
 
