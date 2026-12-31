@@ -9,6 +9,7 @@ import sys
 import asyncio
 import aiofiles
 import socket
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -44,9 +45,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -305,7 +306,7 @@ async def doasusroutercall(hostname: str, username: str, password: str, timeoutv
     try:
         url, headers = await authenticate(hostname, username, password, timeoutvalue, protocol)
         if headers is None:
-            raise Exception("Authentication Failed")
+            return (None, None)
 
         infomsg("Router URL: " + url)
         uptime_secs = await get_uptime_secs(url, headers, timeoutvalue, protocol)
@@ -343,48 +344,54 @@ async def doasusroutercall(hostname: str, username: str, password: str, timeoutv
         client_info = await get_client_info(url, headers, "B8:2C:A0:5F:37:52", timeoutvalue, protocol)
         infomsg("Client    : " + str(client_info))
 
+        return (url, headers)
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e) + " | value=-1")
-
-    return url, headers
+        infomsg("unexpected error during the check: " + str(e))
+        return (None, None)
 
 # -------------------------------------------------------------------------------
 
 
-def check_status(value: float, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None) -> None:
+def check_status(value: float, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None) -> tuple:
     if ((crit_low is not None) and (crit_high is not None)) and ((value < crit_low) or (value > crit_high)):
-        exitnagios("CRITICAL", "value " + str(value) + " is critical | value=" + str(value))
+        return ("CRITICAL", "value " + str(value) + " is critical | value=" + str(value))
     elif ((warn_low is not None) and (warn_high is not None)) and ((value < warn_low) or (value > warn_high)):
-        exitnagios("WARNING", "value " + str(value) + " is warning | value=" + str(value))
+        return ("WARNING", "value " + str(value) + " is warning | value=" + str(value))
     else:
-        exitnagios("OK", "value " + str(value) + " is as expected | value=" + str(value))
+        return ("OK", "value " + str(value) + " is as expected | value=" + str(value))
 
 # -------------------------------------------------------------------------------
 
 
-async def douptimecall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> None:
+async def douptimecall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> tuple:
     url, headers = await doasusroutercall(host, username, password, timeoutvalue, protocol)
+    if url is None:
+        return ("CRITICAL", "unexpected error during the check | value=-1")
     uptime = await get_uptime_secs(url, headers, timeoutvalue, protocol)
     if uptime is not None:
         infomsg(str(uptime))
-        check_status(float(uptime), warn_low, warn_high, crit_low, crit_high)
+        return check_status(float(uptime), warn_low, warn_high, crit_low, crit_high)
     else:
-        exitnagios(timeoutstatus, "unable to retrieve the value | value=-1")
+        return (timeoutstatus, "unable to retrieve the value | value=-1")
 
 
-async def domemorycall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> None:
+async def domemorycall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> tuple:
     url, headers = await doasusroutercall(host, username, password, timeoutvalue, protocol)
+    if url is None:
+        return ("CRITICAL", "unexpected error during the check | value=-1")
     memory = await get_memory_usage(url, headers, timeoutvalue, protocol)
     if memory is not None:
         value = (int(memory["mem_used"]) / int(memory["mem_total"])) * 100
         infomsg(str(value))
-        check_status(round(value, 2), warn_low, warn_high, crit_low, crit_high)
+        return check_status(round(value, 2), warn_low, warn_high, crit_low, crit_high)
     else:
-        exitnagios(timeoutstatus, "unable to retrieve the value | value=-1")
+        return (timeoutstatus, "unable to retrieve the value | value=-1")
 
 
-async def docpucall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> None:
+async def docpucall(host: str, username: str, password: str, warn_low: int | None, warn_high: int | None, crit_low: int | None, crit_high: int | None, timeoutvalue: int, timeoutstatus: str, protocol: str) -> tuple:
     url, headers = await doasusroutercall(host, username, password, timeoutvalue, protocol)
+    if url is None:
+        return ("CRITICAL", "unexpected error during the check | value=-1")
     cpu = await get_cpu_usage(url, headers, timeoutvalue, protocol)
     if cpu is not None:
         cores = int(len(cpu) / 2)
@@ -401,14 +408,14 @@ async def docpucall(host: str, username: str, password: str, warn_low: int | Non
             added = added + value
         average = added / len(values)
         infomsg(str(average))
-        check_status(round(average, 2), warn_low, warn_high, crit_low, crit_high)
+        return check_status(round(average, 2), warn_low, warn_high, crit_low, crit_high)
     else:
-        exitnagios(timeoutstatus, "unable to retrieve the value | value=-1")
+        return (timeoutstatus, "unable to retrieve the value | value=-1")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -424,9 +431,12 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "CRITICAL"
+    exit_message = "unexpected case"
 
     protocol = None
     exclist = 0
@@ -440,55 +450,54 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
-
-    if args.hostname is None or args.hostname == "":
-        exitnagios("CRITICAL", "please specify a target hostname")
-
-    if args.filecred == "":
-        exitnagios("CRITICAL", "filecred is not specified")
-    elif args.mode not in ["uptime", "memory", "cpu"]:
-        exitnagios("CRITICAL", "mode must be uptime, memory, cpu")
+        exit_message = "no protocol selected"
     else:
-        async with aiofiles.open(args.filecred, mode="rb") as f:
-            filecontents = await f.read()
-        filecontentslines = filecontents.decode("utf-8").splitlines()
-        username = filecontentslines[0]
-        password = filecontentslines[1]
+        if args.hostname is None or args.hostname == "":
+            exit_message = "please specify a target hostname"
+        elif args.filecred == "":
+            exit_message = "filecred is not specified"
+        elif args.mode not in ["uptime", "memory", "cpu"]:
+            exit_message = "mode must be uptime, memory, cpu"
+        else:
+            async with aiofiles.open(args.filecred, mode="rb") as f:
+                filecontents = await f.read()
+            filecontentslines = filecontents.decode("utf-8").splitlines()
+            username = filecontentslines[0]
+            password = filecontentslines[1]
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
+            parts = args.timeout.split(":")
+            timeoutvalue = int(parts[0])
+            if len(parts) > 1:
+                timeoutstatus = parts[1]
+            else:
+                timeoutstatus = "CRITICAL"
 
-    if args.warning != "":
-        warnparts = args.warning.split(":")
-        warn_low = int(warnparts[0])
-        warn_high = int(warnparts[1])
-    else:
-        warn_low = None
-        warn_high = None
+            if args.warning != "":
+                warnparts = args.warning.split(":")
+                warn_low = int(warnparts[0])
+                warn_high = int(warnparts[1])
+            else:
+                warn_low = None
+                warn_high = None
 
-    if args.critical != "":
-        critparts = args.critical.split(":")
-        crit_low = int(critparts[0])
-        crit_high = int(critparts[1])
-    else:
-        crit_low = None
-        crit_high = None
+            if args.critical != "":
+                critparts = args.critical.split(":")
+                crit_low = int(critparts[0])
+                crit_high = int(critparts[1])
+            else:
+                crit_low = None
+                crit_high = None
 
-    if args.mode == "uptime":
-        await douptimecall(args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol)
-    elif args.mode == "memory":
-        await domemorycall(args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol)
-    elif args.mode == "cpu":
-        await docpucall(args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol)
+            if args.mode == "uptime":
+                exit_status, exit_message = await douptimecall(args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol)
+            elif args.mode == "memory":
+                exit_status, exit_message = await domemorycall(args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol)
+            elif args.mode == "cpu":
+                exit_status, exit_message = await docpucall(args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus, protocol)
 
-    exitnagios("CRITICAL", "unexpected case")
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

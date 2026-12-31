@@ -6,6 +6,7 @@ import asyncio
 import aiohttp
 import argparse
 import socket
+import typing
 import xml.etree.ElementTree
 
 # -------------------------------------------------------------------------------
@@ -59,25 +60,29 @@ def get_connector(protocol: str) -> aiohttp.TCPConnector:
         return aiohttp.TCPConnector()
 
 
-async def fetch_data(url: str, timeout: int, protocol: str) -> bytes:
+async def fetch_data(url: str, timeout: int, protocol: str) -> tuple:
+    errors = 0
     connector = get_connector(protocol)
     timeout_obj = aiohttp.ClientTimeout(total=timeout)
     try:
         async with aiohttp.ClientSession(connector=connector, timeout=timeout_obj) as session:
             async with session.get(url) as response:
-                return await response.read()
+                data = await response.read()
+                return (data, errors, "")
     except Exception as e:
-        exitnagios("UNKNOWN", "Stats collection failed - " + str(e))
+        errors = errors + 1
+        return (None, errors, "Stats collection failed - " + str(e))
 
 # -------------------------------------------------------------------------------
 
 
-def parse_xml_data(xml_data: bytes) -> dict:
+def parse_xml_data(xml_data: bytes) -> tuple:
     errors = 0
     try:
         root = xml.etree.ElementTree.fromstring(xml_data)
     except Exception:
-        exitnagios("UNKNOWN", "Stats collection failed")
+        errors = errors + 1
+        return (None, errors, "Stats collection failed")
 
     total_queries = ""
     for elem in root.findall(".//*[@name='QUERY']"):
@@ -106,7 +111,7 @@ def parse_xml_data(xml_data: bytes) -> dict:
         "out_queries": out_queries,
         "rtt": rtt,
     }
-    return result
+    return (result, errors, "")
 
 
 def calculate_slow_rate(rtt: dict, warning: float, critical: float) -> tuple:
@@ -157,7 +162,7 @@ def build_output(status: str, slow_rate: float, total_queries: str, queries: lis
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check Bind9 Statistics (new format XML v3)")
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -171,9 +176,13 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+
+    exit_status = "OK"
+    exit_message = ""
+    errors = 0
 
     protocol = None
     exclist = 0
@@ -187,23 +196,41 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+        errors = errors + 1
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+        errors = errors + 1
 
-    url = "http://" + str(args.hostaddress) + ":" + str(args.port) + "/xml/v3/server"
+    if errors == 0:
+        url = "http://" + str(args.hostaddress) + ":" + str(args.port) + "/xml/v3/server"
 
-    TIMEOUT = 20
-    xml_data = await fetch_data(url, TIMEOUT, protocol)
+        TIMEOUT = 20
+        (xml_data, fetch_errors, fetch_error) = await fetch_data(url, TIMEOUT, protocol)
+        errors = errors + fetch_errors
 
-    if not xml_data:
-        exitnagios("UNKNOWN", "Stats collection failed")
+        if fetch_errors > 0:
+            exit_status = "UNKNOWN"
+            exit_message = fetch_error
+        elif not xml_data:
+            exit_status = "UNKNOWN"
+            exit_message = "Stats collection failed"
+            errors = errors + 1
+        else:
+            (parsed, parse_errors, parse_error) = parse_xml_data(xml_data)
+            errors = errors + parse_errors
 
-    parsed = parse_xml_data(xml_data)
-    (status, slow_rate, rtt_out) = calculate_slow_rate(parsed["rtt"], args.warning, args.critical)
-    message = build_output(status, slow_rate, parsed["total_queries"], parsed["queries"], parsed["out_queries"], rtt_out)
+            if parse_errors > 0:
+                exit_status = "UNKNOWN"
+                exit_message = parse_error
+            else:
+                (status, slow_rate, rtt_out) = calculate_slow_rate(parsed["rtt"], args.warning, args.critical)
+                exit_status = status
+                exit_message = build_output(status, slow_rate, parsed["total_queries"], parsed["queries"], parsed["out_queries"], rtt_out)
 
-    exitnagios(status, message)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
