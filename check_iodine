@@ -7,6 +7,7 @@ import argparse
 import aiohttp
 import bs4
 import socket
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -59,7 +60,7 @@ def get_connector(protocol: str) -> aiohttp.TCPConnector:
         return aiohttp.TCPConnector()
 
 
-async def doportexternalcall(domain: str, protocol: str) -> None:
+async def doportexternalcall(domain: str, protocol: str) -> tuple[str, str]:
     url = "https://code.kryo.se/iodine/check-it/"
     retries = 3
     counter = 0
@@ -122,15 +123,15 @@ async def doportexternalcall(domain: str, protocol: str) -> None:
                 await asyncio.sleep(10)
 
     if valid:
-        exitnagios("OK", "the tunnel is well done")
+        return ("OK", "the tunnel is well done")
     else:
-        exitnagios("WARNING", "the tunnel is not valid")
+        return ("WARNING", "the tunnel is not valid")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -141,7 +142,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -156,15 +157,20 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif args.hostname == "":
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
+    else:
+        exit_status, exit_message = await doportexternalcall(args.hostname, protocol)
 
-    if args.hostname == "":
-        exitnagios("CRITICAL", "hostname not defined")
-
-    await doportexternalcall(args.hostname, protocol)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
