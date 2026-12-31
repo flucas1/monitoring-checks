@@ -40,10 +40,27 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
+
+
+# -------------------------------------------------------------------------------
+
+
+def mapexitcodetostatus(exitcode: int) -> str:
+    if exitcode == 0:
+        status = "OK"
+    elif exitcode == 1:
+        status = "WARNING"
+    elif exitcode == 2:
+        status = "CRITICAL"
+    elif exitcode == 3:
+        status = "UNKNOWN"
+    else:
+        status = "UNKNOWN"
+    return status
 
 
 # -------------------------------------------------------------------------------
@@ -68,8 +85,9 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    print(args.message, flush=True)
-    sys.exit(args.exit_code)
+    exit_status = mapexitcodetostatus(args.exit_code)
+    exit_message = args.message
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
