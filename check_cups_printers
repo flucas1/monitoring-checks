@@ -105,24 +105,34 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.printers is not None:
         args.printers = args.printers.split(",")
 
+    exit_status = "UNKNOWN"
+    exit_message = "No printer found | valid=-1 invalid=-1"
+
     if args.socket in [None, ""]:
-        exitnagios("CRITICAL", "No socket specified.")
-
-    if args.printers is None and not args.all_printers:
-        exitnagios("CRITICAL", "No printers specified. Use -r or -a.")
-
-    try:
-        conn = await connect_cups(args.socket)
-    except RuntimeError as e:
-        exitnagios("UNKNOWN", str(e))
-
-    printers_valid, printers_failed = await get_printers_states(conn, args.printers, args.all_printers)
-    if printers_failed:
-        exitnagios("CRITICAL", ", ".join(printers_failed) + " | valid=" + str(len(printers_valid)) + " invalid=" + str(len(printers_failed)))
-    if printers_valid:
-        exitnagios("OK", ", ".join(printers_valid) + " | valid=" + str(len(printers_valid)) + " invalid=" + str(len(printers_failed)))
+        exit_status = "CRITICAL"
+        exit_message = "No socket specified."
+    elif args.printers is None and not args.all_printers:
+        exit_status = "CRITICAL"
+        exit_message = "No printers specified. Use -r or -a."
     else:
-        exitnagios("UNKNOWN", "No printer found | valid=-1 invalid=-1")
+        try:
+            conn = await connect_cups(args.socket)
+        except RuntimeError as e:
+            exit_status = "UNKNOWN"
+            exit_message = str(e)
+        else:
+            printers_valid, printers_failed = await get_printers_states(conn, args.printers, args.all_printers)
+            if printers_failed:
+                exit_status = "CRITICAL"
+                exit_message = ", ".join(printers_failed) + " | valid=" + str(len(printers_valid)) + " invalid=" + str(len(printers_failed))
+            elif printers_valid:
+                exit_status = "OK"
+                exit_message = ", ".join(printers_valid) + " | valid=" + str(len(printers_valid)) + " invalid=" + str(len(printers_failed))
+            else:
+                exit_status = "UNKNOWN"
+                exit_message = "No printer found | valid=-1 invalid=-1"
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

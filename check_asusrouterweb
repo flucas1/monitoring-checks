@@ -435,7 +435,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = "CRITICAL"
+    exit_status = "UNKNOWN"
     exit_message = "unexpected case"
 
     protocol = None

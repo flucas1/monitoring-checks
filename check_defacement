@@ -60,12 +60,12 @@ def get_connector(protocol: typing.Optional[str] = None) -> aiohttp.TCPConnector
         return aiohttp.TCPConnector()
 
 
-async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordlist: list, session: aiohttp.ClientSession) -> None:
+async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordlist: list, session: aiohttp.ClientSession) -> tuple[str, str]:
     try:
         async with session.get(url) as resp:
             text = await resp.text()
     except Exception:
-        exitnagios("UNKNOWN", "Error accessing url: " + url)
+        return ("UNKNOWN", "Error accessing url: " + url)
 
     if ignore:
         keywords = []
@@ -104,9 +104,9 @@ async def dodefacementcheck(url: str, ignore: bool, excludelist: list, keywordli
             word_match.append(word)
 
     if len(word_match) > 0:
-        exitnagios("CRITICAL", "Suspicious content detected, verify that the following " + str(len(word_match)) + " words '" + (", ".join(word_match)) + "', are legitimate in the following web page: " + url)
+        return ("CRITICAL", "Suspicious content detected, verify that the following " + str(len(word_match)) + " words '" + (", ".join(word_match)) + "', are legitimate in the following web page: " + url)
     else:
-        exitnagios("OK", "No issues found")
+        return ("OK", "No issues found")
 
 
 # -------------------------------------------------------------------------------
@@ -142,15 +142,23 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+        exitnagios(exit_status, exit_message)
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+        exitnagios(exit_status, exit_message)
 
     if args.ignore:
         if not args.keyword:
-            exitnagios("UNKNOWN", "When using -i option, you need to specify at least one suspect word.")
+            exit_status = "UNKNOWN"
+            exit_message = "When using -i option, you need to specify at least one suspect word."
+            exitnagios(exit_status, exit_message)
     if not args.url:
-        exitnagios("UNKNOWN", "Please, this program requires url arguments.")
+        exit_status = "UNKNOWN"
+        exit_message = "Please, this program requires url arguments."
+        exitnagios(exit_status, exit_message)
 
     exclude_list = []
     if args.exclude:
@@ -163,9 +171,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     client_timeout = aiohttp.ClientTimeout(total=2)
     connector = get_connector(protocol)
     async with aiohttp.ClientSession(timeout=client_timeout, connector=connector) as session:
-        await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
+        exit_status, exit_message = await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
 
     infomsg("Defacement check completed successfully.")
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -71,7 +71,6 @@ def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
 
 
 async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: float) -> typing.Tuple[str, str]:
-    errors = 0
     client = ntplib.NTPClient()
     try:
         resolved_ip = resolve_hostname_to_ip(ntpserver, protocol)
@@ -136,9 +135,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if exclist > 1:
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif exclist < 1:
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
     if args.warnlevel == 0:
         args.warnlevel = 150.0
@@ -146,11 +147,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         args.critlevel = 300.0
 
     if args.warnlevel >= args.critlevel:
-        exitnagios("UNKNOWN", "WARNING level must be less than CRITICAL!")
+        exit_status = "UNKNOWN"
+        exit_message = "WARNING level must be less than CRITICAL!"
+    else:
+        ntpserver = args.ntpserver
+        exit_status, exit_message = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
 
-    ntpserver = args.ntpserver
-
-    exit_status, exit_message = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
     exitnagios(exit_status, exit_message)
 
 

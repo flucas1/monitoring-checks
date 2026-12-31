@@ -166,6 +166,7 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
         "secpackages_list": [],
         "exec_warning": False,
         "stderr_warning": False,
+        "fatal_error": None,
     }
 
     if upgrade_mode == "no-upgrade":
@@ -177,7 +178,8 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
         crit_pattern = do_critical if do_critical is not None else security_re
         sreg = re.compile(crit_pattern)
     except re.error as exc:
-        exitnagios("UNKNOWN", "check_apt: Error compiling regexp: " + str(exc))
+        result["fatal_error"] = "check_apt: Error compiling regexp: " + str(exc)
+        return result
 
     cmdline = construct_cmdline(upgrade_mode, upgrade_opts)
 
@@ -190,7 +192,8 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
             err_len = 0
             cmd_rc = 0
         except OSError as exc:
-            exitnagios("UNKNOWN", "Failed to read input file '" + input_filename + "': " + str(exc))
+            result["fatal_error"] = "Failed to read input file '" + input_filename + "': " + str(exc)
+            return result
     else:
         cmd_rc, chld_out, chld_err, err_len = await run_cmd(cmdline, timeout_interval, start_time)
 
@@ -288,6 +291,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     parser.add_argument("-w", "--packages-warning", type=int, default=1)
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
 
+    args = parser.parse_args(forcedargs)
     return args
 
 
@@ -355,6 +359,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             subchecks.append(update_result["sc"])
 
         upgrad_res = await run_upgrade(upgrade_mode, do_include, do_exclude, do_critical, upgrade_opts, input_filename, timeout_interval, start_time)
+
+        if upgrad_res["fatal_error"] is not None:
+            exit_status = "UNKNOWN"
+            exit_message = upgrad_res["fatal_error"]
+            exitnagios(exit_status, exit_message)
 
         sc_run_upgrade = {
             "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,

@@ -64,25 +64,21 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
 
 
 async def doconnectionscall(warning: str, critical: str) -> tuple[str, str]:
-    errors = 0
     cmdline = ["/usr/bin/ss", "-s"]
     exitcode, output, err_output = await run_cmd(cmdline)
 
     if exitcode != 0:
-        errors = 1
         exit_status = "CRITICAL"
         exit_message = "ss command failed: " + err_output
     else:
         lines = output.splitlines()
         if len(lines) == 0:
-            errors = 1
             exit_status = "UNKNOWN"
             exit_message = "unexpected ss output format - no lines returned"
         else:
             totalline = lines[0]
             parts = totalline.split()
             if len(parts) <= 1:
-                errors = 1
                 exit_status = "UNKNOWN"
                 exit_message = "unexpected ss output format - insufficient parts in first line"
             else:
@@ -99,7 +95,6 @@ async def doconnectionscall(warning: str, critical: str) -> tuple[str, str]:
                         exit_status = "OK"
                         exit_message = "no issues found - " + str(totalconnections) + " connections | connections=" + str(totalconnections)
                 except ValueError:
-                    errors = 1
                     exit_status = "UNKNOWN"
                     exit_message = "failed to parse connection count from ss output"
     return exit_status, exit_message
