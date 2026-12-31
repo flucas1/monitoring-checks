@@ -47,9 +47,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -70,7 +70,9 @@ STATE_NAMES = {
 
 
 def timeout_alarm_handler(timeout_interval: int, signum: int, frame: object) -> None:
-    exitnagios("UNKNOWN", "Plugin timed out after " + str(timeout_interval) + " seconds")
+    exit_status = "UNKNOWN"
+    exit_message = "Plugin timed out after " + str(timeout_interval) + " seconds"
+    exitnagios(exit_status, exit_message)
 
 
 def add_to_regexp(expr: str | None, next_expr: str) -> str:
@@ -363,54 +365,53 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         if upgrad_res["fatal_error"] is not None:
             exit_status = "UNKNOWN"
             exit_message = upgrad_res["fatal_error"]
-            exitnagios(exit_status, exit_message)
-
-        sc_run_upgrade = {
-            "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,
-            "output": "Executed apt upgrade (dry run)",
-            "perfdata": [],
-        }
-        subchecks.append(sc_run_upgrade)
-
-        packages_available = upgrad_res["package_count"]
-        number_of_security_updates = upgrad_res["security_package_count"]
-        packages_list = upgrad_res["packages_list"]
-        secpackages_list = upgrad_res["secpackages_list"]
-
-        subchecks.append(build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages))
-        subchecks.append(build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages))
-
-        if packages_available == 0:
-            ok_summary = "No pending updates"
         else:
-            ok_summary = str(packages_available) + " pending updates"
+            sc_run_upgrade = {
+                "state": STATE_OK if upgrad_res["errorcode"] == STATE_OK else STATE_CRITICAL,
+                "output": "Executed apt upgrade (dry run)",
+                "perfdata": [],
+            }
+            subchecks.append(sc_run_upgrade)
 
-        overall_state = STATE_OK
-        for sc in subchecks:
-            overall_state = max(overall_state, sc["state"])
+            packages_available = upgrad_res["package_count"]
+            number_of_security_updates = upgrad_res["security_package_count"]
+            packages_list = upgrad_res["packages_list"]
+            secpackages_list = upgrad_res["secpackages_list"]
 
-        perf_items = []
-        details = []
-        for sc in subchecks:
-            for pd in sc["perfdata"]:
-                perf_items.append(pd["label"] + "=" + str(pd["value"]))
-            if sc["output"]:
-                details.append(sc["output"])
+            subchecks.append(build_security_updates_subcheck(number_of_security_updates, secpackages_list, list_packages))
+            subchecks.append(build_other_updates_subcheck(packages_available, packages_list, packages_warning, only_critical, list_packages))
 
-        if overall_state == STATE_OK:
-            summary_line = ok_summary
-        else:
-            summary_line = "; ".join(line.splitlines()[0] for line in details if line)
-        perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
+            if packages_available == 0:
+                ok_summary = "No pending updates"
+            else:
+                ok_summary = str(packages_available) + " pending updates"
 
-        msg = summary_line + perf_suffix
-        for sc in subchecks:
-            extra_lines = sc["output"].splitlines()[1:]
-            for line in extra_lines:
-                msg += "\n" + line
+            overall_state = STATE_OK
+            for sc in subchecks:
+                overall_state = max(overall_state, sc["state"])
 
-        exit_status = STATE_NAMES[overall_state]
-        exit_message = msg
+            perf_items = []
+            details = []
+            for sc in subchecks:
+                for pd in sc["perfdata"]:
+                    perf_items.append(pd["label"] + "=" + str(pd["value"]))
+                if sc["output"]:
+                    details.append(sc["output"])
+
+            if overall_state == STATE_OK:
+                summary_line = ok_summary
+            else:
+                summary_line = "; ".join(line.splitlines()[0] for line in details if line)
+            perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
+
+            msg = summary_line + perf_suffix
+            for sc in subchecks:
+                extra_lines = sc["output"].splitlines()[1:]
+                for line in extra_lines:
+                    msg += "\n" + line
+
+            exit_status = STATE_NAMES[overall_state]
+            exit_message = msg
 
     except ValueError as exc:
         exit_status = "UNKNOWN"

@@ -143,21 +143,27 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
     if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
 
     if (args.record == ""):
-        exitnagios("CRITICAL", "record not defined")
+        exit_status = "CRITICAL"
+        exit_message = "record not defined"
 
     if (args.querytype == ""):
-        exitnagios("CRITICAL", "querytype not defined")
+        exit_status = "CRITICAL"
+        exit_message = "querytype not defined"
 
     if (args.accesstokenfile == ""):
-        exitnagios("CRITICAL", "accesstokenfile not defined")
+        exit_status = "CRITICAL"
+        exit_message = "accesstokenfile not defined"
 
     parts = args.timeout.split(":")
     timeoutvalue = int(parts[0])
@@ -165,14 +171,19 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         timeoutstatus = parts[1]
     else:
         timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+    if timeoutstatus not in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+        exit_status = "CRITICAL"
+        exit_message = "timeout status is not valid"
+
+    if exit_status == "UNKNOWN":
         async with aiofiles.open(args.accesstokenfile, "rb") as handle:
             content = await handle.read()
             accesstoken = content.decode("utf-8").strip().splitlines()[0]
         result = await dodnsexternalcall(accesstoken, protocol, args.hostname, args.record, args.querytype, normalizemultivalues(args.expected), timeoutvalue, timeoutstatus)
-        exitnagios(result[0], result[1])
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+        exit_status = result[0]
+        exit_message = result[1]
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

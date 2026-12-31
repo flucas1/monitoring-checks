@@ -206,8 +206,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
                     content = await handle.read()
                     accesstoken = content.decode("utf-8").strip().splitlines()[0]
                 result = await dodynamiccall(accesstoken, protocol, args.interface, args.record, timeoutvalue, timeoutstatus)
-                exit_status = result[0]
-                exit_message = result[1]
+                exit_status, exit_message = result
         else:
             exit_status = "CRITICAL"
             exit_message = "timeout status is not valid"
