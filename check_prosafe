@@ -18,22 +18,22 @@ import selenium.webdriver.support.expected_conditions
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -47,7 +47,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-async def exitnagios(status, message):
+async def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -55,7 +55,7 @@ async def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def generatedriver(proxy):
+async def generatedriver(proxy: str) -> selenium.webdriver.Chrome:
     chrome_options = selenium.webdriver.chrome.options.Options()
     chrome_options.add_argument("--disk-cache-size=0")
     chrome_options.add_argument("--media-cache-size=0")
@@ -79,12 +79,12 @@ async def generatedriver(proxy):
     return driver
 
 
-def check_page_loaded(driver):
+def check_page_loaded(driver: selenium.webdriver.Chrome) -> bool:
     page_state = driver.execute_script("return document.readyState;")
     return page_state == "complete"
 
 
-async def wait_page_loaded(driver):
+async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
     start = time.monotonic()
     while True:
         if check_page_loaded(driver):
@@ -97,7 +97,7 @@ async def wait_page_loaded(driver):
 # -------------------------------------------------------------------------------
 
 
-async def findswitchesininterface(interface, model):
+async def findswitchesininterface(interface: str, model: str) -> list:
     result = []
 
     for index in range(2):
@@ -136,7 +136,7 @@ async def findswitchesininterface(interface, model):
     return result
 
 
-async def findallswitches(model):
+async def findallswitches(model: str) -> dict:
     switches = {}
     if_list = netifaces.interfaces()
     for interface in if_list:
@@ -147,7 +147,7 @@ async def findallswitches(model):
     return switches
 
 
-async def queryversion(interface, mac, strict):
+async def queryversion(interface: str, mac: str, strict: bool) -> str | None:
     result = None
 
     if strict:
@@ -183,7 +183,7 @@ async def queryversion(interface, mac, strict):
     return result
 
 
-async def getversions(switches, strict):
+async def getversions(switches: dict, strict: bool) -> dict:
     results = {}
     for interface, macs in switches.items():
         for mac in macs:
@@ -194,7 +194,7 @@ async def getversions(switches, strict):
     return results
 
 
-async def doprosafecall(model, expected, strict):
+async def doprosafecall(model: str, expected: str, strict: bool) -> None:
     switches = await findallswitches(model)
     infomsg(str(switches))
     versions = await getversions(switches, strict)
@@ -215,7 +215,7 @@ async def doprosafecall(model, expected, strict):
         await exitnagios("WARNING", "some switches are not as expected - failures " + str(failures) + " - valid " + str(valid) + " | found=" + str(len(versions)) + " failures=" + str(len(failures)) + " valid=" + str(len(valid)) + " version=" + expected)
 
 
-async def getexpected(proxy, model):
+async def getexpected(proxy: str, model: str) -> str:
     expected = ""
     driver = None
     try:
@@ -257,7 +257,7 @@ async def getexpected(proxy, model):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--model", dest="model", default="", help="netgear prosafe model to check")
     parser.add_argument("-e", "--expected", dest="expected", default="auto", help="expected firmware version")
@@ -269,7 +269,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)

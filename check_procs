@@ -16,22 +16,22 @@ import time
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -45,7 +45,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -91,7 +91,7 @@ METRIC_MAP = {
 timeout_interval = 10
 
 
-def max_state(a, b):
+def max_state(a: str, b: str) -> str:
     if a == STATE_CRITICAL or b == STATE_CRITICAL:
         return STATE_CRITICAL
     if a == STATE_WARNING or b == STATE_WARNING:
@@ -101,7 +101,7 @@ def max_state(a, b):
     return STATE_UNKNOWN
 
 
-def parse_range(range_str):
+def parse_range(range_str: str) -> dict | None:
     if not range_str:
         return None
     alert_on_inside = False
@@ -145,7 +145,7 @@ def parse_range(range_str):
     }
 
 
-def check_range(value, rng):
+def check_range(value: float, rng: dict | None) -> bool:
     if rng is None:
         return False
     no = False
@@ -166,7 +166,7 @@ def check_range(value, rng):
     return not no
 
 
-def get_status(value, thresholds):
+def get_status(value: float, thresholds: dict) -> str:
     if thresholds.get("critical") and check_range(value, thresholds["critical"]):
         return STATE_CRITICAL
     if thresholds.get("warning") and check_range(value, thresholds["warning"]):
@@ -174,7 +174,7 @@ def get_status(value, thresholds):
     return STATE_OK
 
 
-def stat_exe(pid):
+def stat_exe(pid: int) -> os.stat_result | None:
     try:
         st = os.stat("/proc/" + str(pid) + "/exe")
         return st
@@ -182,7 +182,7 @@ def stat_exe(pid):
         return None
 
 
-def convert_to_seconds(etime, metric):
+def convert_to_seconds(etime: str, metric: int) -> int:
     hyphcnt = etime.count("-")
     coloncnt = etime.count(":")
     days = 0
@@ -219,27 +219,27 @@ def convert_to_seconds(etime, metric):
 # -------------------------------------------------------------------------------
 
 
-def parse_int_arg(value, error_message):
+def parse_int_arg(value: str, error_message: str) -> int:
     try:
         return int(value)
     except ValueError:
         exitnagios(STATE_UNKNOWN, error_message)
 
 
-def parse_float_arg(value, error_message):
+def parse_float_arg(value: str, error_message: str) -> float:
     try:
         return float(value)
     except ValueError:
         exitnagios(STATE_UNKNOWN, error_message)
 
 
-def parse_positive_int_arg(value):
+def parse_positive_int_arg(value: str) -> int:
     if not value.isdigit() or int(value) <= 0:
         exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Timeout interval must be a positive integer: " + value)
     return int(value)
 
 
-def parse_user_arg(value):
+def parse_user_arg(value: str) -> tuple[int, str]:
     try:
         if value.isdigit():
             uid = int(value)
@@ -253,20 +253,20 @@ def parse_user_arg(value):
     return uid, pw.pw_name
 
 
-def parse_regex_arg(value):
+def parse_regex_arg(value: str) -> re.Pattern:
     try:
         return re.compile(value)
     except re.error as err:
         exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Could not compile regular expression - " + str(err))
 
 
-def parse_metric_arg(value):
+def parse_metric_arg(value: str) -> int:
     if value not in METRIC_MAP:
         exitnagios(STATE_UNKNOWN, "PROCS UNKNOWN: Metric must be one of PROCS, VSZ, RSS, CPU, ELAPSED!")
     return METRIC_MAP[value]
 
 
-def process_arguments(args):
+def process_arguments(args: argparse.Namespace) -> None:
     global timeout_interval
     if args.timeout is not None:
         timeout_interval = args.timeout
@@ -365,7 +365,7 @@ def process_arguments(args):
     args.fmt = ", ".join(fmt_parts)
 
 
-def get_self_identity(args):
+def get_self_identity(args: argparse.Namespace) -> tuple[int, int, int, int]:
     mypid = os.getpid()
     myppid = os.getppid()
     mydev = 0
@@ -380,7 +380,7 @@ def get_self_identity(args):
     return mypid, myppid, mydev, myino
 
 
-async def read_process_lines(args):
+async def read_process_lines(args: argparse.Namespace) -> list[str]:
     cmdline = ["/usr/bin/ps", "-eo", "stat,uid,ppid,vsz,rss,pcpu,etime,pid,comm,args"]
     infomsg("CMD: " + " ".join(cmdline))
 
@@ -421,7 +421,7 @@ async def read_process_lines(args):
     return content.splitlines()
 
 
-def parse_process_lines(lines):
+def parse_process_lines(lines: list[str]) -> tuple[list[tuple], int]:
     parsed_procs = []
     kthread_ppid = 0
 
@@ -456,7 +456,7 @@ def parse_process_lines(lines):
     return parsed_procs, kthread_ppid
 
 
-def should_skip_process(args, self_identity, kthread_ppid, procppid, procpid, procprog, procargs):
+def should_skip_process(args: argparse.Namespace, self_identity: tuple[int, int, int, int], kthread_ppid: int, procppid: int, procpid: int, procprog: str, procargs: str) -> bool:
     mypid, myppid, mydev, myino = self_identity
 
     # Ignore self
@@ -493,7 +493,7 @@ def should_skip_process(args, self_identity, kthread_ppid, procppid, procpid, pr
     return False
 
 
-def match_process_filters(args, proc, procseconds):
+def match_process_filters(args: argparse.Namespace, proc: tuple, procseconds: int) -> bool:
     procstat, procuid, procppid, procvsz, procrss, procpcpu, procetime, procpid, procprog, procargs = proc
     resultsum = EXCLUDE_PROGS if (args.options & EXCLUDE_PROGS) else 0
 
@@ -521,7 +521,7 @@ def match_process_filters(args, proc, procseconds):
     return args.options == resultsum or args.options == ALL
 
 
-def evaluate_metric_status(args, procvsz, procrss, procpcpu, procseconds):
+def evaluate_metric_status(args: argparse.Namespace, procvsz: int, procrss: int, procpcpu: float, procseconds: int) -> str:
     if args.metric == METRIC_VSZ:
         return get_status(float(procvsz), args.procs_thresholds)
     if args.metric == METRIC_RSS:
@@ -533,7 +533,7 @@ def evaluate_metric_status(args, procvsz, procrss, procpcpu, procseconds):
     return STATE_OK
 
 
-def evaluate_processes(args, parsed_procs, kthread_ppid, self_identity):
+def evaluate_processes(args: argparse.Namespace, parsed_procs: list[tuple], kthread_ppid: int, self_identity: tuple[int, int, int, int]) -> tuple[str, int, int, int, str]:
     result = STATE_UNKNOWN
     warn = 0
     crit = 0
@@ -582,7 +582,7 @@ def evaluate_processes(args, parsed_procs, kthread_ppid, self_identity):
     return result, procs, warn, crit, fails
 
 
-def format_output(args, fails, result, procs, warn, crit):
+def format_output(args: argparse.Namespace, fails: str, result: str, procs: int, warn: int, crit: int) -> str:
     out = []
     if result == STATE_OK:
         out.append(args.metric_name + " OK: ")
@@ -617,7 +617,7 @@ def format_output(args, fails, result, procs, warn, crit):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     if forcedargs is None:
         forcedargs = sys.argv[1:]
 
@@ -650,7 +650,7 @@ def parse_args(forcedargs=None):
     return parsed
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 

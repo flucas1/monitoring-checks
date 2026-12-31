@@ -9,6 +9,7 @@ import email.errors
 import datetime
 import dateutil.parser
 import asyncio
+import pwd
 
 # -------------------------------------------------------------------------------
 
@@ -16,22 +17,22 @@ import asyncio
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -45,7 +46,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -57,7 +58,7 @@ def exitnagios(status, message):
 extra_tz = None
 
 
-def get_extra_tz():
+def get_extra_tz() -> dict:
     global extra_tz
     if extra_tz is None:
         extra_tz = {
@@ -292,7 +293,7 @@ def get_extra_tz():
     return extra_tz
 
 
-async def get_maildir_state(inbox, warninglimit, criticallimit):
+async def get_maildir_state(inbox: mailbox.Maildir, warninglimit: datetime.datetime, criticallimit: datetime.datetime) -> str:
     """
     Traverse inbox and subfolders once, returning:
     "CRITICAL" if no email newer than criticallimit
@@ -336,29 +337,15 @@ async def get_maildir_state(inbox, warninglimit, criticallimit):
     return state
 
 
-async def get_home_path(username):
-    cmdline = ["/usr/bin/getent", "passwd", username]
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
-
-    if exitcode == 0:
-        try:
-            parts = output.splitlines()[0].split(":")
-            return parts[5]
-        except Exception:
-            return None
-    else:
-        return None
+def get_home_path(username: str) -> str:
+    try:
+        entry = pwd.getpwnam(username)
+        return entry.pw_dir
+    except KeyError:
+        return ""
 
 
-async def dorecentmaildircall(username, warning, critical):
+async def dorecentmaildircall(username: str, warning: str, critical: str) -> None:
     try:
         if warning == None or warning == "":
             warning = 48
@@ -369,10 +356,10 @@ async def dorecentmaildircall(username, warning, critical):
         else:
             critical = float(critical)
 
-        userhomepath = await get_home_path(username)
-        if userhomepath == None:
+        userhomepath = get_home_path(username)
+        if userhomepath in ("", None):
             exitnagios("CRITICAL", "the home folder could not be determined | maxage=-1")
-        elif userhomepath == "" or os.path.isdir(userhomepath) == False:
+        elif os.path.isdir(userhomepath) == False:
             exitnagios("CRITICAL", "the home folder '" + userhomepath + "' is not valid | maxage=-1")
 
         maildirpath = os.path.join(userhomepath, "Maildir")
@@ -400,7 +387,7 @@ async def dorecentmaildircall(username, warning, critical):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-u", "--username", action="store", dest="username", default="", help="username to check")
     parser.add_argument("-w", "--warning", action="store", dest="warning", default="", help="warning hours")
@@ -410,7 +397,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     await dorecentmaildircall(args.username, args.warning, args.critical)

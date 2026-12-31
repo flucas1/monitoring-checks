@@ -1,7 +1,6 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
-import os
 import sys
 import argparse
 import socket
@@ -14,22 +13,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -43,7 +42,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -52,7 +51,7 @@ def exitnagios(status, message):
 # -------------------------------------------------------------------------------
 
 
-async def dointernalcall(protocol, tcporudp, hostname, port, timeoutvalue):
+async def dointernalcall(protocol: str, tcporudp: str, hostname: str, port: int, timeoutvalue: int) -> str:
     try:
         family = socket.AF_UNSPEC
         if protocol == "-4":
@@ -84,12 +83,11 @@ async def dointernalcall(protocol, tcporudp, hostname, port, timeoutvalue):
                 content = "ERROR: " + str(e)
         elif tcporudp == "udp":
             try:
-                class DummyProtocol(asyncio.DatagramProtocol):
-                    pass
-                transport, protocol = await asyncio.wait_for(asyncio.get_running_loop().create_datagram_endpoint(lambda: DummyProtocol(), remote_addr=(ip_address, port)), timeout=timeout)
-                transport.sendto(b"")
+                sock = socket.socket(family, socket.SOCK_DGRAM)
+                sock.settimeout(timeout)
+                sock.sendto(b"", (ip_address, port))
                 content = "OPEN"
-                transport.close()
+                sock.close()
             except Exception as e:
                 infomsg("socket exception -> " + str(e))
                 content = "CLOSED"
@@ -103,7 +101,7 @@ async def dointernalcall(protocol, tcporudp, hostname, port, timeoutvalue):
     return content
 
 
-def get_connector(protocol):
+def get_connector(protocol: str) -> aiohttp.TCPConnector:
     if protocol == "-4":
         return aiohttp.TCPConnector(family=socket.AF_INET)
     elif protocol == "-6":
@@ -112,7 +110,7 @@ def get_connector(protocol):
         return aiohttp.TCPConnector()
 
 
-async def dohttpcall(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port):
+async def dohttpcall(proxy: str, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int) -> str:
     infomsg("doing http call")
     try:
         url = baseurl + "?hostname=" + hostname + "&protocol=" + tcporudp + "&port=" + str(port)
@@ -136,7 +134,7 @@ async def dohttpcall(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, 
 # -------------------------------------------------------------------------------
 
 
-async def doportexternalcallsimple(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port, responses, timeoutvalue, timeoutstatus):
+async def doportexternalcallsimple(proxy: str, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
     try:
         tcporudp = tcporudp.lower().strip()
         if baseurl in ["", None]:
@@ -168,7 +166,7 @@ async def doportexternalcallsimple(proxy, baseurl, accesstoken, protocol, tcporu
         return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doportexternalcall(retries, proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port, responses, timeoutvalue, timeoutstatus):
+async def doportexternalcall(retries: int, proxy: str, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> None:
     counter = 0
     while True:
         exitlevel, message = await doportexternalcallsimple(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port, responses, timeoutvalue, timeoutstatus)
@@ -182,7 +180,7 @@ async def doportexternalcall(retries, proxy, baseurl, accesstoken, protocol, tcp
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -199,7 +197,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
