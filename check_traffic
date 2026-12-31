@@ -47,12 +47,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str, perf_data: typing.Optional[typing.List[str]] = None) -> None:
-    exitcode = mapstatustoexitcode(status)
-    output = status + ": " + message
-    if perf_data:
-        output = output + " | " + " ".join(perf_data)
-    print(output, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -274,7 +271,8 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
         for i, direction in enumerate(("rx", "tx")):
             setattr(args, threshold + "_" + direction, None)
             if arg:
-                setattr(args, threshold + "_" + direction, arg[i][0] * multiplier ** arg[i][1])
+                value, power = arg[i]
+                setattr(args, threshold + "_" + direction, value * multiplier ** power)
     return args
 
 
@@ -309,7 +307,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     status, messages, perf_data = evaluate_traffic(filtered_interfaces, old_state, current_state, args, state_file)
 
     await save_state(state_file, current_state)
-    exitnagios(status, ", ".join(messages) if messages else "", perf_data)
+    exitnagios(status, ", ".join(messages) if messages else "" + " | " + " ".join(perf_data))
 
 
 # -------------------------------------------------------------------------------

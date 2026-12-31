@@ -9,6 +9,7 @@ import socket
 import signal
 import asyncio
 import aiofiles
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -45,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -75,6 +76,16 @@ def stamp2date(ts: float) -> str:
     return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    return process.returncode, stdout.decode().strip(), stderr.decode().strip()
+
+
 async def run_mysql_query(query: str) -> int:
     SNORT_DB = "snort"
     SNORT_DB_HOST = "localhost"
@@ -91,16 +102,11 @@ async def run_mysql_query(query: str) -> int:
         "-e", query, SNORT_DB
     ]
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            infomsg("MySQL Error: " + stderr.decode().strip())
+        returncode, stdout, stderr = await run_cmd(cmdline)
+        if returncode != 0:
+            infomsg("MySQL Error: " + stderr)
             return -1
-        result = stdout.decode().strip()
+        result = stdout
         return int(result) if result else 0
     except Exception as e:
         infomsg("MySQL Exception: " + str(e))
@@ -165,16 +171,11 @@ async def write_latest_values(values_log_file: str, status: str, count_last: int
 async def check_host() -> tuple[str, str, str, dict | None]:
     try:
         cmdline = ["/usr/bin/pidof", "snort"]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
+        returncode, stdout, stderr = await run_cmd(cmdline)
+        if returncode != 0:
             return "UNKNOWN", "no pid for snort found _pidof snort_ (sorry)", "", None
 
-        pid_out = stdout.decode().strip()
+        pid_out = stdout
         snort_pid = int(pid_out.split()[0])
     except Exception as e:
         return "UNKNOWN", "failed to find snort pid: " + str(e), "", None
@@ -183,16 +184,11 @@ async def check_host() -> tuple[str, str, str, dict | None]:
         os.kill(snort_pid, signal.SIGUSR1)
         await asyncio.sleep(1)
         cmdline = ["/usr/bin/sudo", "/usr/bin/tail", "-n", "200", SNORT_SYSLOG]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            return "UNKNOWN", "failed to read syslog: " + stderr.decode().strip(), "", None
+        returncode, stdout, stderr = await run_cmd(cmdline)
+        if returncode != 0:
+            return "UNKNOWN", "failed to read syslog: " + stderr, "", None
 
-        syslog_lines = stdout.decode().splitlines()
+        syslog_lines = stdout.splitlines()
     except Exception as e:
         return "UNKNOWN", "failed to signal snort or read syslog: " + str(e), "", None
 
@@ -298,7 +294,7 @@ async def check_alerts() -> tuple[str, str, str, dict | None]:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--modus", dest="modus")
     parser.add_argument("-i", "--interval", dest="interval", default="2")
@@ -313,7 +309,7 @@ def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -335,14 +331,18 @@ async def main(forcedargs: list | None = None) -> None:
 
     if not os.path.isdir(SPOOL_DATA_DIR):
         infomsg("\n> error no output_dir given/created; run\n> $ mkdir -p " + SPOOL_DATA_DIR + " && chown nagios:nagios " + SPOOL_DATA_DIR + "\n> to create that dir\n")
-        exitnagios("UNKNOWN", "[" + str(MODUS) + "] SPOOL_DATA_DIR not found -> " + SPOOL_DATA_DIR)
+        exit_status = "UNKNOWN"
+        exit_message = "[" + str(MODUS) + "] SPOOL_DATA_DIR not found -> " + SPOOL_DATA_DIR
+        exitnagios(exit_status, exit_message)
 
     if MODUS == "host":
         status, exit_text, perf_data, state_to_save = await check_host()
     elif MODUS == "alerts":
         status, exit_text, perf_data, state_to_save = await check_alerts()
     else:
-        exitnagios("UNKNOWN", "no modus selected (use -m switch)")
+        exit_status = "UNKNOWN"
+        exit_message = "no modus selected (use -m switch)"
+        exitnagios(exit_status, exit_message)
 
     if state_to_save:
         await write_latest_values(state_to_save["file"], status, state_to_save["last"], state_to_save["avg"])
@@ -350,8 +350,9 @@ async def main(forcedargs: list | None = None) -> None:
     infomsg(NOW_DATE + " :: " + status + "  :: " + exit_text + "  :perfdata: " + perf_data)
 
     perf_str = " | " + perf_data if perf_data else ""
-    final_message = "[" + str(MODUS) + "] " + exit_text + perf_str
-    exitnagios(status, final_message)
+    exit_status = status
+    exit_message = "[" + str(MODUS) + "] " + exit_text + perf_str
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
