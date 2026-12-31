@@ -57,8 +57,8 @@ async def run_cmd(cmdline: list[str]) -> tuple:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT
     )
-    stdout, _ = await process.communicate()
     ret = process.returncode
+    stdout, _ = await process.communicate()
     output = stdout.decode().strip() if stdout else ""
     return (ret, output, None)
 
@@ -68,10 +68,9 @@ async def check_winbind() -> tuple:
 
     try:
         ret, stdout, stderr = await run_cmd(cmdline)
+        msg = stdout.replace("\n", ";").rstrip(";")
     except FileNotFoundError:
         return ("UNKNOWN", "Cannot find wbinfo executable")
-
-    msg = output.replace("\n", ";").rstrip(";")
 
     if ret != 0:
         return ("CRITICAL", "wbinfo failed: " + msg)
