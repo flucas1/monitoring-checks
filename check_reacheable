@@ -273,18 +273,16 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
 
-    if (exclist > 1):
+    if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
-    elif (exclist < 1):
+    elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    if not args.hostname:
+    elif not args.hostname:
         exit_status = "CRITICAL"
         exit_message = "hostname not defined"
-
-    if exit_status == "UNKNOWN":
+    else:
         timeoutparts = args.timeout.split(":")
         timeoutvalue = int(timeoutparts[0])
         timeoutstatus = "CRITICAL"
