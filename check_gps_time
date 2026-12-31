@@ -6,6 +6,7 @@ import asyncio
 import gps
 import sys
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,16 +42,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> None:
+async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
     gpsd = gps.gps(mode=gps.watch_options.WATCH_ENABLE | gps.watch_options.WATCH_NEWSTYLE)
 
     timeout = False
@@ -79,19 +80,19 @@ async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> None:
         gpsd.close()
 
     if error is not None:
-        exitnagios("UNKNOWN", "internal error - " + error)
+        return ("UNKNOWN", "internal error - " + error)
     elif timeout:
-        exitnagios(timeoutstatus, "GPS time not received")
+        return (timeoutstatus, "GPS time not received")
     elif gps_time is None:
-        exitnagios("WARNING", "GPS data cannot be parsed: " + str(gps_time))
+        return ("WARNING", "GPS data cannot be parsed: " + str(gps_time))
     else:
-        exitnagios("OK", "GPS time is: " + str(gps_time))
+        return ("OK", "GPS time is: " + str(gps_time))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", dest="timeout", default="90:CRITICAL", help="timeout value:STATUS")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -99,7 +100,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -110,9 +111,11 @@ async def main(forcedargs: list = None) -> None:
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dogpstimecheck(timeoutvalue, timeoutstatus)
+        exit_status, exit_message = await dogpstimecheck(timeoutvalue, timeoutstatus)
     else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+        exit_status = "CRITICAL"
+        exit_message = "timeout status is not valid"
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

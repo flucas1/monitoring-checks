@@ -6,6 +6,7 @@ import gps
 import sys
 import asyncio
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,16 +43,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dogpscountcall(timeout: int, warning: int, critical: int) -> None:
+async def dogpscountcall(timeout: int, warning: int, critical: int) -> typing.Tuple[str, str]:
     gpsd = gps.gps(mode=gps.watch_options.WATCH_ENABLE | gps.watch_options.WATCH_NEWSTYLE)
     total_used = []
     total_seen = []
@@ -72,7 +73,7 @@ async def dogpscountcall(timeout: int, warning: int, critical: int) -> None:
             else:
                 await asyncio.sleep(1)
     except Exception as e:
-        exitnagios("UNKNOWN", "internal error - " + str(e))
+        return ("UNKNOWN", "internal error - " + str(e))
     finally:
         gpsd.close()
 
@@ -94,17 +95,17 @@ async def dogpscountcall(timeout: int, warning: int, critical: int) -> None:
 
     message = "Total used: " + str(average_used) + " ; Total seen: " + str(average_seen) + " | used=" + str(average_used) + " seen=" + str(average_seen)
     if average_used <= critical:
-        exitnagios("CRITICAL", message)
+        return ("CRITICAL", message)
     elif average_used <= warning:
-        exitnagios("WARNING", message)
+        return ("WARNING", message)
     else:
-        exitnagios("OK", message)
+        return ("OK", message)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", action="store", type=int, default=3, help="if this number or less, it becomes warning state (default 3, 3D FIX requires 4)")
     parser.add_argument("-c", "--critical", action="store", type=int, default=2, help="if this number or less, it becomes critical state (default 2, 2D FIX requires 3)")
@@ -114,11 +115,12 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    await dogpscountcall(args.timeout, args.warning, args.critical)
+    exit_status, exit_message = await dogpscountcall(args.timeout, args.warning, args.critical)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
