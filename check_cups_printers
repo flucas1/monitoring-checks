@@ -5,6 +5,7 @@ import cups
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -55,9 +56,9 @@ async def connect_cups(socket_path: str) -> cups.Connection:
     return cups.Connection()
 
 
-async def get_printers_states(conn: cups.Connection, printers_names: list[str] | None = None, all_printers: bool = False) -> tuple[list[str], list[str]]:
-    printer_valid: list[str] = []
-    printers_failed: list[str] = []
+async def get_printers_states(conn: cups.Connection, printers_names: typing.Optional[typing.List[str]] = None, all_printers: bool = False) -> typing.Tuple[typing.List[str], typing.List[str]]:
+    printer_valid: typing.List[str] = []
+    printers_failed: typing.List[str] = []
     found = False
     printers = conn.getPrinters()
     if all_printers:
@@ -85,7 +86,7 @@ async def get_printers_states(conn: cups.Connection, printers_names: list[str] |
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-k", "--socket", action="store", help="socket file (hot compatible with --hostname)")
     parser.add_argument("-r", "--printers", action="store", help="A comma separated list of printers")
@@ -96,7 +97,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)

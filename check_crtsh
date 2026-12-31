@@ -54,9 +54,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -183,11 +183,11 @@ async def load_json(mode: typing.Optional[str], proxy: typing.Optional[str], ret
     return object_json, too_many
 
 
-async def doctlogscall(mode: typing.Optional[str], proxy: typing.Optional[str], hostname: str, apikey: str, validcas: str, ignorecerts: str, timeoutvalue: int, retries: int) -> bool:
+async def doctlogscall(mode: typing.Optional[str], proxy: typing.Optional[str], hostname: str, apikey: str, validcas: str, ignorecerts: str, timeoutvalue: int, retries: int) -> typing.Tuple[str, str, bool]:
     if mode:
         mode = mode.lower()
     if mode not in ("ipv6", "ipv4", None):
-        exitnagios("CRITICAL", "invalid IP mode")
+        return "CRITICAL", "invalid IP mode", False
 
     hostnameparts = [p for p in hostname.split(".") if p != ""]
     if len(hostnameparts) == 2:
@@ -220,16 +220,16 @@ async def doctlogscall(mode: typing.Optional[str], proxy: typing.Optional[str], 
                     problems.append(item)
                     infomsg(str(item))
         if totalfound == 0:
-            exitnagios("WARNING", "no certificates in ctlogs.dev | found=" + str(totalfound) + " duration=" + str(round(duration, 2)))
+            return "WARNING", "no certificates in ctlogs.dev | found=" + str(totalfound) + " duration=" + str(round(duration, 2)), too_many
         elif valid:
-            exitnagios("OK", "no issues found | found=" + str(totalfound) + " duration=" + str(round(duration, 2)))
+            return "OK", "no issues found | found=" + str(totalfound) + " duration=" + str(round(duration, 2)), too_many
         else:
-            exitnagios("CRITICAL", "found problems --- " + str(problems) + " | found=" + str(totalfound) + " duration=" + str(round(duration, 2)))
+            return "CRITICAL", "found problems --- " + str(problems) + " | found=" + str(totalfound) + " duration=" + str(round(duration, 2)), too_many
 
     # do not fallback here, so several calls can be chained
     # exitnagios("WARNING","ctlogs.dev does not answer properly")
 
-    return too_many
+    return "", "", too_many
 
 # -------------------------------------------------------------------------------
 
@@ -246,7 +246,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -260,13 +260,18 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
     timeout_status = parts[1] if len(parts) > 1 else "WARNING"
 
     start = time.monotonic()
-    too_many = await doctlogscall(None, None, args.hostname, args.apikey, args.valid, args.ignore, timeout_value, 5)
+    exit_status, exit_message, too_many = await doctlogscall(None, None, args.hostname, args.apikey, args.valid, args.ignore, timeout_value, 5)
     duration = time.monotonic() - start
 
-    if too_many:
-        exitnagios(timeout_status, "too many certificates requests | found=0 duration=" + str(round(duration, 2)))
-    else:
-        exitnagios(timeout_status, "cannot get certificates data | found=0 duration=" + str(round(duration, 2)))
+    if exit_status == "":
+        if too_many:
+            exit_status = timeout_status
+            exit_message = "too many certificates requests | found=0 duration=" + str(round(duration, 2))
+        else:
+            exit_status = timeout_status
+            exit_message = "cannot get certificates data | found=0 duration=" + str(round(duration, 2))
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

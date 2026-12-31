@@ -41,9 +41,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -63,39 +63,46 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def doconnectionscall(warning: str, critical: str) -> int:
+async def doconnectionscall(warning: str, critical: str) -> tuple[int, str, str]:
     errors = 0
     cmdline = ["/usr/bin/ss", "-s"]
     exitcode, output, err_output = await run_cmd(cmdline)
 
     if exitcode != 0:
         errors = 1
-        exitnagios("CRITICAL", "ss command failed: " + err_output)
+        exit_status = "CRITICAL"
+        exit_message = "ss command failed: " + err_output
     else:
         lines = output.splitlines()
         if len(lines) == 0:
             errors = 1
-            exitnagios("UNKNOWN", "unexpected ss output format - no lines returned")
+            exit_status = "UNKNOWN"
+            exit_message = "unexpected ss output format - no lines returned"
         else:
             totalline = lines[0]
             parts = totalline.split()
             if len(parts) <= 1:
                 errors = 1
-                exitnagios("UNKNOWN", "unexpected ss output format - insufficient parts in first line")
+                exit_status = "UNKNOWN"
+                exit_message = "unexpected ss output format - insufficient parts in first line"
             else:
                 try:
                     totalconnections = int(parts[1])
                     infomsg(str(totalconnections))
                     if critical and totalconnections > int(critical):
-                        exitnagios("CRITICAL", "there are too many connections - " + str(totalconnections) + " connections | connections=" + str(totalconnections))
+                        exit_status = "CRITICAL"
+                        exit_message = "there are too many connections - " + str(totalconnections) + " connections | connections=" + str(totalconnections)
                     elif warning and totalconnections > int(warning):
-                        exitnagios("WARNING", "there are too many connections - " + str(totalconnections) + " connections | connections=" + str(totalconnections))
+                        exit_status = "WARNING"
+                        exit_message = "there are too many connections - " + str(totalconnections) + " connections | connections=" + str(totalconnections)
                     else:
-                        exitnagios("OK", "no issues found - " + str(totalconnections) + " connections | connections=" + str(totalconnections))
+                        exit_status = "OK"
+                        exit_message = "no issues found - " + str(totalconnections) + " connections | connections=" + str(totalconnections)
                 except ValueError:
                     errors = 1
-                    exitnagios("UNKNOWN", "failed to parse connection count from ss output")
-    return errors
+                    exit_status = "UNKNOWN"
+                    exit_message = "failed to parse connection count from ss output"
+    return exit_status, exit_message
 
 
 # -------------------------------------------------------------------------------
@@ -114,7 +121,8 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await doconnectionscall(args.warning, args.critical)
+    exit_status, exit_message = await doconnectionscall(args.warning, args.critical)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import os
 import asyncio
 import time
 import io
+import typing
 import aiofiles
 import tesserocr
 import PIL.Image
@@ -46,9 +47,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -138,15 +139,15 @@ def absolutelimit(parameter: str, total: int) -> int:
     return value
 
 
-async def docamerasstatuscall(cameraspath: str, warning: str, critical: str) -> None:
+async def docamerasstatuscall(cameraspath: str, warning: str, critical: str) -> tuple:
     if (cameraspath is None) or (cameraspath == "") or (os.path.isdir(cameraspath) is False):
-        exitnagios("CRITICAL", "the path " + str(cameraspath) + " is invalid")
+        return ("CRITICAL", "the path " + str(cameraspath) + " is invalid")
 
     listcameras = get_list_cameras(cameraspath)
     totallistcameras = len(listcameras)
 
     if totallistcameras == 0:
-        exitnagios("WARNING", "there are no cameras to monitor in path " + cameraspath)
+        return ("WARNING", "there are no cameras to monitor in path " + cameraspath)
 
     allinvalid = {}
     tasks = []
@@ -168,16 +169,16 @@ async def docamerasstatuscall(cameraspath: str, warning: str, critical: str) -> 
     infomsg("totalallinvalid is " + str(totalallinvalid))
 
     if totalallinvalid > limitcritical:
-        exitnagios("CRITICAL", "too many cameras have issues " + str(allinvalid) + " | invalid=" + str(totalallinvalid))
+        return ("CRITICAL", "too many cameras have issues " + str(allinvalid) + " | invalid=" + str(totalallinvalid))
     elif totalallinvalid > limitwarning:
-        exitnagios("WARNING", "some cameras have issues " + str(allinvalid) + " | invalid=" + str(totalallinvalid))
+        return ("WARNING", "some cameras have issues " + str(allinvalid) + " | invalid=" + str(totalallinvalid))
     else:
-        exitnagios("OK", "all cameras are in valid status | invalid=" + str(totalallinvalid))
+        return ("OK", "all cameras are in valid status | invalid=" + str(totalallinvalid))
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-p", "--path", dest="path", help="path that contains the images")
     parser.add_argument("-w", "--warning", dest="warning", default="0%", help="severity to raise, warning or critical")
@@ -187,7 +188,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -199,7 +200,8 @@ async def main(forcedargs: list = None) -> None:
     infomsg(tesserocr.tesseract_version())
     infomsg(tesserocr.get_languages())
 
-    await docamerasstatuscall(cameraspath, args.warning.replace(" ", ""), args.critical.replace(" ", ""))
+    exit_status, exit_message = await docamerasstatuscall(cameraspath, args.warning.replace(" ", ""), args.critical.replace(" ", ""))
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

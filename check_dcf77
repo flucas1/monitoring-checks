@@ -2,8 +2,9 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import sys
 import asyncio
+import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,9 +41,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -62,7 +63,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, erroutput
 
 
-async def dodcf77call(warning: str, critical: str) -> None:
+async def dodcf77call(warning: str, critical: str) -> tuple[str, str]:
     cmdline = ["/usr/bin/ntpq", "-c", "clocklist"]
     result = await run_cmd(cmdline)
     exitcode = result[0]
@@ -85,19 +86,19 @@ async def dodcf77call(warning: str, critical: str) -> None:
                         quasi = proto.split()[1]
                         percent = float(quasi[1:-2])
         if percent > float(warning):
-            exitnagios("OK", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
+            return ("OK", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
         elif percent <= float(critical):
-            exitnagios("CRITICAL", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
+            return ("CRITICAL", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
         else:
-            exitnagios("WARNING", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
+            return ("WARNING", "the reception status is " + str(percent) + "% | nominal=" + str(percent))
     else:
-        exitnagios("CRITICAL", "issue retrieving DCF77 values")
+        return ("CRITICAL", "issue retrieving DCF77 values")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", dest="warning", default="80", help="warning level percent")
     parser.add_argument("-c", "--critical", dest="critical", default="50", help="critical level percent")
@@ -106,10 +107,11 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await dodcf77call(args.warning, args.critical)
+    exit_status, exit_message = await dodcf77call(args.warning, args.critical)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

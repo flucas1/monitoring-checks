@@ -58,9 +58,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -194,7 +194,7 @@ async def fetch_peer_cert_der(hostname: str, port: int, family: int, source: str
 # -------------------------------------------------------------------------------
 
 
-async def dodanecheck(protocol: str, hostname: str, port: int, dnsprefix: str, fingerprint: str, timeoutvalue: int, timeoutstatus: str, source: str | None) -> None:
+async def dodanecheck(protocol: str, hostname: str, port: int, dnsprefix: str, fingerprint: str, timeoutvalue: int, timeoutstatus: str, source: str | None) -> tuple[str, str]:
     start = time.monotonic()
     family = get_address_family(protocol)
     expected_fp = normalize_fingerprint(fingerprint) if fingerprint else None
@@ -202,11 +202,11 @@ async def dodanecheck(protocol: str, hostname: str, port: int, dnsprefix: str, f
     tlsa_records, tlsa_name = await get_tlsa_records(hostname, port, dnsprefix)
     if not tlsa_records:
         duration = time.monotonic() - start
-        exitnagios("CRITICAL", "no TLSA record for " + tlsa_name + " | time=" + str(round(duration, 3)))
+        return "CRITICAL", "no TLSA record for " + tlsa_name + " | time=" + str(round(duration, 3))
 
     if expected_fp and not any(rec["cert"] == expected_fp for rec in tlsa_records):
         duration = time.monotonic() - start
-        exitnagios("CRITICAL", hostname + ": expected fingerprint not found in DNS TLSA records (" + tlsa_name + ") | time=" + str(round(duration, 3)))
+        return "CRITICAL", hostname + ": expected fingerprint not found in DNS TLSA records (" + tlsa_name + ") | time=" + str(round(duration, 3))
 
     try:
         der_cert = await asyncio.wait_for(fetch_peer_cert_der(hostname, port, family, source), timeout=timeoutvalue)
@@ -225,17 +225,17 @@ async def dodanecheck(protocol: str, hostname: str, port: int, dnsprefix: str, f
 
         duration = time.monotonic() - start
         if matched:
-            exitnagios("OK", "DANE/TLSA valid for " + hostname + ":" + str(port) + " (" + tlsa_name + ") in " + str(round(duration, 3)) + "s | time=" + str(round(duration, 3)))
+            return "OK", "DANE/TLSA valid for " + hostname + ":" + str(port) + " (" + tlsa_name + ") in " + str(round(duration, 3)) + "s | time=" + str(round(duration, 3))
         else:
-            exitnagios("CRITICAL", hostname + ":" + str(port) + ": presented certificate does not match TLSA record (" + tlsa_name + ") | time=" + str(round(duration, 3)))
+            return "CRITICAL", hostname + ":" + str(port) + ": presented certificate does not match TLSA record (" + tlsa_name + ") | time=" + str(round(duration, 3))
 
     except asyncio.TimeoutError:
         duration = time.monotonic() - start
-        exitnagios(timeoutstatus, hostname + ":" + str(port) + ": connection timed out | time=" + str(round(duration, 3)))
+        return timeoutstatus, hostname + ":" + str(port) + ": connection timed out | time=" + str(round(duration, 3))
     except Exception as e:
         infomsg(str(traceback.format_exc()))
         duration = time.monotonic() - start
-        exitnagios("CRITICAL", hostname + ":" + str(port) + ": " + str(e) + " | time=" + str(round(duration, 3)))
+        return "CRITICAL", hostname + ":" + str(port) + ": " + str(e) + " | time=" + str(round(duration, 3))
 
 
 # -------------------------------------------------------------------------------
@@ -256,7 +256,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -272,12 +272,18 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
         protocol = "-6"
         exclist += 1
     if exclist > 1:
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to rely on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to rely on OS handling"
+        exitnagios(exit_status, exit_message)
     elif exclist < 1:
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+        exitnagios(exit_status, exit_message)
 
     if args.hostname == "":
-        exitnagios("CRITICAL", "hostname not defined")
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
+        exitnagios(exit_status, exit_message)
 
     source = args.source if args.source != "" else None
 
@@ -285,9 +291,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
     timeoutvalue = int(parts[0])
     timeoutstatus = parts[1] if len(parts) > 1 else "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dodanecheck(protocol, args.hostname, int(args.port), args.dnsprefix, args.fingerprint, timeoutvalue, timeoutstatus, source)
+        exit_status, exit_message = await dodanecheck(protocol, args.hostname, int(args.port), args.dnsprefix, args.fingerprint, timeoutvalue, timeoutstatus, source)
+        exitnagios(exit_status, exit_message)
     else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+        exit_status = "CRITICAL"
+        exit_message = "timeout status is not valid"
+        exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

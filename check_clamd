@@ -40,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -61,7 +61,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def doclamdcall(filetest: str) -> None:
+async def doclamdcall(filetest: str) -> tuple[str, str]:
     start = time.monotonic()
 
     cmdline = ["/usr/bin/clamdscan", "--stream", "--stdout", "--infected", "--no-summary", filetest]
@@ -71,11 +71,16 @@ async def doclamdcall(filetest: str) -> None:
 
     if exitcode == 0:
         if errors == "":
-            exitnagios("OK", "clamdscan is working properly | duration=" + str(duration))
+            exit_status = "OK"
+            exit_message = "clamdscan is working properly | duration=" + str(duration)
         else:
-            exitnagios("WARNING", "clamdscan got some issues checking " + filetest + " - " + errors.replace("\n", " ") + " | duration=" + str(duration))
+            exit_status = "WARNING"
+            exit_message = "clamdscan got some issues checking " + filetest + " - " + errors.replace("\n", " ") + " | duration=" + str(duration)
     else:
-        exitnagios("CRITICAL", "clamdscan failed checking " + filetest + " - " + errors.replace("\n", " ") + " | duration=" + str(duration))
+        exit_status = "CRITICAL"
+        exit_message = "clamdscan failed checking " + filetest + " - " + errors.replace("\n", " ") + " | duration=" + str(duration)
+
+    return exit_status, exit_message
 
 # -------------------------------------------------------------------------------
 
@@ -91,7 +96,8 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
 async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await doclamdcall(args.filetest)
+    exit_status, exit_message = await doclamdcall(args.filetest)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

@@ -43,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -71,15 +71,17 @@ async def run_cmd(cmdline: typing.List[str], env: typing.Optional[typing.Dict[st
     return returncode, stdout_bytes.decode("utf-8", errors="replace"), stderr_bytes.decode("utf-8", errors="replace")
 
 
-async def get_default_suite() -> str:
+async def get_default_suite() -> typing.Optional[str]:
     try:
         cmdline = ["/usr/bin/lsb_release", "-sc"]
         returncode, stdout, stderr = await run_cmd(cmdline)
     except FileNotFoundError as exc:
-        exitnagios("UNKNOWN", "Could not determine Debian suite via lsb_release: " + str(exc))
+        infomsg("Could not determine Debian suite via lsb_release: " + str(exc))
+        return None
 
     if returncode != 0 or not stdout.strip():
-        exitnagios("UNKNOWN", "Could not determine Debian suite via lsb_release (exit " + str(returncode) + "): " + stderr.strip())
+        infomsg("Could not determine Debian suite via lsb_release (exit " + str(returncode) + "): " + stderr.strip())
+        return None
     return stdout.strip()
 
 
@@ -91,7 +93,7 @@ def non_negative_int(value: str) -> int:
     return int(value)
 
 
-def check_thresholds(args: argparse.Namespace) -> None:
+def check_thresholds(args: argparse.Namespace) -> typing.Optional[str]:
     infomsg("Running argument check")
     checks = [
         ("fixed", "-f", "-F", args.fixed_warn, args.fixed_crit),
@@ -104,17 +106,18 @@ def check_thresholds(args: argparse.Namespace) -> None:
     for name, warn_flag, crit_flag, warn_val, crit_val in checks:
         infomsg(name + "_warn is set to " + str(warn_val) + ", " + name + "_crit is set to " + str(crit_val))
         if warn_val > crit_val:
-            exitnagios("UNKNOWN", "Value of " + crit_flag + " needs to be bigger or equal than value of " + warn_flag + " (Warning can't be bigger than critical)")
+            return "Value of " + crit_flag + " needs to be bigger or equal than value of " + warn_flag + " (Warning can't be bigger than critical)"
+    return None
 
 
-async def resolve_suite(args: argparse.Namespace) -> str:
+async def resolve_suite(args: argparse.Namespace) -> typing.Optional[str]:
     if args.suite:
         infomsg("Forcing suite to " + args.suite + " because parameter was given")
         return args.suite
     return await get_default_suite()
 
 
-async def run_debsecan(suite: str, proxy: typing.Optional[str]) -> str:
+async def run_debsecan(suite: str, proxy: typing.Optional[str]) -> typing.Optional[str]:
     env = os.environ.copy()
     if proxy:
         infomsg("Forcing proxy-setting to " + proxy)
@@ -124,7 +127,7 @@ async def run_debsecan(suite: str, proxy: typing.Optional[str]) -> str:
     returncode, report_output, stderr_output = await run_cmd(cmdline, env=env)
     if returncode != 0:
         infomsg("debsecan stderr: " + stderr_output.strip())
-        exitnagios("UNKNOWN", "Problem executing debsecan. Check if your host is allowed to connect to the internet. If a proxy server should be used please export the http_proxy variable or pass -P.")
+        return None
     return report_output
 
 
@@ -210,17 +213,31 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     setcandebug(args.debug)
     infomsg("-d given, enabling debug")
 
-    check_thresholds(args)
+    exit_status = "OK"
+    exit_message = ""
 
-    suite = await resolve_suite(args)
-    report_output = await run_debsecan(suite, args.proxy)
+    threshold_error = check_thresholds(args)
+    if threshold_error is not None:
+        exit_status = "UNKNOWN"
+        exit_message = threshold_error
+    else:
+        suite = await resolve_suite(args)
+        if suite is None:
+            exit_status = "UNKNOWN"
+            exit_message = "Could not determine Debian suite. Use -s to set it manually."
+        else:
+            report_output = await run_debsecan(suite, args.proxy)
+            if report_output is None:
+                exit_status = "UNKNOWN"
+                exit_message = "Problem executing debsecan. Check if your host is allowed to connect to the internet. If a proxy server should be used please export the http_proxy variable or pass -P."
+            else:
+                counts = parse_debsecan_report(report_output)
+                status, summary = evaluate_status(counts, args)
+                details = format_nagios_details(status, report_output, counts, args)
+                exit_status = status
+                exit_message = summary + " | " + details
 
-    counts = parse_debsecan_report(report_output)
-    status, summary = evaluate_status(counts, args)
-    details = format_nagios_details(status, report_output, counts, args)
-    finalmessage = summary + " | " + details
-
-    exitnagios(status, finalmessage)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

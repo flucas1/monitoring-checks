@@ -4,6 +4,7 @@ import sys
 import time
 import argparse
 import asyncio
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -44,9 +45,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -95,7 +96,7 @@ async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dowebgl(proxy: str) -> None:
+async def dowebgl(proxy: str) -> tuple[str, str]:
     driver = None
     try:
         driver = await generatedriver(proxy)
@@ -117,12 +118,12 @@ async def dowebgl(proxy: str) -> None:
         infomsg(text2)
 
         if text1 == "True" and text2 == "True":
-            exitnagios("OK", "Chrome is supporting WebGL")
+            return ("OK", "Chrome is supporting WebGL")
         else:
-            exitnagios("WARNING", "Chrome does not support WebGL")
+            return ("WARNING", "Chrome does not support WebGL")
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
     finally:
         if driver is not None:
             driver.quit()
@@ -131,7 +132,7 @@ async def dowebgl(proxy: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-p", "--proxy", type=str, dest="proxy", default="", help="proxy server address")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -139,11 +140,12 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
     proxy = args.proxy
-    await dowebgl(proxy)
+    exit_status, exit_message = await dowebgl(proxy)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -50,9 +50,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -263,8 +263,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    status = "CRITICAL"
-    message = ""
+    exit_status = "CRITICAL"
+    exit_message = ""
 
     protocol = None
     exclist = 0
@@ -278,13 +278,13 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        message = "no protocol selected"
+        exit_message = "no protocol selected"
 
-    if message == "":
+    if exit_message == "":
         if args.filecred == "":
-            message = "filecred is not specified"
+            exit_message = "filecred is not specified"
         else:
             try:
                 async with aiofiles.open(args.filecred, mode="rb") as f:
@@ -292,14 +292,14 @@ async def main(forcedargs: list[str] | None = None) -> None:
                 filecontentslines = filecontents.decode("utf-8").splitlines()
                 password = filecontentslines[0]
             except Exception as e:
-                message = "Failed to read credentials file: " + str(e)
+                exit_message = "Failed to read credentials file: " + str(e)
                 password = ""
 
-    if message == "":
+    if exit_message == "":
         if args.hostname == "":
-            message = "no hostname specified"
+            exit_message = "no hostname specified"
 
-    if message == "":
+    if exit_message == "":
         parts = args.timeout.split(":")
         timeoutvalue = int(parts[0])
         if len(parts) > 1:
@@ -308,11 +308,11 @@ async def main(forcedargs: list[str] | None = None) -> None:
             timeoutstatus = "CRITICAL"
         if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
             proxy = args.proxy
-            status, message = await dodevolouptimecall(protocol, proxy, password, args.warningmin, args.criticalmin, args.warningmax, args.criticalmax, args.hostname, timeoutvalue, timeoutstatus)
+            exit_status, exit_message = await dodevolouptimecall(protocol, proxy, password, args.warningmin, args.criticalmin, args.warningmax, args.criticalmax, args.hostname, timeoutvalue, timeoutstatus)
         else:
-            message = "timeout status is not valid"
+            exit_message = "timeout status is not valid"
 
-    exitnagios(status, message)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import sys
 import argparse
 import asyncio
 import asyncssh
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -55,7 +56,7 @@ async def execute_ssh_command(conn_kwargs: dict, remotecmdline: str) -> asyncssh
         return await conn.run(remotecmdline, check=False)
 
 
-async def dobysshcheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, remotecmdline: str, key: str, login: str, autoaccept: bool) -> None:
+async def dobysshcheck(protocol: str, hostname: str, timeoutvalue: int, timeoutstatus: str, remotecmdline: str, key: str, login: str, autoaccept: bool) -> tuple[str, str]:
     retries = 3
     counter = 0
 
@@ -105,19 +106,19 @@ async def dobysshcheck(protocol: str, hostname: str, timeoutvalue: int, timeouts
                         message = output
                     if errors != "":
                         message = message + " - " + errors
-                    exitnagios(status, message)
+                    return (status, message)
                 else:
-                    exitnagios("UNKNOWN", errors)
+                    return ("UNKNOWN", errors)
             else:
-                exitnagios("UNKNOWN", output + " - " + errors)
+                return ("UNKNOWN", output + " - " + errors)
 
         except asyncio.TimeoutError:
-            exitnagios(timeoutstatus, "Plugin timed out")
+            return (timeoutstatus, "Plugin timed out")
         except (OSError, asyncssh.Error) as exc:
             errors = str(exc)
             output = "SSH connection failed"
             if counter > retries:
-                exitnagios(timeoutstatus, output + " - " + errors)
+                return (timeoutstatus, output + " - " + errors)
             else:
                 infomsg("sleeping for retry " + str(counter))
                 await asyncio.sleep(10)
@@ -126,7 +127,7 @@ async def dobysshcheck(protocol: str, hostname: str, timeoutvalue: int, timeouts
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -142,7 +143,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -179,7 +180,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
         timeoutstatus = "CRITICAL"
 
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dobysshcheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.remotecmdline, args.key, args.login, args.autoaccept)
+        exit_status, exit_message = await dobysshcheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.remotecmdline, args.key, args.login, args.autoaccept)
+        exitnagios(exit_status, exit_message)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 

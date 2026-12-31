@@ -6,6 +6,7 @@ import argparse
 import socket
 import ntplib
 import asyncio
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -106,7 +107,7 @@ async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")

@@ -52,7 +52,10 @@ Scripts must follow this layout:
 5. **File Order**: `parse_args` must be the penultimate function; `main` must be the final function in the file.
 
 ## Standard Scripts
-- **Subfunctions**: Initialize a dummy `errors = 0` variable in each subfunction. Increment it on non-zero return codes or failures, and propagate it back to `main()`.
+- **Subfunctions**:
+   - If needed, initialize a dummy `errors = 0` variable in each subfunction.
+   - Increment it on non-zero return codes or failures, and propagate it back to `main()`.
+   - If the subfunction returns data, returning the error variable, can be ommited if the error is expressed by a None value and it is checked in the calling function.
 - **Main**: Print a final status message (success/failure) and call `sys.exit(1)` if `errors > 0`.
 
 ## Nagios Standards

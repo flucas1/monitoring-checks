@@ -10,6 +10,7 @@ import struct
 import asyncio
 import random
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -366,7 +367,7 @@ async def checkall(interfaces: list, chaddr: str, warning_threshold: int, ciaddr
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-s", "--servers", dest="servers", default="0.0.0.0", help="DHCP server IP (default 0.0.0.0)")
     parser.add_argument("-m", "--chaddr", dest="chaddr", default="FF:FF:FF:FF:FF:FF", help="chaddr: Client's MAC address (default FF:FF:FF:FF:FF:FF)")
@@ -379,7 +380,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
@@ -392,13 +393,19 @@ async def main(forcedargs: list = None) -> None:
     successes, warnings, criticals, performance = await checkall(interfaces, args.chaddr, int(args.warning), args.ciaddr, args.servers, args.timeout)
 
     if len(criticals) > 0:
-        exitnagios("CRITICAL", " - ".join(criticals) + " | " + " ".join(performance))
-    if len(warnings) > 0:
-        exitnagios("WARNING", " - ".join(warnings) + " | " + " ".join(performance))
-    if len(successes) > 0:
-        exitnagios("OK", " - ".join(successes) + " | " + " ".join(performance))
+        exit_status = "CRITICAL"
+        exit_message = " - ".join(criticals) + " | " + " ".join(performance)
+    elif len(warnings) > 0:
+        exit_status = "WARNING"
+        exit_message = " - ".join(warnings) + " | " + " ".join(performance)
+    elif len(successes) > 0:
+        exit_status = "OK"
+        exit_message = " - ".join(successes) + " | " + " ".join(performance)
+    else:
+        exit_status = "UNKNOWN"
+        exit_message = "unexpected scenario - successes: " + str(successes) + " - warnings: " + str(warnings) + " - criticals: " + str(criticals) + " | " + " ".join(performance)
 
-    exitnagios("UNKNOWN", "unexpected scenario - successes: " + str(successes) + " - warnings: " + str(warnings) + " - criticals: " + str(criticals) + " | " + " ".join(performance))
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

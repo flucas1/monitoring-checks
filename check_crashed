@@ -6,6 +6,7 @@ import sys
 import asyncio
 import datetime
 import dateutil.parser
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -63,7 +64,8 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def get_wtmp_entries() -> list[str]:
+async def get_wtmp_entries() -> tuple[list[str], int]:
+    errors = 0
     today = datetime.datetime.now(datetime.timezone.utc)
     seven_days_ago = today - datetime.timedelta(days=7)
     formatted_date = seven_days_ago.strftime("%Y-%m-%d")
@@ -71,7 +73,7 @@ async def get_wtmp_entries() -> list[str]:
 
     cmdline = ["/usr/bin/last", "--system", "--ip", "--time-format=iso", "--since=" + formatted_date, "shutdown", "reboot"]
     infomsg(" ".join(cmdline))
-    exitcode, output, errors = await run_cmd(cmdline)
+    exitcode, output, errors_output = await run_cmd(cmdline)
 
     infomsg("----------")
     infomsg(output)
@@ -89,16 +91,23 @@ async def get_wtmp_entries() -> list[str]:
                 break
             else:
                 cleared.append(line)
+    else:
+        errors = errors + 1
 
-    return cleared
+    return cleared, errors
 
 
-async def dolastloginscall(warning: int, critical: int) -> None:
+async def dolastloginscall(warning: int, critical: int) -> tuple[str, str]:
+    errors = 0
     counter = 0
     retries = 10
     cleared = []
     while counter < retries:
-        cleared = await get_wtmp_entries()
+        result = await get_wtmp_entries()
+        cleared = result[0]
+        suberrors = result[1]
+        if suberrors > 0:
+            errors = errors + suberrors
         if len(cleared) > 0:
             break
         else:
@@ -130,7 +139,8 @@ async def dolastloginscall(warning: int, critical: int) -> None:
             crashed = False
 
         if not crashed:
-            exitnagios("OK", "the system has not crashed recently | elapsed=-1")
+            exit_status = "OK"
+            exit_message = "the system has not crashed recently | elapsed=-1"
         else:
             now = datetime.datetime.now(datetime.timezone.utc)
             elapsed = now.timestamp() - crashdate.timestamp()
@@ -139,19 +149,26 @@ async def dolastloginscall(warning: int, critical: int) -> None:
             elapsedminutes = int(extraseconds // 60)
             elapsedseconds = int(extraseconds % 60)
             if elapsedhours < critical:
-                exitnagios("CRITICAL", "there was a crash " + str(elapsedhours) + "h " + str(elapsedminutes) + "m ago | elapsed=" + str(elapsed))
+                exit_status = "CRITICAL"
+                exit_message = "there was a crash " + str(elapsedhours) + "h " + str(elapsedminutes) + "m ago | elapsed=" + str(elapsed)
             elif elapsedhours < warning:
-                exitnagios("WARNING", "there was a crash " + str(elapsedhours) + "h " + str(elapsedminutes) + "m ago | elapsed=" + str(elapsed))
+                exit_status = "WARNING"
+                exit_message = "there was a crash " + str(elapsedhours) + "h " + str(elapsedminutes) + "m ago | elapsed=" + str(elapsed)
             else:
-                exitnagios("OK", "there was a crash, but it was " + str(elapsedhours) + "h " + str(elapsedminutes) + "m ago | elapsed=" + str(elapsed))
+                exit_status = "OK"
+                exit_message = "there was a crash, but it was " + str(elapsedhours) + "h " + str(elapsedminutes) + "m ago | elapsed=" + str(elapsed)
     else:
-        exitnagios("CRITICAL", "issue retrieving last logins")
+        exit_status = "CRITICAL"
+        exit_message = "issue retrieving last logins"
+        errors = errors + 1
+
+    return exit_status, exit_message
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-w", "--warning", dest="warning", default="48", help="Warning level - hours")
     parser.add_argument("-c", "--critical", dest="critical", default="96", help="Critical level - hours")
@@ -160,13 +177,16 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     warning = int(args.warning)
     critical = int(args.critical)
-    await dolastloginscall(warning, critical)
+    result = await dolastloginscall(warning, critical)
+    exit_status = result[0]
+    exit_message = result[1]
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
