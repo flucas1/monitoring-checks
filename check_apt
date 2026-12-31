@@ -100,7 +100,7 @@ def construct_cmdline(upgrade_mode: str, opts: str | None) -> list[str]:
     return ["/usr/bin/apt-get"] + shlex.split(opts_str) + [aptcmd]
 
 
-async def run_command(cmdline: list[str], timeout_interval: int, start_time: float | None) -> tuple[int, list[str], list[str], int]:
+async def run_cmd(cmdline: list[str], timeout_interval: int, start_time: float | None) -> tuple[int, list[str], list[str], int]:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -125,7 +125,7 @@ async def run_update(update_opts: str | None, timeout_interval: int, start_time:
     sc_state = STATE_OK
     sc_output = "executing '" + cmd_str + "' first"
 
-    cmd_error, chld_out, chld_err, err_len = await run_command(cmdline, timeout_interval, start_time)
+    cmd_error, chld_out, chld_err, err_len = await run_cmd(cmdline, timeout_interval, start_time)
 
     if cmd_error != 0:
         exec_warning = True
@@ -191,7 +191,7 @@ async def run_upgrade(upgrade_mode: str, do_include: str | None, do_exclude: str
         except OSError as exc:
             exitnagios("UNKNOWN", "Failed to read input file '" + input_filename + "': " + str(exc))
     else:
-        cmd_rc, chld_out, chld_err, err_len = await run_command(cmdline, timeout_interval, start_time)
+        cmd_rc, chld_out, chld_err, err_len = await run_cmd(cmdline, timeout_interval, start_time)
 
     if cmd_rc != 0:
         result["exec_warning"] = True

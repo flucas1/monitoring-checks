@@ -6,7 +6,7 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 - **Imports**: Use `import module`. Do not use `from ... import ...` or `import ... as`.
 - **Libraries**: Use `asyncio` and `aiofiles` for subprocesses and file I/O.
 - **CLI**: Use `argparse` for all command-line argument parsing.
-- **Native over Shell**: Prefer native Python libraries over shelling out (for example, `os`, `shutil`, `json`, `re`, `tempfile` instead of `rm`, `mkdir`, `jq`, `grep`, `awk`, `mktemp`).
+- **Native over Shell**: Prefer native Python libraries over shelling out (for example, `os`, `shutil`, `json`, `re`, `tempfile` instead of `rm`, `mkdir`, `jq`, `grep`, `awk`, `mktemp`, `find`).
 
 ## Async & I/O
 - **Async First**: All scripts must be asynchronous, using `asyncio.run(main())` as the entry point.
@@ -26,7 +26,7 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 - **Time**: Use `time.monotonic()` for elapsed time calculations.
 
 ## Subprocesses & `run_cmd`
-- **Execution**: Use `asyncio.create_subprocess_exec` or `asyncio.create_subprocess_shell`.
+- **Execution**: Use `asyncio.create_subprocess_exec` or `asyncio.create_subprocess_shell`. They should be in a wrapper function called `run_cmd`.
 - **Pattern**: Use a `run_cmd` pattern that takes a `cmdline: list[str]` argument and unpacks it: `asyncio.create_subprocess_exec(*cmdline, ...)`.
 - **Variable Naming**:
   - Define the command and arguments in a variable named `cmdline`.
