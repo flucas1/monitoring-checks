@@ -79,16 +79,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    localnow = time.time()
-    queue_size = 0
-    oldest = 0
-
-    infomsg("Checking queue directory: " + args.path)
-
-    exit_status = "UNKNOWN"
-    exit_message = ""
-
     try:
+        localnow = time.time()
+        queue_size = 0
+        oldest = 0
+        infomsg("Checking queue directory: " + args.path)
         files = await walk_directory(args.path)
         for filepath in files:
             queue_size += 1
@@ -100,11 +95,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
                     oldest = age
             except OSError as err:
                 infomsg("Could not stat file " + filepath + ": " + str(err))
-    except OSError as err:
-        exit_status = "UNKNOWN"
-        exit_message = "Failed to read path '" + args.path + "': " + str(err)
-
-    if exit_status != "UNKNOWN":
         infomsg("Queue size: " + str(queue_size) + ", Oldest message age: " + str(oldest) + "s")
 
         # Evaluate thresholds and return information and exit status
@@ -112,7 +102,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             exit_status = "CRITICAL"
         elif oldest >= args.warning:
             exit_status = "WARNING"
+        else:
+            exit_status = "OK"
         exit_message = str(queue_size) + " messages on queue | queue=" + str(queue_size)
+    except OSError as err:
+        exit_status = "UNKNOWN"
+        exit_message = "Failed to read path '" + args.path + "': " + str(err)
 
     exitnagios(exit_status, exit_message)
 
