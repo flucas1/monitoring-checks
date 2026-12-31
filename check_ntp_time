@@ -121,9 +121,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = "UNKNOWN"
-    exit_message = ""
-
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -135,18 +132,17 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    if args.hostname == "":
+    elif args.hostname == "":
         exit_status = "CRITICAL"
         exit_message = "hostname not defined"
-
-    if exit_status == "UNKNOWN":
+    else:
         parts = args.timeout.split(":")
         timeoutvalue = int(parts[0])
         if len(parts) > 1:
