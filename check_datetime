@@ -70,7 +70,7 @@ def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
 # -------------------------------------------------------------------------------
 
 
-async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: float) -> int:
+async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: float) -> typing.Tuple[str, str]:
     errors = 0
     client = ntplib.NTPClient()
     try:
@@ -78,7 +78,7 @@ async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: 
         response = client.request(resolved_ip, version=4)
         offset = response.offset
     except Exception:
-        exitnagios("CRITICAL", "NTP Server " + str(ntpserver) + " is unreachable")
+        return ("CRITICAL", "NTP Server " + str(ntpserver) + " is unreachable")
 
     warningpos = warnlevel
     warningneg = warnlevel * -1.0
@@ -88,20 +88,20 @@ async def check_ntp(ntpserver: str, protocol: str, warnlevel: float, critlevel: 
     if offset >= 0:
         msg = "Offset " + str(round(offset, 6)) + " secs|offset=" + str(round(offset, 6)) + "s;" + str(round(warningpos, 6)) + ";" + str(round(criticalpos, 6)) + ";"
         if offset >= criticalpos:
-            exitnagios("CRITICAL", msg)
+            return ("CRITICAL", msg)
         elif offset >= warningpos:
-            exitnagios("WARNING", msg)
+            return ("WARNING", msg)
         else:
-            exitnagios("OK", msg)
+            return ("OK", msg)
     else:
         msg = "Offset " + str(round(offset, 6)) + " secs|offset=" + str(round(offset, 6)) + "s;" + str(round(warningneg, 6)) + ";" + str(round(criticalneg, 6)) + ";"
         if offset <= criticalneg:
-            exitnagios("CRITICAL", msg)
+            return ("CRITICAL", msg)
         elif offset <= warningneg:
-            exitnagios("WARNING", msg)
+            return ("WARNING", msg)
         else:
-            exitnagios("OK", msg)
-    return errors
+            return ("OK", msg)
+    return ("UNKNOWN", "")
 
 
 # -------------------------------------------------------------------------------
@@ -120,7 +120,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -150,9 +150,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     ntpserver = args.ntpserver
 
-    errors = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
-    if errors > 0:
-        sys.exit(1)
+    exit_status, exit_message = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
