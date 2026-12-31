@@ -6,6 +6,7 @@ import asyncssh
 import sys
 import socket
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -42,16 +43,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def test_ssh_auth(protocol: str, host: str, port: int, timeoutvalue: int, timeoutstatus: str, expectedlist: list) -> None:
+async def test_ssh_auth(protocol: str, host: str, port: int, timeoutvalue: int, timeoutstatus: str, expectedlist: list) -> tuple:
     try:
         family = socket.AF_UNSPEC
         if protocol == "-4":
@@ -61,20 +62,20 @@ async def test_ssh_auth(protocol: str, host: str, port: int, timeoutvalue: int, 
         allowed_types_set = await asyncio.wait_for(asyncssh.get_server_auth_methods(host, port=port, username="", family=family), timeout=timeoutvalue)
         allowed_types = list(allowed_types_set)
     except Exception as e:
-        exitnagios(timeoutstatus, "SSH connection failed " + host + ":" + str(port) + " - cause: " + str(e))
+        return (timeoutstatus, "SSH connection failed " + host + ":" + str(port) + " - cause: " + str(e))
 
     if len(expectedlist) == len(allowed_types):
         for item in expectedlist:
             if item not in allowed_types:
-                exitnagios("WARNING", "The allowed methods are " + str(allowed_types) + " but it was expected " + str(expectedlist))
-        exitnagios("OK", "The allowed methods are " + str(allowed_types) + " as expected")
+                return ("WARNING", "The allowed methods are " + str(allowed_types) + " but it was expected " + str(expectedlist))
+        return ("OK", "The allowed methods are " + str(allowed_types) + " as expected")
     else:
-        exitnagios("CRITICAL", "The allowed methods are " + str(allowed_types) + " but it was expected " + str(expectedlist))
+        return ("CRITICAL", "The allowed methods are " + str(allowed_types) + " but it was expected " + str(expectedlist))
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -88,7 +89,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -103,26 +104,32 @@ async def main(forcedargs: list = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
     if args.host in ["", None]:
-        exitnagios("CRITICAL", "specify a host/domain to check")
-
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
+        exit_status = "CRITICAL"
+        exit_message = "specify a host/domain to check"
     else:
-        timeoutstatus = "CRITICAL"
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if not args.expected:
+            exit_status = "CRITICAL"
+            exit_message = "no expected methods"
+        else:
+            expectedlist = args.expected.split(",")
+            exit_status, exit_message = await test_ssh_auth(protocol, args.host, int(args.port), timeoutvalue, timeoutstatus, expectedlist)
 
-    if not args.expected:
-        exitnagios("CRITICAL", "no expected methods")
-    expectedlist = args.expected.split(",")
-
-    await test_ssh_auth(protocol, args.host, int(args.port), timeoutvalue, timeoutstatus, expectedlist)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

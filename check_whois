@@ -43,36 +43,41 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def dordapcall(domain: str, warning: str, critical: str) -> None:
+async def run_cmd(cmdline: list[str]) -> tuple:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return returncode, stdout, stderr
+
+
+async def dordapcall(domain: str, warning: str, critical: str) -> tuple:
     if domain in [None, ""]:
-        exitnagios("CRITICAL", "no domain specified")
+        return ("CRITICAL", "no domain specified")
     else:
         cmdline = ["/usr/bin/go-rdap", "--json", domain]
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
+        returncode, stdout, stderr = await run_cmd(cmdline)
         output = stdout.decode("utf-8").strip() if stdout else ""
         errors = stderr.decode("utf-8").strip() if stderr else ""
-        exitcode = process.returncode
 
         infomsg(output)
-        if exitcode == 0:
+        if returncode == 0:
             try:
                 object_json = json.loads(output)
             except json.JSONDecodeError:
-                exitnagios("CRITICAL", "could not parse RDAP JSON output")
+                return ("CRITICAL", "could not parse RDAP JSON output")
 
             events = object_json.get("events", None)
             if events is not None:
@@ -83,27 +88,27 @@ async def dordapcall(domain: str, warning: str, critical: str) -> None:
                         expiration = item.get("eventDate", None)
 
                 if expiration is None:
-                    exitnagios("CRITICAL", "could not retrieve data for 'expiration'")
+                    return ("CRITICAL", "could not retrieve data for 'expiration'")
                 else:
                     try:
                         parsed = dateutil.parser.parse(expiration)
                     except dateutil.parser.ParserError:
-                        exitnagios("CRITICAL", "could not parse '" + expiration + "'")
+                        return ("CRITICAL", "could not parse '" + expiration + "'")
                     now_utc = datetime.datetime.now(datetime.timezone.utc)
                     interval = parsed.astimezone(datetime.timezone.utc).timestamp() - now_utc.timestamp()
                     days = int(interval / 86400)
                     if critical != "" and days < float(critical):
-                        exitnagios("CRITICAL", "the domain will expire in " + str(days) + " days | days=" + str(days))
+                        return ("CRITICAL", "the domain will expire in " + str(days) + " days | days=" + str(days))
                     elif warning != "" and days < float(warning):
-                        exitnagios("WARNING", "the domain will expire in " + str(days) + " days | days=" + str(days))
+                        return ("WARNING", "the domain will expire in " + str(days) + " days | days=" + str(days))
                     else:
-                        exitnagios("OK", "the domain will expire in " + str(days) + " days | days=" + str(days))
+                        return ("OK", "the domain will expire in " + str(days) + " days | days=" + str(days))
             else:
-                exitnagios("CRITICAL", "could not retrieve block 'events'")
+                return ("CRITICAL", "could not retrieve block 'events'")
         else:
-            exitnagios("CRITICAL", "issue calling go-rdap tool")
+            return ("CRITICAL", "issue calling go-rdap tool")
 
-    exitnagios("CRITICAL", "unexpected case")
+    return ("CRITICAL", "unexpected case")
 
 
 # -------------------------------------------------------------------------------
@@ -123,7 +128,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    await dordapcall(args.hostname, args.warning, args.critical)
+    exit_status, exit_message = await dordapcall(args.hostname, args.warning, args.critical)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
