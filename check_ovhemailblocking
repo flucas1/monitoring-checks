@@ -53,7 +53,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def generateOvhCredentials(credentialsfile: str) -> dict:
+async def generateOvhCredentials(credentialsfile: str) -> dict | None:
     infomsg("-----")
     # validity unlimited
     # GET /me
@@ -106,7 +106,7 @@ async def ovh_api_get(session: aiohttp.ClientSession, url: str, credentials: dic
         return data
 
 
-async def checkblockedemails(domain: str, session: aiohttp.ClientSession, credentials: dict) -> list:
+async def checkblockedemails(domain: str, session: aiohttp.ClientSession, credentials: dict) -> list | bool | None:
     checkMX = False
     checkSPF = True
     checkStatus = True

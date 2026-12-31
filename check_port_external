@@ -110,7 +110,7 @@ def get_connector(protocol: str) -> aiohttp.TCPConnector:
         return aiohttp.TCPConnector()
 
 
-async def dohttpcall(proxy: str, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int) -> str:
+async def dohttpcall(proxy: str | None, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int) -> str:
     infomsg("doing http call")
     try:
         url = baseurl + "?hostname=" + hostname + "&protocol=" + tcporudp + "&port=" + str(port)
@@ -134,7 +134,7 @@ async def dohttpcall(proxy: str, baseurl: str, accesstoken: str, protocol: str, 
 # -------------------------------------------------------------------------------
 
 
-async def doportexternalcallsimple(proxy: str, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
+async def doportexternalcallsimple(proxy: str | None, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
     try:
         tcporudp = tcporudp.lower().strip()
         if baseurl in ["", None]:
@@ -166,7 +166,7 @@ async def doportexternalcallsimple(proxy: str, baseurl: str, accesstoken: str, p
         return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
-async def doportexternalcall(retries: int, proxy: str, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> None:
+async def doportexternalcall(retries: int, proxy: str | None, baseurl: str, accesstoken: str, protocol: str, tcporudp: str, hostname: str, port: int, responses: list[str], timeoutvalue: int, timeoutstatus: str) -> None:
     counter = 0
     while True:
         exitlevel, message = await doportexternalcallsimple(proxy, baseurl, accesstoken, protocol, tcporudp, hostname, port, responses, timeoutvalue, timeoutstatus)

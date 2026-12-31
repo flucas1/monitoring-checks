@@ -47,9 +47,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doospfroutescall() -> None:
-    cmdline = ["/usr/bin/vtysh", "-c", "show ip route"]
-    infomsg(cmdline)
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -57,8 +55,18 @@ async def doospfroutescall() -> None:
     )
     stdout, stderr = await process.communicate()
     output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
+    stderr_text = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return exitcode, output, stderr_text
+
+
+async def doospfroutescall() -> None:
+    cmdline = ["/usr/bin/vtysh", "-c", "show ip route"]
+    infomsg(str(cmdline))
+    result = await run_cmd(cmdline)
+    exitcode = result[0]
+    output = result[1]
+    stderr_text = result[2]
 
     total = 0
     if exitcode == 0:
