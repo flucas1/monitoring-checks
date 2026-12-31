@@ -117,8 +117,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         ignorelist.remove("")
     infomsg("ignorelist -> " + str(ignorelist))
 
-    status, message = await dodpkgetcfilescall(ignorelist)
-    exitnagios(status, message)
+    exit_status, exit_message = await dodpkgetcfilescall(ignorelist)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
