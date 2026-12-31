@@ -61,7 +61,9 @@ def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         family = socket.AF_INET6
     try:
         result = socket.getaddrinfo(hostname, None, family=family)
-        targetip = result[0][4][0]
+        first_entry = result[0]
+        family_val, type_val, proto_val, canonname_val, sockaddr_val = first_entry
+        targetip, port_val = sockaddr_val
         return targetip
     except Exception:
         return ""
@@ -134,24 +136,25 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    if args.warnlevel == 0:
-        args.warnlevel = 150.0
-    if args.critlevel == 0:
-        args.critlevel = 300.0
-
-    if args.warnlevel >= args.critlevel:
-        exit_status = "UNKNOWN"
-        exit_message = "WARNING level must be less than CRITICAL!"
     else:
-        ntpserver = args.ntpserver
-        exit_status, exit_message = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
+        if args.warnlevel == 0:
+            args.warnlevel = 150.0
+        if args.critlevel == 0:
+            args.critlevel = 300.0
+
+        if args.warnlevel >= args.critlevel:
+            exit_status = "UNKNOWN"
+            exit_message = "WARNING level must be less than CRITICAL!"
+        else:
+            ntpserver = args.ntpserver
+            exit_status, exit_message = await check_ntp(ntpserver, protocol, args.warnlevel, args.critlevel)
 
     exitnagios(exit_status, exit_message)
 

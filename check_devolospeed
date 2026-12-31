@@ -101,7 +101,7 @@ async def findinterfaces() -> list[str] | None:
     return result
 
 
-async def getspeeds(interface: str, targetmac: str) -> tuple | None:
+async def getspeeds(interface: str, targetmac: str) -> list[str] | None:
     errors = 0
     cmdline = ["/usr/bin/plcstat", "-i", interface, "-t", "-q"]
     exitcode, output, errormsg = await run_cmd(cmdline)
@@ -141,8 +141,12 @@ async def resolve_hostname_to_ip(hostname: str, protocol: str) -> str:
         family = socket.AF_INET6
     try:
         result = socket.getaddrinfo(hostname, None, family=family)
-        targetip = result[0][4][0]
-        return targetip
+        af, socktype, proto, canonname, sockaddr = result[0]
+        if af == socket.AF_INET:
+            address, port = sockaddr
+        else:
+            address, port, flowinfo, scopeid = sockaddr
+        return address
     except Exception:
         return ""
 

@@ -58,16 +58,14 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     )
     stdout, stderr = await process.communicate()
     output = stdout.decode("utf-8").strip() if stdout else ""
-    erroutput = stderr.decode("utf-8").strip() if stderr else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
-    return exitcode, output, erroutput
+    return exitcode, output, errors
 
 
 async def dodcf77call(warning: str, critical: str) -> tuple[str, str]:
     cmdline = ["/usr/bin/ntpq", "-c", "clocklist"]
-    result = await run_cmd(cmdline)
-    exitcode = result[0]
-    output = result[1]
+    exitcode, output, errors = await run_cmd(cmdline)
 
     if exitcode == 0:
         percent = 0
