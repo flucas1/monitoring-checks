@@ -175,26 +175,21 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exclist = exclist + 1
 
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif args.severity not in ["CRITICAL", "WARNING"]:
+        exit_status = "CRITICAL"
+        exit_message = "the severity \"" + args.severity + "\" is not valid"
     else:
         if args.expected.lower() in ["1", "yes", "true"]:
             expected = True
         else:
             expected = False
         proxy = args.proxy
-        if (exclist > 1):
-            exit_status = "CRITICAL"
-            exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
-        elif (exclist < 1):
-            exit_status = "CRITICAL"
-            exit_message = "no protocol selected"
-        elif args.severity not in ["CRITICAL", "WARNING"]:
-            exit_status = "CRITICAL"
-            exit_message = "the severity \"" + args.severity + "\" is not valid"
-        else:
-            exit_status, exit_message = await doisvpncall(protocol, expected, args.severity, proxy)
+        exit_status, exit_message = await doisvpncall(protocol, expected, args.severity, proxy)
 
     exitnagios(exit_status, exit_message)
 

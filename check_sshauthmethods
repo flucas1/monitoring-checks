@@ -105,16 +105,18 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
 
-    if (exclist > 1):
+    if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
-    elif (exclist < 1):
+    elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    if args.host in ["", None]:
+    elif args.host in ["", None]:
         exit_status = "CRITICAL"
         exit_message = "specify a host/domain to check"
+    elif not args.expected:
+        exit_status = "CRITICAL"
+        exit_message = "no expected methods"
     else:
         parts = args.timeout.split(":")
         timeoutvalue = int(parts[0])
@@ -122,12 +124,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             timeoutstatus = parts[1]
         else:
             timeoutstatus = "CRITICAL"
-        if not args.expected:
-            exit_status = "CRITICAL"
-            exit_message = "no expected methods"
-        else:
-            expectedlist = args.expected.split(",")
-            exit_status, exit_message = await test_ssh_auth(protocol, args.host, int(args.port), timeoutvalue, timeoutstatus, expectedlist)
+        expectedlist = args.expected.split(",")
+        exit_status, exit_message = await test_ssh_auth(protocol, args.host, int(args.port), timeoutvalue, timeoutstatus, expectedlist)
 
     exitnagios(exit_status, exit_message)
 

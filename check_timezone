@@ -84,7 +84,7 @@ def validate_filename(filename: str, name: str = "filename", noquit: bool = Fals
 # -------------------------------------------------------------------------------
 
 
-async def check_timezone_logic(timezone: typing.Optional[str], alternate: typing.Optional[str] = None, zoneinfo_file: typing.Optional[str] = None) -> None:
+async def check_timezone_logic(timezone: typing.Optional[str], alternate: typing.Optional[str] = None, zoneinfo_file: typing.Optional[str] = None) -> typing.Tuple[str, str]:
     LOCALTIME_FILE = "/etc/localtime"
     ZONEINFO_DIR = "/usr/share/zoneinfo"
 
