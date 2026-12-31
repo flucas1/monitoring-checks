@@ -122,29 +122,7 @@ def format_uptime(seconds: int) -> tuple:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
-    parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
-    parser.add_argument("-0", "--ipv0", action="store_true", dest="ipv0", default=False, help="do not specify ip protocol version")
-    parser.add_argument("-H", "--host", default="fritz.box", help="IP-Adress or hostname from the Fritz!Box")
-    parser.add_argument("-a", "--authfile", help="Authentication file")
-    parser.add_argument("-p", "--port", default="49443", help="SSL-Port from the Fritz!Box")
-    parser.add_argument("-u", "--username", default="dslf-config", help="Login Username for the Fritz!Box")
-    parser.add_argument("-P", "--password", default="", help="Login Password for the Fritz!Box")
-    parser.add_argument("-f", "--function", default="status", help="Function to check")
-    parser.add_argument("-w", "--warning", type=float, default=0, help="Warning threshold")
-    parser.add_argument("-c", "--critical", type=float, default=0, help="Critical threshold")
-    parser.add_argument("-s", "--ssl", action="store_true", help="Enable SSL certificate verification")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    args = parser.parse_args(forcedargs)
-    return args
-
-
-async def main(forcedargs: list = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
+def resolve_protocol(args: argparse.Namespace) -> str:
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -160,12 +138,10 @@ async def main(forcedargs: list = None) -> None:
         exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
     elif (exclist < 1):
         exitnagios("CRITICAL", "no protocol selected")
+    return protocol
 
-    username = args.username
-    password = args.password
-    warn = args.warning
-    crit = args.critical
 
+async def load_authfile(args: argparse.Namespace, username: str, password: str) -> tuple:
     if args.authfile:
         try:
             async with aiofiles.open("/etc/nagios/scripts/" + args.authfile, "rb") as f:
@@ -176,18 +152,15 @@ async def main(forcedargs: list = None) -> None:
                     password = lines[1]
         except Exception as e:
             exitnagios("UNKNOWN", "Could not read authfile - " + str(e))
+    return username, password
 
-    # Function and Index extraction
-    func_parts = args.function.split(":", 1)
-    func_name = func_parts[0]
-    index = func_parts[1] if len(func_parts) > 1 else "0"
 
+def build_request(args: argparse.Namespace, func_name: str, index: str, username: str, password: str) -> tuple:
     url = ""
     service = ""
     action = ""
     xml_var = ""
 
-    # Routing logic based on requested function
     if func_name in ("status", "linkuptime"):
         url = "wanpppconn1"
         service = "WANPPPConnection"
@@ -224,7 +197,6 @@ async def main(forcedargs: list = None) -> None:
     else:
         exitnagios("UNKNOWN", "Unknown function")
 
-    # Formulate HTTP SOAP request
     target_url = "https://" + args.host + ":" + args.port + "/upnp/control/" + url
     headers = {
         "Content-Type": "text/xml; charset='utf-8'",
@@ -238,6 +210,10 @@ async def main(forcedargs: list = None) -> None:
         </s:Body>
     </s:Envelope>"""
 
+    return target_url, headers, soap_body
+
+
+async def perform_request(target_url: str, headers: dict, soap_body: str, protocol: str, ssl: bool) -> tuple:
     connector = get_connector(protocol)
     try:
         async with aiohttp.ClientSession(connector=connector) as session:
@@ -245,20 +221,20 @@ async def main(forcedargs: list = None) -> None:
                 target_url,
                 data=soap_body,
                 headers=headers,
-                ssl=args.ssl,
+                ssl=ssl,
                 timeout=aiohttp.ClientTimeout(total=10)
             ) as response:
                 query_result = await response.text()
                 response_status = response.status
     except Exception as e:
         exitnagios("UNKNOWN", "Connection error - " + str(e))
+    return query_result, response_status
 
-    infomsg(query_result)
 
+def process_response(func_name: str, query_result: str, response_status: int, warn: float, crit: float, index: str) -> None:
     if response_status == 401 or "401 Unauthorized" in query_result:
         exitnagios("CRITICAL", "Wrong Password")
 
-    # Response parsing based on requested function
     if func_name == "status":
         status = find_xml_value(query_result, "NewConnectionStatus")
         if not status:
@@ -326,7 +302,6 @@ async def main(forcedargs: list = None) -> None:
         d, h, m, s = format_uptime(uptime)
         exitnagios("OK", "Uptime " + str(uptime) + " seconds (" + str(d) + "d " + str(h) + "h " + str(m) + "m " + str(s) + "s) | 'uptime'=" + str(uptime) + "s;;;;")
 
-    # Smart Home Features
     elif func_name in ("thermometer", "socketpower", "socketenergy", "socketswitch"):
         error_code = find_xml_value(query_result, "errorCode")
         if error_code == "820":
@@ -355,7 +330,7 @@ async def main(forcedargs: list = None) -> None:
             else:
                 exitnagios("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " | 'thermometer_current_state'=" + str(PLUGIN_CRITICAL) + ";;;;")
 
-        else:  # socketpower, socketenergy, socketswitch
+        else:
             multimeter_feature = find_xml_value(query_result, "NewMultimeterIsEnabled")
 
             if device_present == "CONNECTED":
@@ -388,6 +363,54 @@ async def main(forcedargs: list = None) -> None:
                 exitnagios("UNKNOWN", device_product + " " + device_firmware + " - " + device_name + " " + device_present)
             else:
                 exitnagios("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
+    parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
+    parser.add_argument("-0", "--ipv0", action="store_true", dest="ipv0", default=False, help="do not specify ip protocol version")
+    parser.add_argument("-H", "--host", default="fritz.box", help="IP-Adress or hostname from the Fritz!Box")
+    parser.add_argument("-a", "--authfile", help="Authentication file")
+    parser.add_argument("-p", "--port", default="49443", help="SSL-Port from the Fritz!Box")
+    parser.add_argument("-u", "--username", default="dslf-config", help="Login Username for the Fritz!Box")
+    parser.add_argument("-P", "--password", default="", help="Login Password for the Fritz!Box")
+    parser.add_argument("-f", "--function", default="status", help="Function to check")
+    parser.add_argument("-w", "--warning", type=float, default=0, help="Warning threshold")
+    parser.add_argument("-c", "--critical", type=float, default=0, help="Critical threshold")
+    parser.add_argument("-s", "--ssl", action="store_true", help="Enable SSL certificate verification")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+    args = parser.parse_args(forcedargs)
+    return args
+
+
+async def main(forcedargs: list | None = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    protocol = resolve_protocol(args)
+
+    username = args.username
+    password = args.password
+    warn = args.warning
+    crit = args.critical
+
+    username, password = await load_authfile(args, username, password)
+
+    func_parts = args.function.split(":", 1)
+    func_name = func_parts[0]
+    index = func_parts[1] if len(func_parts) > 1 else "0"
+
+    target_url, headers, soap_body = build_request(args, func_name, index, username, password)
+
+    query_result, response_status = await perform_request(target_url, headers, soap_body, protocol, args.ssl)
+
+    infomsg(query_result)
+
+    process_response(func_name, query_result, response_status, warn, crit, index)
 
 
 # -------------------------------------------------------------------------------
