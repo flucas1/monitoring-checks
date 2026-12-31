@@ -1,11 +1,12 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
-import os
-import sys
 import argparse
 import asyncio
+import os
 import ssl
+import sys
+import typing
 import aiosmtplib
 
 # -------------------------------------------------------------------------------
@@ -42,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -60,16 +61,16 @@ def default_port_for_mode(mode: str) -> int:
         return 25
 
 
-def evaluate_result(actual_success: bool, expected: str, detail: str) -> None:
+def evaluate_result(actual_success: bool, expected: str, detail: str) -> typing.Tuple[str, str]:
     expected_success = expected == "success"
     if actual_success == expected_success:
-        exitnagios("OK", "Got expected result (" + expected + "): " + detail)
+        return ("OK", "Got expected result (" + expected + "): " + detail)
     else:
         actual_label = "success" if actual_success else "failure"
-        exitnagios("CRITICAL", "Expected " + expected + ", but got " + actual_label + ": " + detail)
+        return ("CRITICAL", "Expected " + expected + ", but got " + actual_label + ": " + detail)
 
 
-async def check_smtp_from_auth(host: str, port: int, mode: str, username: str, password: str, from_addr: str, expected: str, timeout: int, insecure: bool) -> None:
+async def check_smtp_from_auth(host: str, port: int, mode: str, username: str, password: str, from_addr: str, expected: str, timeout: int, insecure: bool) -> typing.Tuple[str, str]:
     server = None
     try:
         ssl_context = ssl.create_default_context()
@@ -101,20 +102,20 @@ async def check_smtp_from_auth(host: str, port: int, mode: str, username: str, p
             pass
 
         if 200 <= code < 300:
-            evaluate_result(True, expected, "Server accepted MAIL FROM <" + from_addr + "> via <" + username + "> (" + str(code) + " " + resp_text + ")")
+            return evaluate_result(True, expected, "Server accepted MAIL FROM <" + from_addr + "> via <" + username + "> (" + str(code) + " " + resp_text + ")")
         else:
-            evaluate_result(False, expected, "Server rejected MAIL FROM <" + from_addr + "> via <" + username + "> (" + str(code) + " " + resp_text + ")")
+            return evaluate_result(False, expected, "Server rejected MAIL FROM <" + from_addr + "> via <" + username + "> (" + str(code) + " " + resp_text + ")")
 
     except aiosmtplib.SMTPAuthenticationError as e:
         err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
-        exitnagios("UNKNOWN", "SMTP authentication failed (" + str(e.smtp_code) + "): " + err_text)
+        return ("UNKNOWN", "SMTP authentication failed (" + str(e.smtp_code) + "): " + err_text)
     except aiosmtplib.SMTPResponseException as e:
         err_text = e.smtp_error.decode(errors="replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
-        exitnagios("CRITICAL", "SMTP error (" + str(e.smtp_code) + "): " + err_text)
+        return ("CRITICAL", "SMTP error (" + str(e.smtp_code) + "): " + err_text)
     except (aiosmtplib.SMTPException, ssl.SSLError, OSError) as e:
-        exitnagios("CRITICAL", "Connection or protocol error: " + str(e))
+        return ("CRITICAL", "Connection or protocol error: " + str(e))
     except Exception as e:
-        exitnagios("CRITICAL", "Unexpected error during the check: " + str(e))
+        return ("CRITICAL", "Unexpected error during the check: " + str(e))
     finally:
         if server is not None:
             try:
@@ -129,7 +130,7 @@ async def check_smtp_from_auth(host: str, port: int, mode: str, username: str, p
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check if SMTP submission credentials are authorized to use a MAIL FROM address.")
     parser.add_argument("-H", "--host", dest="host", required=True, help="Mail server hostname or IP")
     parser.add_argument("-P", "--port", dest="port", type=int, default=None, help="SMTP port (defaults: 465 for tls, 587 for starttls, 25 for none)")
@@ -146,20 +147,26 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
+    exit_status = "UNKNOWN"
+    exit_message = ""
 
     if args.password_env:
         password = os.environ.get(args.password_env)
         if not password:
-            exitnagios("UNKNOWN", "Environment variable '" + args.password_env + "' is not set or is empty")
+            exit_status = "UNKNOWN"
+            exit_message = "Environment variable '" + args.password_env + "' is not set or is empty"
+        else:
+            port = args.port if args.port is not None else default_port_for_mode(args.mode)
+            exit_status, exit_message = await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
     else:
         password = args.password
+        port = args.port if args.port is not None else default_port_for_mode(args.mode)
+        exit_status, exit_message = await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
 
-    port = args.port if args.port is not None else default_port_for_mode(args.mode)
-
-    await check_smtp_from_auth(host=args.host, port=port, mode=args.mode, username=args.user, password=password, from_addr=args.from_addr, expected=args.expect, timeout=args.timeout, insecure=args.insecure)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
