@@ -15,7 +15,7 @@ async def run_autopep8():
     if not autopep8_path:
         print("autopep8 not found in PATH")
         return 1
-    
+
     print("Using autopep8: " + autopep8_path)
     cmdline = [
         autopep8_path,
