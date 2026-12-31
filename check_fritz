@@ -7,6 +7,7 @@ import re
 import math
 import asyncio
 import socket
+import typing
 import aiohttp
 import aiofiles
 
@@ -45,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -76,38 +77,39 @@ def find_xml_value(xml_str: str, value: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def check_number(val: str) -> None:
-    """Validates if the input can be treated as a number."""
+def check_number(val: str) -> typing.Optional[tuple]:
+    """Validates if the input can be treated as a number. Returns None on success, (status, message) on failure."""
     if not val:
-        exitnagios("UNKNOWN", "Could not parse output")
+        return ("UNKNOWN", "Could not parse output")
     try:
         float(val)
     except ValueError:
-        exitnagios("UNKNOWN", "Could not parse output")
+        return ("UNKNOWN", "Could not parse output")
+    return None
 
 
-def check_greater(value: float, warn: float, crit: float, msg: str, perfdata: str) -> None:
+def check_greater(value: float, warn: float, crit: float, msg: str, perfdata: str) -> tuple:
     """Threshold logic for values where higher is worse."""
     if warn == 0 or crit == 0:
-        exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";;;;")
+        return ("OK", msg + " | " + perfdata + "=" + str(value) + ";;;;")
     elif value > crit:
-        exitnagios("CRITICAL", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
+        return ("CRITICAL", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
     elif value > warn:
-        exitnagios("WARNING", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
+        return ("WARNING", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
     else:
-        exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
+        return ("OK", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
 
 
-def check_lower(value: float, warn: float, crit: float, msg: str, perfdata: str) -> None:
+def check_lower(value: float, warn: float, crit: float, msg: str, perfdata: str) -> tuple:
     """Threshold logic for values where lower is worse."""
     if warn == 0 or crit == 0:
-        exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";;;;")
+        return ("OK", msg + " | " + perfdata + "=" + str(value) + ";;;;")
     elif value < crit:
-        exitnagios("CRITICAL", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
+        return ("CRITICAL", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
     elif value < warn:
-        exitnagios("WARNING", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
+        return ("WARNING", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
     else:
-        exitnagios("OK", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
+        return ("OK", msg + " | " + perfdata + "=" + str(value) + ";" + str(warn) + ";" + str(crit) + ";;")
 
 
 def format_uptime(seconds: int) -> tuple:
@@ -122,7 +124,8 @@ def format_uptime(seconds: int) -> tuple:
 # -------------------------------------------------------------------------------
 
 
-def resolve_protocol(args: argparse.Namespace) -> str:
+def resolve_protocol(args: argparse.Namespace) -> tuple:
+    """Returns (protocol, error). error is None on success, (status, message) on failure."""
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -135,13 +138,14 @@ def resolve_protocol(args: argparse.Namespace) -> str:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        return (None, ("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling"))
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
-    return protocol
+        return (None, ("CRITICAL", "no protocol selected"))
+    return (protocol, None)
 
 
 async def load_authfile(args: argparse.Namespace, username: str, password: str) -> tuple:
+    """Returns ((username, password), error). error is None on success, (status, message) on failure."""
     if args.authfile:
         try:
             async with aiofiles.open("/etc/nagios/scripts/" + args.authfile, "rb") as f:
@@ -151,11 +155,12 @@ async def load_authfile(args: argparse.Namespace, username: str, password: str) 
                     username = lines[0]
                     password = lines[1]
         except Exception as e:
-            exitnagios("UNKNOWN", "Could not read authfile - " + str(e))
-    return username, password
+            return (None, ("UNKNOWN", "Could not read authfile - " + str(e)))
+    return ((username, password), None)
 
 
 def build_request(args: argparse.Namespace, func_name: str, index: str, username: str, password: str) -> tuple:
+    """Returns ((url, headers, body), error). error is None on success, (status, message) on failure."""
     url = ""
     service = ""
     action = ""
@@ -195,7 +200,7 @@ def build_request(args: argparse.Namespace, func_name: str, index: str, username
         xml_var = "<NewIndex>" + index + "</NewIndex>"
 
     else:
-        exitnagios("UNKNOWN", "Unknown function")
+        return (None, ("UNKNOWN", "Unknown function"))
 
     target_url = "https://" + args.host + ":" + args.port + "/upnp/control/" + url
     headers = {
@@ -210,10 +215,11 @@ def build_request(args: argparse.Namespace, func_name: str, index: str, username
         </s:Body>
     </s:Envelope>"""
 
-    return target_url, headers, soap_body
+    return ((target_url, headers, soap_body), None)
 
 
 async def perform_request(target_url: str, headers: dict, soap_body: str, protocol: str, ssl: bool) -> tuple:
+    """Returns ((query_result, response_status), error). error is None on success, (status, message) on failure."""
     connector = get_connector(protocol)
     try:
         async with aiohttp.ClientSession(connector=connector) as session:
@@ -227,87 +233,100 @@ async def perform_request(target_url: str, headers: dict, soap_body: str, protoc
                 query_result = await response.text()
                 response_status = response.status
     except Exception as e:
-        exitnagios("UNKNOWN", "Connection error - " + str(e))
-    return query_result, response_status
+        return (None, ("UNKNOWN", "Connection error - " + str(e)))
+    return ((query_result, response_status), None)
 
 
-def process_response(func_name: str, query_result: str, response_status: int, warn: float, crit: float, index: str) -> None:
+def process_response(func_name: str, query_result: str, response_status: int, warn: float, crit: float, index: str) -> tuple:
+    """Returns (exit_status, exit_message) for the final Nagios output."""
     if response_status == 401 or "401 Unauthorized" in query_result:
-        exitnagios("CRITICAL", "Wrong Password")
+        return ("CRITICAL", "Wrong Password")
 
     if func_name == "status":
         status = find_xml_value(query_result, "NewConnectionStatus")
         if not status:
-            exitnagios("UNKNOWN", "Could not get a response | 'status'=" + str(PLUGIN_UNKNOWN) + ";;;;")
+            return ("UNKNOWN", "Could not get a response | 'status'=" + str(PLUGIN_UNKNOWN) + ";;;;")
 
         if status == "Connected":
-            exitnagios("OK", status + " | 'status'=" + str(PLUGIN_OK) + ";;;;")
+            return ("OK", status + " | 'status'=" + str(PLUGIN_OK) + ";;;;")
         elif status in ("Connecting", "Authenticating"):
-            exitnagios("WARNING", status + " | 'status'=" + str(PLUGIN_WARNING) + ";;;;")
+            return ("WARNING", status + " | 'status'=" + str(PLUGIN_WARNING) + ";;;;")
         else:
-            exitnagios("CRITICAL", status + " | 'status'=" + str(PLUGIN_ERROR) + ";;;;")
+            return ("CRITICAL", status + " | 'status'=" + str(PLUGIN_ERROR) + ";;;;")
 
     elif func_name == "linkuptime":
         linkuptime_str = find_xml_value(query_result, "NewUptime")
-        check_number(linkuptime_str)
+        error = check_number(linkuptime_str)
+        if error is not None:
+            return error
         linkuptime = int(linkuptime_str)
         d, h, m, s = format_uptime(linkuptime)
-        exitnagios("OK", "Link Uptime " + str(linkuptime) + " seconds (" + str(d) + "d " + str(h) + "h " + str(m) + "m " + str(s) + "s) | 'linkuptime'=" + str(linkuptime) + "s;;;;")
+        return ("OK", "Link Uptime " + str(linkuptime) + " seconds (" + str(d) + "d " + str(h) + "h " + str(m) + "m " + str(s) + "s) | 'linkuptime'=" + str(linkuptime) + "s;;;;")
 
     elif func_name == "downstreamrate":
         list_ds_byte = find_xml_value(query_result, "Newds_current_bps")
         curr_ds_byte = list_ds_byte.split(",")[0] if list_ds_byte else ""
-        check_number(curr_ds_byte)
+        error = check_number(curr_ds_byte)
+        if error is not None:
+            return error
 
         ds_rate_mbit = round((float(curr_ds_byte) * 8) / 1000000.0, 2)
         msg = "Current Downstream " + str(ds_rate_mbit) + " Mbit/s"
-        check_greater(ds_rate_mbit, warn, crit, msg, "'current_downstream'")
+        return check_greater(ds_rate_mbit, warn, crit, msg, "'current_downstream'")
 
     elif func_name == "upstreamrate":
         list_us_byte = find_xml_value(query_result, "Newus_current_bps")
         curr_us_byte = list_us_byte.split(",")[0] if list_us_byte else ""
-        check_number(curr_us_byte)
+        error = check_number(curr_us_byte)
+        if error is not None:
+            return error
 
         us_rate_mbit = round((float(curr_us_byte) * 8) / 1000000.0, 2)
         msg = "Current Upstream " + str(us_rate_mbit) + " Mbit/s"
-        check_greater(us_rate_mbit, warn, crit, msg, "'current_upstream'")
+        return check_greater(us_rate_mbit, warn, crit, msg, "'current_upstream'")
 
     elif func_name == "downstream":
         ds_byte = find_xml_value(query_result, "Newmax_ds")
-        check_number(ds_byte)
+        error = check_number(ds_byte)
+        if error is not None:
+            return error
 
         downstream = math.floor((float(ds_byte) * 8) / 1000000.0)
         msg = "Downstream " + str(downstream) + " Mbit/s"
-        check_lower(downstream, warn, crit, msg, "'downstream_rate'")
+        return check_lower(downstream, warn, crit, msg, "'downstream_rate'")
 
     elif func_name == "upstream":
         us_byte = find_xml_value(query_result, "Newmax_us")
-        check_number(us_byte)
+        error = check_number(us_byte)
+        if error is not None:
+            return error
 
         upstream = math.floor((float(us_byte) * 8) / 1000000.0)
         msg = "Upstream " + str(upstream) + " Mbit/s"
-        check_lower(upstream, warn, crit, msg, "'upstream_rate'")
+        return check_lower(upstream, warn, crit, msg, "'upstream_rate'")
 
     elif func_name == "update":
         update_str = find_xml_value(query_result, "NewUpgradeAvailable")
         if update_str == "0":
-            exitnagios("OK", "No Upgrade available | 'update_pending'=" + update_str + ";;;;")
+            return ("OK", "No Upgrade available | 'update_pending'=" + update_str + ";;;;")
         else:
-            exitnagios("CRITICAL", "Upgrade available | 'update_pending'=" + update_str + ";;;;")
+            return ("CRITICAL", "Upgrade available | 'update_pending'=" + update_str + ";;;;")
 
     elif func_name == "uptime":
         uptime_str = find_xml_value(query_result, "NewUpTime")
-        check_number(uptime_str)
+        error = check_number(uptime_str)
+        if error is not None:
+            return error
         uptime = int(uptime_str)
         d, h, m, s = format_uptime(uptime)
-        exitnagios("OK", "Uptime " + str(uptime) + " seconds (" + str(d) + "d " + str(h) + "h " + str(m) + "m " + str(s) + "s) | 'uptime'=" + str(uptime) + "s;;;;")
+        return ("OK", "Uptime " + str(uptime) + " seconds (" + str(d) + "d " + str(h) + "h " + str(m) + "m " + str(s) + "s) | 'uptime'=" + str(uptime) + "s;;;;")
 
     elif func_name in ("thermometer", "socketpower", "socketenergy", "socketswitch"):
         error_code = find_xml_value(query_result, "errorCode")
         if error_code == "820":
-            exitnagios("UNKNOWN", "Not able to fetch current " + func_name + " status | '" + func_name + "_current_state'=" + str(PLUGIN_UNKNOWN) + ";;;;")
+            return ("UNKNOWN", "Not able to fetch current " + func_name + " status | '" + func_name + "_current_state'=" + str(PLUGIN_UNKNOWN) + ";;;;")
         if error_code == "713":
-            exitnagios("UNKNOWN", "Specified device index invalid")
+            return ("UNKNOWN", "Specified device index invalid")
 
         device_firmware = find_xml_value(query_result, "NewFirmwareVersion")
         device_product = find_xml_value(query_result, "NewProductName")
@@ -320,34 +339,34 @@ def process_response(func_name: str, query_result: str, response_status: int, wa
 
             if device_present == "CONNECTED":
                 if temp_feature != "ENABLED":
-                    exitnagios("UNKNOWN", "Temperature is not enabled on this device | 'thermometer_current_state'=" + str(PLUGIN_UNKNOWN) + ";;;;")
+                    return ("UNKNOWN", "Temperature is not enabled on this device | 'thermometer_current_state'=" + str(PLUGIN_UNKNOWN) + ";;;;")
 
                 current_temp = round(float(temp_celsius) / 10.0, 1)
                 text = device_product + " " + device_firmware + " - " + device_name + " " + device_present + " " + str(current_temp) + " C"
-                check_lower(current_temp, warn, crit, text, "'thermometer_current_temp'")
+                return check_lower(current_temp, warn, crit, text, "'thermometer_current_temp'")
             elif device_present == "UNKNOWN":
-                exitnagios("UNKNOWN", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " | 'thermometer_current_state'=" + str(PLUGIN_UNKNOWN) + ";;;;")
+                return ("UNKNOWN", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " | 'thermometer_current_state'=" + str(PLUGIN_UNKNOWN) + ";;;;")
             else:
-                exitnagios("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " | 'thermometer_current_state'=" + str(PLUGIN_CRITICAL) + ";;;;")
+                return ("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " | 'thermometer_current_state'=" + str(PLUGIN_CRITICAL) + ";;;;")
 
         else:
             multimeter_feature = find_xml_value(query_result, "NewMultimeterIsEnabled")
 
             if device_present == "CONNECTED":
                 if multimeter_feature != "ENABLED":
-                    exitnagios("UNKNOWN", "Device with index " + index + " is not a socket")
+                    return ("UNKNOWN", "Device with index " + index + " is not a socket")
 
                 if func_name == "socketpower":
                     power_str = find_xml_value(query_result, "NewMultimeterPower")
                     current_power = round(float(power_str) / 100.0, 2)
                     text = device_product + " " + device_firmware + " - " + device_name + " " + device_present + " " + str(current_power) + " W"
-                    check_greater(current_power, warn, crit, text, "'socket_current_power'")
+                    return check_greater(current_power, warn, crit, text, "'socket_current_power'")
 
                 elif func_name == "socketenergy":
                     energy_str = find_xml_value(query_result, "NewMultimeterEnergy")
                     current_energy = round(float(energy_str) / 1000.0, 2)
                     text = device_product + " " + device_firmware + " - " + device_name + " " + device_present + " " + str(current_energy) + " kWh"
-                    check_greater(current_energy, warn, crit, text, "'socket_total_consumption'")
+                    return check_greater(current_energy, warn, crit, text, "'socket_total_consumption'")
 
                 elif func_name == "socketswitch":
                     switch_state = find_xml_value(query_result, "NewSwitchState")
@@ -355,20 +374,22 @@ def process_response(func_name: str, query_result: str, response_status: int, wa
                     switch_state_int = 1 if switch_state == "ON" else 0
 
                     if switch_state == "OFF" and interpret_off_as_critical:
-                        exitnagios("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " Switch " + switch_state + " | 'socket_switch_state'=" + str(switch_state_int) + ";;;;")
+                        return ("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " Switch " + switch_state + " | 'socket_switch_state'=" + str(switch_state_int) + ";;;;")
                     else:
-                        exitnagios("OK", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " Switch " + switch_state + " | 'socket_switch_state'=" + str(switch_state_int) + ";;;;")
+                        return ("OK", device_product + " " + device_firmware + " - " + device_name + " " + device_present + " Switch " + switch_state + " | 'socket_switch_state'=" + str(switch_state_int) + ";;;;")
 
             elif device_present == "UNKNOWN":
-                exitnagios("UNKNOWN", device_product + " " + device_firmware + " - " + device_name + " " + device_present)
+                return ("UNKNOWN", device_product + " " + device_firmware + " - " + device_name + " " + device_present)
             else:
-                exitnagios("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present)
+                return ("CRITICAL", device_product + " " + device_firmware + " - " + device_name + " " + device_present)
+
+    return ("UNKNOWN", "Unhandled function: " + func_name)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -387,30 +408,47 @@ def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    protocol = resolve_protocol(args)
+    exit_status = "UNKNOWN"
+    exit_message = ""
 
-    username = args.username
-    password = args.password
-    warn = args.warning
-    crit = args.critical
+    protocol, error = resolve_protocol(args)
+    if error is not None:
+        exit_status, exit_message = error
+    else:
+        username = args.username
+        password = args.password
+        warn = args.warning
+        crit = args.critical
 
-    username, password = await load_authfile(args, username, password)
+        auth_result, error = await load_authfile(args, username, password)
+        if error is not None:
+            exit_status, exit_message = error
+        else:
+            username, password = auth_result
 
-    func_parts = args.function.split(":", 1)
-    func_name = func_parts[0]
-    index = func_parts[1] if len(func_parts) > 1 else "0"
+            func_parts = args.function.split(":", 1)
+            func_name = func_parts[0]
+            index = func_parts[1] if len(func_parts) > 1 else "0"
 
-    target_url, headers, soap_body = build_request(args, func_name, index, username, password)
+            request_result, error = build_request(args, func_name, index, username, password)
+            if error is not None:
+                exit_status, exit_message = error
+            else:
+                target_url, headers, soap_body = request_result
 
-    query_result, response_status = await perform_request(target_url, headers, soap_body, protocol, args.ssl)
+                response_result, error = await perform_request(target_url, headers, soap_body, protocol, args.ssl)
+                if error is not None:
+                    exit_status, exit_message = error
+                else:
+                    query_result, response_status = response_result
+                    infomsg(query_result)
+                    exit_status, exit_message = process_response(func_name, query_result, response_status, warn, crit, index)
 
-    infomsg(query_result)
-
-    process_response(func_name, query_result, response_status, warn, crit, index)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
