@@ -52,25 +52,25 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
-    stdout, stderr = await process.communicate()
+    stdout_bytes, stderr_bytes = await process.communicate()
     returncode = process.returncode
+    stdout = stdout_bytes.decode("utf-8") if stdout_bytes else ""
+    stderr = stderr_bytes.decode("utf-8") if stderr_bytes else ""
     return returncode, stdout, stderr
 
 
-async def dordapcall(domain: str, warning: str, critical: str) -> tuple:
+async def dordapcall(domain: str, warning: str, critical: str) -> tuple[str, str]:
     if domain in [None, ""]:
         return ("CRITICAL", "no domain specified")
     else:
         cmdline = ["/usr/bin/go-rdap", "--json", domain]
-        returncode, stdout, stderr = await run_cmd(cmdline)
-        output = stdout.decode("utf-8").strip() if stdout else ""
-        errors = stderr.decode("utf-8").strip() if stderr else ""
+        returncode, output, errors = await run_cmd(cmdline)
 
         infomsg(output)
         if returncode == 0:
