@@ -48,7 +48,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple[bytes, bytes, int]:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -56,7 +56,9 @@ async def run_cmd(cmdline: list[str]) -> tuple[bytes, bytes, int]:
     )
     stdout, stderr = await process.communicate()
     returncode = process.returncode
-    return stdout, stderr, returncode
+    stdout_str = stdout.decode("utf-8").strip() if stdout else ""
+    stderr_str = stderr.decode("utf-8").strip() if stderr else ""
+    return returncode, stdout_str, stderr_str
 
 
 def extractlinevalue(line: str, test: str) -> str | None:
@@ -71,9 +73,7 @@ def extractlinevalue(line: str, test: str) -> str | None:
 async def checktune(partition: str, mountcount: int, mountperiod: int) -> bool:
     errors = 0
     cmdline = ["/usr/sbin/dumpe2fs", "-h", partition]
-    stdout, stderr, exitcode = await run_cmd(cmdline)
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errtext = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode, output, errtext = await run_cmd(cmdline)
     infomsg(output)
 
     if exitcode != 0:
@@ -109,9 +109,7 @@ async def checktune(partition: str, mountcount: int, mountperiod: int) -> bool:
 async def doexttunecall(mountcount: int, mountperiod: int) -> tuple[str, str]:
     errors = 0
     cmdline = ["/usr/bin/findmnt", "--real", "--types=ext2,ext3,ext4", "--noheadings", "--list", "--uniq", "--nofsroot", "--notruncate", "--output=SOURCE"]
-    stdout, stderr, exitcode = await run_cmd(cmdline)
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errtext = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode, output, errtext = await run_cmd(cmdline)
 
     if exitcode == 0:
         lines = output.splitlines()
