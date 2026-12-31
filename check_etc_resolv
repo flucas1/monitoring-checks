@@ -7,6 +7,7 @@ import ipaddress
 import os
 import re
 import sys
+import typing
 import aiofiles
 import dns.asyncresolver
 import dns.reversename
@@ -45,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -135,7 +136,7 @@ async def check_host_entry(resolver: dns.asyncresolver.Resolver, ip: str, names:
     return errors
 
 
-async def check_etc_hosts(filepath: str) -> list:
+async def check_etc_hosts(filepath: str) -> tuple:
     resolver = dns.asyncresolver.Resolver()
     tasks = []
 
@@ -155,39 +156,43 @@ async def check_etc_hosts(filepath: str) -> list:
                 tasks.append(check_host_entry(resolver, ip, names))
 
     except OSError as e:
-        exitnagios("UNKNOWN", "Unable to open " + filepath + ": " + str(e))
+        return ([], "Unable to open " + filepath + ": " + str(e))
 
     all_results = await asyncio.gather(*tasks)
     # Flatten list of error tuples
-    return [err for entry_errors in all_results for err in entry_errors]
+    errors = [err for entry_errors in all_results for err in entry_errors]
+    return (errors, None)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate /etc/hosts against DNS")
     parser.add_argument("-f", "--file", dest="filepath", default="/etc/hosts", help="Path to hosts file")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if not os.path.isfile(args.filepath):
         exitnagios("UNKNOWN", args.filepath + " does not exist")
 
-    errors = await check_etc_hosts(args.filepath)
+    errors, open_error = await check_etc_hosts(args.filepath)
+
+    if open_error is not None:
+        exitnagios("UNKNOWN", open_error)
 
     if not errors:
         exitnagios("OK", args.filepath + " without issues")
 
     # Determine highest severity status
-    status = "CRITICAL" if any(lvl == "CRITICAL" for lvl, _ in errors) else "WARNING"
-    nagios_msg = "<br>".join(msg for _, msg in errors)
-    exitnagios(status, nagios_msg)
+    exit_status = "CRITICAL" if any(lvl == "CRITICAL" for lvl, _ in errors) else "WARNING"
+    exit_message = " ".join(msg for _, msg in errors)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

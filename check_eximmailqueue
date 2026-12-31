@@ -4,6 +4,7 @@
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -62,34 +63,34 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return returncode, stdout_str, stderr_str
 
 
-async def check_queue(args: argparse.Namespace) -> None:
+async def check_queue(args: argparse.Namespace) -> tuple[str, str]:
     cmdline = ["/usr/sbin/exim", "-bpc"]
     try:
         returncode, output, _ = await run_cmd(cmdline)
         if returncode != 0:
-            exitnagios("UNKNOWN", "exim -bpc returned exit code " + str(returncode))
+            return "UNKNOWN", "exim -bpc returned exit code " + str(returncode)
     except Exception:
         output = ""
 
     # Check if the output is empty or invalid
     if not output or not output.isdigit():
-        exitnagios("WARNING", "query returned no output!")
+        return "WARNING", "query returned no output!"
 
     queue_size = int(output)
 
     # Evaluate thresholds and return information and exit status
     if queue_size >= args.critical:
-        exitnagios("CRITICAL", str(queue_size) + " messages on queue | queue=" + str(queue_size))
+        return "CRITICAL", str(queue_size) + " messages on queue | queue=" + str(queue_size)
     elif queue_size >= args.warning:
-        exitnagios("WARNING", str(queue_size) + " messages on queue | queue=" + str(queue_size))
+        return "WARNING", str(queue_size) + " messages on queue | queue=" + str(queue_size)
     else:
-        exitnagios("OK", str(queue_size) + " messages on queue | queue=" + str(queue_size))
+        return "OK", str(queue_size) + " messages on queue | queue=" + str(queue_size)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="check_eximmailqueue - Nagios Exim mail queue check script")
     parser.add_argument("-w", "--warning", dest="warning", type=int, required=True, help="Queue size at which a warning is triggered")
     parser.add_argument("-c", "--critical", dest="critical", type=int, required=True, help="Queue size at which a critical is triggered")
@@ -98,10 +99,11 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await check_queue(args)
+    exit_status, exit_message = await check_queue(args)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
