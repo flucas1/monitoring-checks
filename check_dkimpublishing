@@ -5,6 +5,7 @@ import os
 import sys
 import asyncio
 import argparse
+import typing
 import dns.asyncresolver
 import base64
 import aiofiles
@@ -55,7 +56,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def _parse_public_key(pem_data: bytes) -> str | None:
+def _parse_public_key(pem_data: bytes) -> typing.Optional[str]:
     private_key = cryptography.hazmat.primitives.serialization.load_pem_private_key(pem_data, password=None)
     public_key_obj = private_key.public_key()
 
@@ -65,7 +66,7 @@ def _parse_public_key(pem_data: bytes) -> str | None:
     return base64.b64encode(der_bytes).decode("utf-8")
 
 
-async def buildpublickey(candidate: str) -> str | None:
+async def buildpublickey(candidate: str) -> typing.Optional[str]:
     datestr = "2026120101"
 
     publickey = None
@@ -82,7 +83,7 @@ async def buildpublickey(candidate: str) -> str | None:
     return publickey
 
 
-async def getpublishedkey(dnsentry: str) -> str | None:
+async def getpublishedkey(dnsentry: str) -> typing.Optional[str]:
     txtfullrecord = ""
     try:
         resolver = dns.asyncresolver.Resolver()
@@ -115,7 +116,7 @@ async def testdkimpublishing(candidate: str, dnsentry: str) -> bool:
     return equals
 
 
-async def check_dkimpublishing(dkimpath: str) -> tuple[int, list[list[str]], list[list[str]]]:
+async def check_dkimpublishing(dkimpath: str) -> typing.Tuple[int, typing.List[typing.List[str]], typing.List[typing.List[str]]]:
     errors = 0
     candidates = []
     for item in os.listdir(dkimpath):
@@ -155,7 +156,7 @@ async def check_dkimpublishing(dkimpath: str) -> tuple[int, list[list[str]], lis
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-k", "--dkimpath", dest="dkimpath", default="", help="path where the dkim keys are stored")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -163,7 +164,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
