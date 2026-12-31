@@ -138,13 +138,10 @@ async def main(forcedargs: list[str] | None = None) -> None:
     errors = 0
     errormsgs = []
 
-    result = await donoroutehostgatewaycall("-4", args.whitelist)
-    errors = errors + result[0]
-    errormsgs = errormsgs + result[1]
-
-    result = await donoroutehostgatewaycall("-6", args.whitelist)
-    errors = errors + result[0]
-    errormsgs = errormsgs + result[1]
+    for protocol in ["-4", "-6"]:
+        proto_errors, proto_msgs = await donoroutehostgatewaycall(protocol, args.whitelist)
+        errors += proto_errors
+        errormsgs.extend(proto_msgs)
 
     if errors == 0:
         exitnagios("OK", "routes table looks normal")
