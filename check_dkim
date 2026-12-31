@@ -220,11 +220,15 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     selector = args.selector
     proxy = args.proxy
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
     if selector == "":
-        exitnagios("CRITICAL", "the selector is empty")
+        exit_status = "CRITICAL"
+        exit_message = "the selector is empty"
+    else:
+        exit_status, exit_message = await dodkimcall(args.host, selector, proxy)
 
-    status, message = await dodkimcall(args.host, selector, proxy)
-    exitnagios(status, message)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

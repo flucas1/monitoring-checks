@@ -46,9 +46,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -168,23 +168,31 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     dkimpath = args.dkimpath.strip()
     if not dkimpath:
-        exitnagios("CRITICAL", "dkimpath not specified | failures=0 count=0")
-
-    if not os.path.isdir(dkimpath):
-        exitnagios("UNKNOWN", "dkimpath '" + dkimpath + "' does not exist or is not a directory | failures=0 count=0")
-
-    errors, failurelist, validlist = await check_dkimpublishing(dkimpath)
-    infomsg("-----")
-    infomsg("failures -> " + str(failurelist))
-    infomsg("valid -> " + str(validlist))
-    infomsg("-----")
-
-    if errors == 0:
-        exitnagios("OK", "no issues found | failures=0 valid=" + str(len(validlist)))
+        exit_status = "CRITICAL"
+        exit_message = "dkimpath not specified | failures=0 count=0"
+    elif not os.path.isdir(dkimpath):
+        exit_status = "UNKNOWN"
+        exit_message = "dkimpath '" + dkimpath + "' does not exist or is not a directory | failures=0 count=0"
     else:
-        exitnagios("CRITICAL", "there are issues with some keys: " + str(failurelist) + " | failures=" + str(errors) + " valid=" + str(len(validlist)))
+        errors, failurelist, validlist = await check_dkimpublishing(dkimpath)
+        infomsg("-----")
+        infomsg("failures -> " + str(failurelist))
+        infomsg("valid -> " + str(validlist))
+        infomsg("-----")
+
+        if errors == 0:
+            exit_status = "OK"
+            exit_message = "no issues found | failures=0 valid=" + str(len(validlist))
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "there are issues with some keys: " + str(failurelist) + " | failures=" + str(errors) + " valid=" + str(len(validlist))
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

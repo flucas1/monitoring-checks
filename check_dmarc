@@ -204,8 +204,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     setcandebug(args.debug)
 
     proxy = args.proxy
-    result = await dodmarccall(args.host, proxy)
-    exitnagios(result[0], result[1])
+    exit_status, exit_message = await dodmarccall(args.host, proxy)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

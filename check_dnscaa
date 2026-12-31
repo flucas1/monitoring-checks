@@ -42,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -104,6 +104,9 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -116,15 +119,20 @@ async def main(forcedargs: list[str] | None = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
 
     if args.host is None or args.host == "":
-        exitnagios("CRITICAL", "specify a host/domain to check")
+        exit_status = "CRITICAL"
+        exit_message = "specify a host/domain to check"
 
-    status, message = await dodnscaacall(args.host, protocol)
-    exitnagios(status, message)
+    if exit_status == "UNKNOWN":
+        exit_status, exit_message = await dodnscaacall(args.host, protocol)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
