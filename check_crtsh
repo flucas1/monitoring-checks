@@ -234,7 +234,7 @@ async def doctlogscall(mode: typing.Optional[str], proxy: typing.Optional[str], 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: typing.Optional[list]) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="domain to check")
     parser.add_argument("-v", "--valid", dest="valid", default="", help="valid CA ids")
@@ -246,7 +246,7 @@ def parse_args(forcedargs: typing.Optional[list]) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: typing.Optional[list]) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> int:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
