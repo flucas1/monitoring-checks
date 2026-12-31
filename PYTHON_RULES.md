@@ -63,7 +63,9 @@ All plugins must adhere to Nagios plugin specifications:
   - `2`: CRITICAL
   - `3`: UNKNOWN
 - **Output Format**: `STATUS: Text message | performance_data`
-- **Exit Function**: Prefer the provided `def exitnagios(status: str, message: str) -> None:` helper instead of `sys.exit()`. The call to `exitnagios` should be unique and from the `main` function.
+- **Exit Function**:
+  - Prefer the provided `def exitnagios(exit_status: str, exit_message: str) -> None:` helper instead of `sys.exit()`.
+  - The call to `exitnagios` should be unique and from the `main` function.
 
 ## Nagios Check Wrappers & Exceptions
 - **Output**: Do not add extra success/failure output that would pollute the plugin output.

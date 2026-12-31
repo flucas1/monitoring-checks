@@ -6,6 +6,7 @@ import asyncio
 import re
 import sys
 import datetime
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -52,109 +53,109 @@ def exitnagios(status: str, message: str) -> None:
 
 
 async def run_cmd(cmdline: list[str]) -> str:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    if process.returncode != 0:
+        raise RuntimeError("Command failed with code " + str(process.returncode) + ": " + stderr.decode().strip())
+    return stdout.decode().strip()
+
+
+# -------------------------------------------------------------------------------
+
+
+async def check_dnssec(args: argparse.Namespace) -> tuple[str, str]:
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            exitnagios("UNKNOWN", "Command failed with code " + str(process.returncode) + ": " + stderr.decode().strip())
-        return stdout.decode().strip()
-    except Exception as e:
-        exitnagios("UNKNOWN", "Command execution failed - " + str(e))
+        # Check the resolver to properly validate DNSSEC at all
+        cmdline = ["/usr/bin/dig", "+nocmd", "+nostats", "+noquestion", args.always_failing_domain, "@" + args.resolver]
+        resolver_out = await run_cmd(cmdline)
+        if "opcode: QUERY" not in resolver_out or "status: SERVFAIL" not in resolver_out:
+            return ("WARNING", "Resolver seems to not validate DNSSEC signatures - going further seems hopeless right now.")
 
+        # Check if the resolver delivers an answer for the domain to test
+        cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone]
+        check_resolvable_out = await run_cmd(cmdline)
+        if not check_resolvable_out:
+            # Check explicit disabled validation
+            cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone, "+cd"]
+            check_cd_out = await run_cmd(cmdline)
+            if check_cd_out:
+                return ("CRITICAL", "The domain " + args.zone + " can be validated without DNSSEC validation - but will fail on resolvers that do validate DNSSEC.")
+            else:
+                return ("CRITICAL", "The domain " + args.zone + " cannot be resolved via " + args.resolver + " as resolver while DNSSEC validation is active.")
 
-# -------------------------------------------------------------------------------
+        # Check if the domain is DNSSEC signed at all
+        cmdline = ["/usr/bin/dig", args.zone, "@" + args.resolver, "DS", "+short"]
+        check_signed_out = await run_cmd(cmdline)
+        if not check_signed_out:
+            return ("WARNING", "Zone " + args.zone + " seems to be unsigned itself (= resolvable, but no DNSSEC involved at all)")
 
+        # Check if there are multiple RRSIG responses and check them one after the other
+        now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+        cmdline = ["/usr/bin/dig", "@" + args.resolver, args.record_type, args.zone, "+dnssec"]
+        rrsig_out = await run_cmd(cmdline)
+        rrsig_lines = [line for line in rrsig_out.split("\n") if "RRSIG" in line and not line.startswith(";")]
 
-async def check_dnssec(args: argparse.Namespace) -> None:
-    # Check the resolver to properly validate DNSSEC at all
-    cmdline = ["/usr/bin/dig", "+nocmd", "+nostats", "+noquestion", args.always_failing_domain, "@" + args.resolver]
-    resolver_out = await run_cmd(cmdline)
-    if "opcode: QUERY" not in resolver_out or "status: SERVFAIL" not in resolver_out:
-        exitnagios("WARNING", "Resolver seems to not validate DNSSEC signatures - going further seems hopeless right now.")
+        if not rrsig_lines:
+            return ("CRITICAL", "There is no RRSIG for the " + args.record_type + " of your zone.")
 
-    # Check if the resolver delivers an answer for the domain to test
-    cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone]
-    check_resolvable_out = await run_cmd(cmdline)
-    if not check_resolvable_out:
-        # Check explicit disabled validation
-        cmdline = ["/usr/bin/dig", "+short", "@" + args.resolver, "SOA", args.zone, "+cd"]
-        check_cd_out = await run_cmd(cmdline)
-        if check_cd_out:
-            exitnagios("CRITICAL", "The domain " + args.zone + " can be validated without DNSSEC validation - but will fail on resolvers that do validate DNSSEC.")
+        max_remaining_lifetime = None
+        max_remaining_days = None
+
+        for rrsig in rrsig_lines:
+            parts = rrsig.split()
+            if len(parts) < 10:
+                continue
+
+            # Get the RRSIG entry and extract the date out of it (assuming standard dig formatting)
+            expiry_str = parts[8]
+            inception_str = parts[9]
+
+            if not re.match(r"^[0-9]{14}$", expiry_str):
+                return ("UNKNOWN", "Something went wrong while checking the expiration of the RRSIG entry - investigate please.")
+
+            if not re.match(r"^[0-9]{14}$", inception_str):
+                return ("UNKNOWN", "Something went wrong while checking the inception date of the RRSIG entry - investigate please.")
+
+            # Parse the YYYYMMDDHHMMSS strings into UTC datetimes
+            expiry_dt = datetime.datetime.strptime(expiry_str, "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone.utc)
+            inception_dt = datetime.datetime.strptime(inception_str, "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone.utc)
+
+            expiry_ts = expiry_dt.timestamp()
+            inception_ts = inception_dt.timestamp()
+
+            # Calculate the remaining lifetime of the signature
+            remaining_lifetime = int(expiry_ts - now)
+            remaining_days = remaining_lifetime // 86400
+
+            # Store the result of this single RRSIG's check
+            if max_remaining_lifetime is None or remaining_lifetime > max_remaining_lifetime:
+                max_remaining_lifetime = remaining_lifetime
+                max_remaining_days = remaining_days
+
+        if max_remaining_lifetime is None:
+            return ("UNKNOWN", "Could not parse any valid RRSIG dates.")
+
+        # Determine if we need to alert, depending on warning/critical thresholds provided
+        perf_data = "| sig_lifetime=" + str(max_remaining_lifetime) + "  sig_lifetime_days=" + str(max_remaining_days) + "%;" + str(args.warning) + ";" + str(args.critical)
+
+        if max_remaining_days < args.critical:
+            return ("CRITICAL", "DNSSEC signature for " + args.zone + " is very short before expiration! (" + str(max_remaining_days) + " days remaining) " + perf_data)
+        elif max_remaining_days < args.warning:
+            return ("WARNING", "DNSSEC signature for " + args.zone + " is short before expiration! (" + str(max_remaining_days) + " days remaining) " + perf_data)
         else:
-            exitnagios("CRITICAL", "The domain " + args.zone + " cannot be resolved via " + args.resolver + " as resolver while DNSSEC validation is active.")
-
-    # Check if the domain is DNSSEC signed at all
-    cmdline = ["/usr/bin/dig", args.zone, "@" + args.resolver, "DS", "+short"]
-    check_signed_out = await run_cmd(cmdline)
-    if not check_signed_out:
-        exitnagios("WARNING", "Zone " + args.zone + " seems to be unsigned itself (= resolvable, but no DNSSEC involved at all)")
-
-    # Check if there are multiple RRSIG responses and check them one after the other
-    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-    cmdline = ["/usr/bin/dig", "@" + args.resolver, args.record_type, args.zone, "+dnssec"]
-    rrsig_out = await run_cmd(cmdline)
-    rrsig_lines = [line for line in rrsig_out.split("\n") if "RRSIG" in line and not line.startswith(";")]
-
-    if not rrsig_lines:
-        exitnagios("CRITICAL", "There is no RRSIG for the " + args.record_type + " of your zone.")
-
-    max_remaining_lifetime = None
-    max_remaining_days = None
-
-    for rrsig in rrsig_lines:
-        parts = rrsig.split()
-        if len(parts) < 10:
-            continue
-
-        # Get the RRSIG entry and extract the date out of it (assuming standard dig formatting)
-        expiry_str = parts[8]
-        inception_str = parts[9]
-
-        if not re.match(r"^[0-9]{14}$", expiry_str):
-            exitnagios("UNKNOWN", "Something went wrong while checking the expiration of the RRSIG entry - investigate please.")
-
-        if not re.match(r"^[0-9]{14}$", inception_str):
-            exitnagios("UNKNOWN", "Something went wrong while checking the inception date of the RRSIG entry - investigate please.")
-
-        # Parse the YYYYMMDDHHMMSS strings into UTC datetimes
-        expiry_dt = datetime.datetime.strptime(expiry_str, "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone.utc)
-        inception_dt = datetime.datetime.strptime(inception_str, "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone.utc)
-
-        expiry_ts = expiry_dt.timestamp()
-        inception_ts = inception_dt.timestamp()
-
-        # Calculate the remaining lifetime of the signature
-        remaining_lifetime = int(expiry_ts - now)
-        remaining_days = remaining_lifetime // 86400
-
-        # Store the result of this single RRSIG's check
-        if max_remaining_lifetime is None or remaining_lifetime > max_remaining_lifetime:
-            max_remaining_lifetime = remaining_lifetime
-            max_remaining_days = remaining_days
-
-    if max_remaining_lifetime is None:
-        exitnagios("UNKNOWN", "Could not parse any valid RRSIG dates.")
-
-    # Determine if we need to alert, depending on warning/critical thresholds provided
-    perf_data = "| sig_lifetime=" + str(max_remaining_lifetime) + "  sig_lifetime_days=" + str(max_remaining_days) + "%;" + str(args.warning) + ";" + str(args.critical)
-
-    if max_remaining_days < args.critical:
-        exitnagios("CRITICAL", "DNSSEC signature for " + args.zone + " is very short before expiration! (" + str(max_remaining_days) + " days remaining) " + perf_data)
-    elif max_remaining_days < args.warning:
-        exitnagios("WARNING", "DNSSEC signature for " + args.zone + " is short before expiration! (" + str(max_remaining_days) + " days remaining) " + perf_data)
-    else:
-        exitnagios("OK", "DNSSEC signatures for " + args.zone + " seem to be valid and not expired (" + str(max_remaining_days) + " days remaining) " + perf_data)
+            return ("OK", "DNSSEC signatures for " + args.zone + " seem to be valid and not expired (" + str(max_remaining_days) + " days remaining) " + perf_data)
+    except RuntimeError as e:
+        return ("UNKNOWN", str(e))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check DNSSEC validity and remaining expiration time.")
     parser.add_argument("-H", "--hostname", dest="zone", required=True, help="specify zone to check")
     parser.add_argument("-w", "--warning", dest="warning", type=int, default=5, help="warning time left days")
@@ -166,10 +167,11 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await check_dnssec(args)
+    status, message = await check_dnssec(args)
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------

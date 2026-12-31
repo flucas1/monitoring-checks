@@ -59,7 +59,7 @@ def get_connector(protocol: str) -> aiohttp.TCPConnector:
         return aiohttp.TCPConnector()
 
 
-async def dodnscaacall(domain: str, protocol: str) -> None:
+async def dodnscaacall(domain: str, protocol: str) -> tuple[str, str]:
     try:
         url = "https://caatest.co.uk/" + domain
         connector = get_connector(protocol)
@@ -69,21 +69,21 @@ async def dodnscaacall(domain: str, protocol: str) -> None:
             }
             async with session.get(url, headers=headers, ssl=False) as response:
                 if response.status != 200:
-                    exitnagios("CRITICAL", "unexpected HTTP status: " + str(response.status))
+                    return ("CRITICAL", "unexpected HTTP status: " + str(response.status))
                 content = await response.read()
                 if len(content) == 0:
-                    exitnagios("CRITICAL", "no result from page")
+                    return ("CRITICAL", "no result from page")
 
                 soup = bs4.BeautifulSoup(content, "html.parser")
 
                 element = soup.find("span", class_="success green")
                 if element is not None:
-                    exitnagios("OK", "the domain has valid CAA records")
+                    return ("OK", "the domain has valid CAA records")
                 else:
-                    exitnagios("CRITICAL", "the domain has issues with the CAA records")
+                    return ("CRITICAL", "the domain has issues with the CAA records")
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check " + str(e))
+        return ("CRITICAL", "unexpected error during the check " + str(e))
 
 
 # -------------------------------------------------------------------------------
@@ -123,7 +123,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if args.host is None or args.host == "":
         exitnagios("CRITICAL", "specify a host/domain to check")
 
-    await dodnscaacall(args.host, protocol)
+    status, message = await dodnscaacall(args.host, protocol)
+    exitnagios(status, message)
 
 
 # -------------------------------------------------------------------------------

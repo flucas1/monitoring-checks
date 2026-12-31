@@ -5,6 +5,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -205,7 +206,7 @@ def alltripletsmatching(inputtriplets: list, expectedtriplets: list, tolerance: 
     return successmatching, tolerated
 
 
-async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, expectedip: list, expecteddns: list, tolerancedns: int) -> None:
+async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, expectedip: list, expecteddns: list, tolerancedns: int) -> tuple:
     try:
         driver = await generatedriver(proxy)
 
@@ -234,7 +235,7 @@ async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, e
             try:
                 resume = driver.find_element(selenium.webdriver.common.by.By.ID, "dns-test")
             except Exception as e:
-                exitnagios("WARNING", "cannot find result element")
+                return ("WARNING", "cannot find result element")
             if resume is None:
                 counter = counter + 1
                 await asyncio.sleep(3)
@@ -242,7 +243,7 @@ async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, e
                 break
 
         if resume is None:
-            exitnagios("WARNING", "no result from page")
+            return ("WARNING", "no result from page")
         infomsg("test with results")
 
         address = extractvalue(driver, "IP Address")
@@ -310,22 +311,22 @@ async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, e
                     errormsg += "The DNS response '" + " # ".join(resulteddnsparts) + "' is not as expected '" + " # ".join(expecteddns) + "'. "
 
         if errormsg != "":
-            exitnagios("CRITICAL", errormsg)
+            return ("CRITICAL", errormsg)
         elif warningmsg != "":
-            exitnagios("WARNING", warningmsg)
+            return ("WARNING", warningmsg)
         else:
-            exitnagios("OK", successmsg)
+            return ("OK", successmsg)
     except Exception as e:
         exceptionmsg = str(e)
         if (exceptionmsg.find("net::ERR_CONNECTION_REFUSED") > -1) or (exceptionmsg.find("net::ERR_SOCKS_CONNECTION_FAILED") > -1) or (exceptionmsg.find("net::ERR_ADDRESS_UNREACHABLE") > -1):
-            exitnagios("WARNING", "no connection")
+            return ("WARNING", "no connection")
         else:
-            exitnagios("CRITICAL", "unexpected error during the check - " + str(e))
+            return ("CRITICAL", "unexpected error during the check - " + str(e))
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-p", "--proxy", dest="proxy", default="", help="use a proxy")
     parser.add_argument("-x", "--problematicip", dest="problematicip", default="", help="raise critical if this IP is found")
@@ -338,7 +339,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
@@ -360,7 +361,8 @@ async def main(forcedargs: list = None) -> None:
     if (problematicip == "") and (problematicdns == "") and (expectedip == "") and (expecteddns == ""):
         exitnagios("CRITICAL", "a problematic or expected flag must be specified")
 
-    await dodnsleakcall(args.proxy, problematicip, problematicdns, expectedip, expecteddns, tolerancedns)
+    status, message = await dodnsleakcall(args.proxy, problematicip, problematicdns, expectedip, expecteddns, tolerancedns)
+    exitnagios(status, message)
 
 # -------------------------------------------------------------------------------
 

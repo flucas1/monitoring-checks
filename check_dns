@@ -4,6 +4,7 @@
 import os
 import sys
 import argparse
+import typing
 import dns.query
 import dns.zone
 import dns.resolver
@@ -52,9 +53,7 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(exitinfo: dict) -> None:
-    status = exitinfo["status"]
-    message = exitinfo["message"]
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -632,7 +631,7 @@ async def check_zone(useTcp: bool, protocol: str, server: str, timeoutvalue: int
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -662,7 +661,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -728,7 +727,7 @@ async def main(forcedargs: list = None) -> None:
     else:
         exitinfo = build_exitinfo("CRITICAL", "timeout status is not valid")
 
-    exitnagios(exitinfo)
+    exitnagios(exitinfo["status"], exitinfo["message"])
 
 
 # -------------------------------------------------------------------------------
