@@ -110,9 +110,10 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     setcandebug(args.debug)
 
     if not args.hostname:
-        exitnagios("CRITICAL", "Must give a hostname.")
-
-    exit_status, exit_message = await dondisc6call(args.hostname)
+        exit_status = "CRITICAL"
+        exit_message = "Must give a hostname."
+    else:
+        exit_status, exit_message = await dondisc6call(args.hostname)
     exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------

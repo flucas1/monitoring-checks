@@ -10,6 +10,7 @@ import datetime
 import dateutil.parser
 import asyncio
 import pwd
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -383,13 +384,13 @@ async def dorecentmaildircall(username: str, warning: str, critical: str) -> tup
             return ("OK", "no issues found | maxage<" + str(int(warning * 3600)))
 
     except Exception as e:
-        return ("CRITICAL", "there was an exception - " + str(e) + " | maxage=-1")
+        return ("UNKNOWN", "there was an exception - " + str(e) + " | maxage=-1")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-u", "--username", action="store", dest="username", default="", help="username to check")
     parser.add_argument("-w", "--warning", action="store", dest="warning", default="", help="warning hours")
@@ -399,7 +400,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
