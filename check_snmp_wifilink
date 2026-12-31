@@ -2,8 +2,9 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import sys
 import asyncio
+import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,9 +41,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -60,7 +61,33 @@ def extractvalue(rawdata: str) -> str | None:
     return result
 
 
-async def dosnmpwifilinkcall(warning: str, critical: str, hostname: str, port: int, community: str, timeoutvalue: int, timeoutstatus: str) -> None:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return (exitcode, output, errors)
+
+
+async def snmpget(hostname: str, port: int, version: str, community: str, oid: str, timeoutvalue: int) -> tuple[int | None, str | None]:
+    cmdline = ["/usr/bin/snmpget", "-v", version, "-c", community, "-t", str(timeoutvalue), hostname + ":" + str(port), oid]
+    infomsg("[ '" + ("' '".join(cmdline)) + "' ]")
+
+    exitcode, output, errors = await run_cmd(cmdline)
+
+    if errors.startswith("Timeout: No Response from "):
+        exitcode = None
+        output = None
+
+    return (exitcode, output)
+
+
+async def dosnmpwifilinkcall(warning: str, critical: str, hostname: str, port: int, community: str, timeoutvalue: int, timeoutstatus: str) -> tuple[str, str]:
     version = "1"
 
     parameters = {}
@@ -71,7 +98,7 @@ async def dosnmpwifilinkcall(warning: str, critical: str, hostname: str, port: i
     for key, oid in parameters.items():
         returncode, stdout = await snmpget(hostname, port, version, community, oid, timeoutvalue)
         if returncode is None:
-            exitnagios(timeoutstatus, "Timeout: No Response from " + hostname)
+            return (timeoutstatus, "Timeout: No Response from " + hostname)
         elif returncode == 0:
             values[key] = extractvalue(stdout)
         else:
@@ -90,40 +117,19 @@ async def dosnmpwifilinkcall(warning: str, critical: str, hostname: str, port: i
         pass
 
     if signal is None:
-        exitnagios("CRITICAL", "Cannot get the signal value")
+        return ("CRITICAL", "Cannot get the signal value")
     elif (critical != "") and (signal < float(critical)):
-        exitnagios("CRITICAL", "The signal is less than " + str(critical) + " - currently " + str(signal) + " | signal=" + str(signal) + " noise=" + str(noise))
+        return ("CRITICAL", "The signal is less than " + str(critical) + " - currently " + str(signal) + " | signal=" + str(signal) + " noise=" + str(noise))
     elif (warning != "") and (signal < float(warning)):
-        exitnagios("WARNING", "The signal is less than " + str(warning) + " - currently " + str(signal) + " | signal=" + str(signal) + " noise=" + str(noise))
+        return ("WARNING", "The signal is less than " + str(warning) + " - currently " + str(signal) + " | signal=" + str(signal) + " noise=" + str(noise))
     else:
-        exitnagios("OK", "The signal is " + str(signal) + " | signal=" + str(signal) + " noise=" + str(noise))
-
-
-async def snmpget(hostname: str, port: int, version: str, community: str, oid: str, timeoutvalue: int) -> tuple[int | None, str | None]:
-    cmdline = ["/usr/bin/snmpget", "-v", version, "-c", community, "-t", str(timeoutvalue), hostname + ":" + str(port), oid]
-    infomsg("[ '" + ("' '".join(cmdline)) + "' ]")
-
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
-
-    if errors.startswith("Timeout: No Response from "):
-        exitcode = None
-        output = None
-
-    return (exitcode, output)
+        return ("OK", "The signal is " + str(signal) + " | signal=" + str(signal) + " noise=" + str(noise))
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="server to check")
     parser.add_argument("-p", "--port", dest="port", default=161, help="port to use, usually 161")
@@ -136,23 +142,27 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if args.hostname == "":
-        exitnagios("CRITICAL", "no hostname specified")
+        exit_status = "CRITICAL"
+        exit_message = "no hostname specified"
+    else:
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            exit_status, exit_message = await dosnmpwifilinkcall(args.warning, args.critical, args.hostname, int(args.port), args.community, timeoutvalue, timeoutstatus)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dosnmpwifilinkcall(args.warning, args.critical, args.hostname, int(args.port), args.community, timeoutvalue, timeoutstatus)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

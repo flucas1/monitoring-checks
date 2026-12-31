@@ -6,6 +6,7 @@ import sys
 import time
 import socket
 import asyncio
+import typing
 import aiohttp
 import aiohttp_socks
 
@@ -45,55 +46,21 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
-    parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
-    parser.add_argument("-0", "--ipv0", action="store_true", dest="ipv0", default=False, help="do not specify ip protocol version")
-    parser.add_argument("-i", "--ip", dest="ip", default="127.0.0.1")
-    parser.add_argument("-p", "--port", dest="port", default="1080")
-    parser.add_argument("-g", "--target", dest="target", default="https://www.google.com")
-    parser.add_argument("-m", "--max-time", dest="max_time", default=10, type=int)
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    args = parser.parse_args(forcedargs)
-    return args
-
-
-async def main(forcedargs: list = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
-    protocol = None
-    exclist = 0
-    if args.ipv0:
-        protocol = ""
-        exclist = exclist + 1
-    if args.ipv4:
-        protocol = "-4"
-        exclist = exclist + 1
-    if args.ipv6:
-        protocol = "-6"
-        exclist = exclist + 1
-    if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
-
-    if not args.ip or not args.port or not args.target:
-        exitnagios("UNKNOWN", "Missing required parameter(s).")
-
-    timeout = aiohttp.ClientTimeout(total=args.max_time)
+async def check_socks_proxy(ip: str, port: str, target: str, max_time: int, protocol: str) -> typing.Tuple[str, str]:
+    errors = 0
+    timeout = aiohttp.ClientTimeout(total=max_time)
     ts = time.monotonic()
     connector = None
+    ret = 1
 
     try:
         family = socket.AF_UNSPEC
@@ -101,10 +68,13 @@ async def main(forcedargs: list = None) -> None:
             family = socket.AF_INET
         elif protocol == "-6":
             family = socket.AF_INET6
-        connector = aiohttp_socks.SocksConnector.from_url("socks5://" + args.ip + ":" + args.port, family=family)
+        connector = aiohttp_socks.SocksConnector.from_url("socks5://" + ip + ":" + port, family=family)
         async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
-            async with session.get(args.target) as response:
-                ret = 0 if response.status == 200 else 1
+            async with session.get(target) as response:
+                if response.status == 200:
+                    ret = 0
+                else:
+                    ret = 1
     except aiohttp.ClientConnectorError:
         ret = 1
     except aiohttp.ClientError:
@@ -121,9 +91,64 @@ async def main(forcedargs: list = None) -> None:
     mse = int(tt * 1000)
 
     if ret == 0:
-        exitnagios("OK", "Latency " + str(mse) + "ms.")
+        exit_status = "OK"
+        exit_message = "Latency " + str(mse) + "ms."
     else:
-        exitnagios("CRITICAL", "Proxy is down, returning " + str(ret) + " after " + str(mse) + "ms")
+        exit_status = "CRITICAL"
+        exit_message = "Proxy is down, returning " + str(ret) + " after " + str(mse) + "ms"
+
+    return (exit_status, exit_message)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
+    parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
+    parser.add_argument("-0", "--ipv0", action="store_true", dest="ipv0", default=False, help="do not specify ip protocol version")
+    parser.add_argument("-i", "--ip", dest="ip", default="127.0.0.1")
+    parser.add_argument("-p", "--port", dest="port", default="1080")
+    parser.add_argument("-g", "--target", dest="target", default="https://www.google.com")
+    parser.add_argument("-m", "--max-time", dest="max_time", default=10, type=int)
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+    args = parser.parse_args(forcedargs)
+    return args
+
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
+    protocol = None
+    exclist = 0
+    if args.ipv0:
+        protocol = ""
+        exclist = exclist + 1
+    if args.ipv4:
+        protocol = "-4"
+        exclist = exclist + 1
+    if args.ipv6:
+        protocol = "-6"
+        exclist = exclist + 1
+    if (exclist > 1):
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+    elif (exclist < 1):
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif not args.ip or not args.port or not args.target:
+        exit_status = "UNKNOWN"
+        exit_message = "Missing required parameter(s)."
+    else:
+        result = await check_socks_proxy(args.ip, args.port, args.target, args.max_time, protocol)
+        exit_status, exit_message = result
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
