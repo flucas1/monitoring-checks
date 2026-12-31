@@ -7,6 +7,7 @@ import argparse
 import tempfile
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -43,16 +44,16 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str], env: dict = None) -> tuple[int, bytes, bytes]:
+async def run_cmd(cmdline: list[str], env: typing.Optional[dict] = None) -> tuple[int, bytes, bytes]:
     process = await asyncio.create_subprocess_exec(*cmdline, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     stdout, stderr = await process.communicate()
     return process.returncode, stdout, stderr
@@ -82,7 +83,7 @@ async def cleanup(cc_path: str, conf_path: str) -> int:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", required=True, help="Name of KDC to check")
     parser.add_argument("-P", "--port", default="88", help="Port on which KDC runs (default 88)")
@@ -93,69 +94,83 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     if "@" not in args.principal:
-        exitnagios("UNKNOWN", "Principal must include realm (e.g., user@REALM)")
-
-    realm = args.principal.split("@", 1)[-1]
-    kdc_address = args.hostname + ":" + args.port
-
-    errors = 0
-    error_msg = ""
-
-    krb5_conf_content = (
-        "[libdefaults]\n"
-        "default_realm = " + realm + "\n"
-        "[realms]\n"
-        + realm + " = { \n"
-        "kdc = " + kdc_address + "\n"
-        "}\n"
-        "[appdefaults]\n"
-        "krb4_get_tickets = false\n"
-    )
-
-    conf_fd, conf_path = tempfile.mkstemp(prefix="nagios_krb5_conf_")
-    cc_fd, cc_path = tempfile.mkstemp(prefix="nagios_krb5_cc_")
-
-    os.close(conf_fd)
-    os.close(cc_fd)
-
-    async with aiofiles.open(conf_path, "wb") as f:
-        content = krb5_conf_content.encode("utf-8")
-        await f.write(content)
-
-    try:
-        env = os.environ.copy()
-        env["KRB5_CONFIG"] = conf_path
-
-        cmdline = ["/usr/bin/kinit", "-c", cc_path, "-k", "-t", args.keytab, args.principal]
-
-        returncode, stdout, stderr = await run_cmd(cmdline, env)
-
-        if returncode != 0:
-            errors = errors + 1
-            combined = stdout + stderr
-            if combined:
-                decoded = combined.decode().strip()
-                error_msg = "issue getting Kerberos ticket: " + decoded.replace("\n", " ")
-
-    except FileNotFoundError:
-        exitnagios("CRITICAL", "/usr/bin/kinit not found")
-    except Exception as e:
-        exitnagios("CRITICAL", str(e))
-
-    cleanup_errors = await cleanup(cc_path, conf_path)
-    errors = errors + cleanup_errors
-
-    if errors == 0:
-        exitnagios("OK", "no issues found")
+        exit_status = "UNKNOWN"
+        exit_message = "Principal must include realm (e.g., user@REALM)"
     else:
-        if error_msg == "":
-            error_msg = "cleanup failed"
-        exitnagios("CRITICAL", error_msg)
+        realm = args.principal.split("@", 1)[-1]
+        kdc_address = args.hostname + ":" + args.port
+
+        errors = 0
+        error_msg = ""
+        skip_cleanup = False
+
+        krb5_conf_content = (
+            "[libdefaults]\n"
+            "default_realm = " + realm + "\n"
+            "[realms]\n"
+            + realm + " = { \n"
+            "kdc = " + kdc_address + "\n"
+            "}\n"
+            "[appdefaults]\n"
+            "krb4_get_tickets = false\n"
+        )
+
+        conf_fd, conf_path = tempfile.mkstemp(prefix="nagios_krb5_conf_")
+        cc_fd, cc_path = tempfile.mkstemp(prefix="nagios_krb5_cc_")
+
+        os.close(conf_fd)
+        os.close(cc_fd)
+
+        async with aiofiles.open(conf_path, "wb") as f:
+            content = krb5_conf_content.encode("utf-8")
+            await f.write(content)
+
+        try:
+            env = os.environ.copy()
+            env["KRB5_CONFIG"] = conf_path
+
+            cmdline = ["/usr/bin/kinit", "-c", cc_path, "-k", "-t", args.keytab, args.principal]
+
+            returncode, stdout, stderr = await run_cmd(cmdline, env)
+
+            if returncode != 0:
+                errors = errors + 1
+                combined = stdout + stderr
+                if combined:
+                    decoded = combined.decode().strip()
+                    error_msg = "issue getting Kerberos ticket: " + decoded.replace("\n", " ")
+
+        except FileNotFoundError:
+            exit_status = "CRITICAL"
+            exit_message = "/usr/bin/kinit not found"
+            skip_cleanup = True
+        except Exception as e:
+            exit_status = "CRITICAL"
+            exit_message = str(e)
+            skip_cleanup = True
+
+        if not skip_cleanup:
+            cleanup_errors = await cleanup(cc_path, conf_path)
+            errors = errors + cleanup_errors
+
+            if errors == 0:
+                exit_status = "OK"
+                exit_message = "no issues found"
+            else:
+                exit_status = "CRITICAL"
+                if error_msg == "":
+                    error_msg = "cleanup failed"
+                exit_message = error_msg
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
