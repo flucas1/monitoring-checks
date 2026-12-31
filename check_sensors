@@ -5,6 +5,7 @@ import argparse
 import sys
 import json
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -49,28 +50,33 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def do_sensors_call(expected: str) -> None:
-    cmdline = ["/usr/bin/sensors", "-j"]
+async def run_cmd(cmdline: typing.List[str]) -> typing.Tuple[str, str, int]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    stdout_str = stdout.decode("utf-8").strip() if stdout else ""
+    stderr_str = stderr.decode("utf-8").strip() if stderr else ""
+    returncode = process.returncode
+    return (returncode, stdout_str, stderr_str)
 
-    if exitcode == 0:
+
+async def do_sensors_call(expected: str) -> typing.Tuple[str, str]:
+    cmdline = ["/usr/bin/sensors", "-j"]
+    returncode, stdout, stderr = await run_cmd(cmdline)
+
+    if returncode == 0:
         try:
-            jsondata = json.loads(output)
+            jsondata = json.loads(stdout)
         except Exception as e:
             infomsg("exception - " + str(e))
-            infomsg(output)
+            infomsg(stdout)
             jsondata = None
 
         if jsondata is None:
-            exitnagios("CRITICAL", "invalid json data")
+            return ("CRITICAL", "invalid json data")
 
         alarms = {}
         for bus_name, bus_info in jsondata.items():
@@ -106,17 +112,17 @@ async def do_sensors_call(expected: str) -> None:
             performance = "count=" + str(countalarms)
             for key, value in alarms.items():
                 performance = performance + " " + key + "=" + value
-            exitnagios("CRITICAL", "There are alarms " + str(alarms) + " | " + performance)
+            return ("CRITICAL", "There are alarms " + str(alarms) + " | " + performance)
         else:
-            exitnagios("OK", "No alarms found | count=0")
+            return ("OK", "No alarms found | count=0")
     else:
-        exitnagios("CRITICAL", "issue retrieving sensors data")
+        return ("CRITICAL", "issue retrieving sensors data")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-e", "--expected", dest="expected", default="", help="expected values")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -124,7 +130,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
@@ -135,7 +141,8 @@ async def main(forcedargs: list = None) -> None:
         clean.append(part.strip())
     expected = " ; ".join(clean)
 
-    await do_sensors_call(expected)
+    exit_status, exit_message = await do_sensors_call(expected)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

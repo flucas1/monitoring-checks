@@ -12,6 +12,7 @@ import traceback
 import time
 import ssl
 import cryptography.x509
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -48,9 +49,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -79,7 +80,7 @@ def forced_ipv4_gai_family(*args: object, **kwargs: object) -> list:
 # -------------------------------------------------------------------------------
 
 
-async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, warning: float, critical: float, timeoutvalue: int, timeoutstatus: str, certificatedays: str, relay: str, blocked: bool, source: str | None) -> None:
+async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, warning: float, critical: float, timeoutvalue: int, timeoutstatus: str, certificatedays: str, relay: str, blocked: bool, source: typing.Optional[str]) -> typing.Tuple[str, str]:
     if protocol == "-4":
         socket.getaddrinfo = forced_ipv4_gai_family
     elif protocol == "-6":
@@ -113,9 +114,9 @@ async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, war
 
     if blocked is True:
         if not is_connected:
-            exitnagios("OK", "the connection is blocked as expected | time=-1 validity=-1")
+            return ("OK", "the connection is blocked as expected | time=-1 validity=-1")
         else:
-            exitnagios(timeoutstatus, "the connection is responding but it was expected to be blocked | time=-1 validity=-1")
+            return (timeoutstatus, "the connection is responding but it was expected to be blocked | time=-1 validity=-1")
 
     if is_connected:
         certexpirationparsed = None
@@ -151,7 +152,7 @@ async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, war
             response, message = await smtpconnection.noop()
             infomsg("initial response is " + str(response) + " " + str(message))
             if response not in [200, 250]:
-                exitnagios("CRITICAL", "initial check, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
+                return ("CRITICAL", "initial check, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
 
             testemailaddress = b"mailing-probe@example.net"
             response, message = await smtpconnection.execute_command(b"MAIL FROM: " + testemailaddress)
@@ -163,32 +164,32 @@ async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, war
                 infomsg(str(message))
                 if response in [250, 251, 354]:
                     if relay != "open":
-                        exitnagios("CRITICAL", "found an open relay " + str(response) + ", but it should be closed | time=-1 validity=-1")
+                        return ("CRITICAL", "found an open relay " + str(response) + ", but it should be closed | time=-1 validity=-1")
                 elif response in [550]:
                     if relay != "closed":
-                        exitnagios("CRITICAL", "found a closed relay " + str(response) + ", but it should be open | time=-1 validity=-1")
+                        return ("CRITICAL", "found a closed relay " + str(response) + ", but it should be open | time=-1 validity=-1")
             elif response in [555] and relay == "closed":
-                exitnagios("OK", "closed relay with response " + str(response) + " | time=-1 validity=-1")
+                return ("OK", "closed relay with response " + str(response) + " | time=-1 validity=-1")
             else:
-                exitnagios("CRITICAL", "sending test, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
+                return ("CRITICAL", "sending test, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
 
             await smtpconnection.quit()
         except Exception as e:
             infomsg("smtp session error - " + str(e))
             infomsg(str(traceback.format_exc()))
-            exitnagios("UNKNOWN", "unexpected error during smtp session - " + str(e) + " | time=-1 validity=-1")
+            return ("UNKNOWN", "unexpected error during smtp session - " + str(e) + " | time=-1 validity=-1")
 
         duration = time.monotonic() - start
         daysremaining = -1
 
         if duration >= critical:
-            exitnagios("CRITICAL", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+            return ("CRITICAL", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
         elif duration >= warning:
-            exitnagios("WARNING", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+            return ("WARNING", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
         else:
             if dossl is True and certificatedays != "":
                 if certexpirationparsed is None:
-                    exitnagios("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
+                    return ("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
                 else:
                     today = datetime.datetime.now(datetime.timezone.utc)
                     timeremaining = certexpirationparsed.timestamp() - today.timestamp()
@@ -202,13 +203,13 @@ async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, war
                         warningdays = -1
 
                     if daysremaining >= 0 and daysremaining < criticaldays:
-                        exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+                        return ("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
                     elif daysremaining >= 0 and daysremaining < warningdays:
-                        exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+                        return ("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
 
-            exitnagios("OK", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+            return ("OK", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
     else:
-        exitnagios("CRITICAL", "cannot init SMTP connection | time=-1 validity=-1")
+        return ("CRITICAL", "cannot init SMTP connection | time=-1 validity=-1")
 
     socket.getaddrinfo = original_getaddrinfo
 
@@ -216,7 +217,7 @@ async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, war
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -236,7 +237,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -270,7 +271,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await dosmtpcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays, args.relay, args.blocked, source)
+        exit_status, exit_message = await dosmtpcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays, args.relay, args.blocked, source)
+        exitnagios(exit_status, exit_message)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 

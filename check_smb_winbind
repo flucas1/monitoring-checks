@@ -4,6 +4,7 @@
 import sys
 import asyncio
 import argparse
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -41,27 +42,32 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT
+    )
+    stdout, _ = await process.communicate()
+    ret = process.returncode
+    output = stdout.decode().strip() if stdout else ""
+    return (ret, output, None)
+
+
 async def check_winbind() -> tuple:
     cmdline = ["/usr/bin/wbinfo", "-t"]
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT
-        )
-        stdout, _ = await process.communicate()
-        ret = process.returncode
-        output = stdout.decode().strip() if stdout else ""
+        ret, stdout, stderr = await run_cmd(cmdline)
     except FileNotFoundError:
         return ("UNKNOWN", "Cannot find wbinfo executable")
 
@@ -76,19 +82,19 @@ async def check_winbind() -> tuple:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check SMB winbind trust status")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    status, message = await check_winbind()
-    exitnagios(status, message)
+    exit_status, exit_message = await check_winbind()
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

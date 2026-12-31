@@ -103,27 +103,39 @@ async def checkcpuid() -> str | None:
     return result
 
 
-async def doopicpucall(expected: str) -> None:
+async def doopicpucall(expected: str) -> tuple[str, str]:
     try:
         cpufinal = await checkcpuid()
         if (expected != "") and (cpufinal != expected):
-            exitnagios("WARNING", "cpu info " + str(cpufinal) + " is not as expected " + expected)
+            exit_status = "WARNING"
+            exit_message = "cpu info " + str(cpufinal) + " is not as expected " + expected
+            return exit_status, exit_message
 
         cpuspeedL = await checkbootstatus("L")
         if cpuspeedL != 2:
-            exitnagios("WARNING", "cluster " + str(cpuspeedL) + " speed is not as expected")
+            exit_status = "WARNING"
+            exit_message = "cluster " + str(cpuspeedL) + " speed is not as expected"
+            return exit_status, exit_message
 
         cpuspeedB01 = await checkbootstatus("B01")
         if cpuspeedB01 != 2:
-            exitnagios("WARNING", "cluster " + str(cpuspeedB01) + " speed is not as expected")
+            exit_status = "WARNING"
+            exit_message = "cluster " + str(cpuspeedB01) + " speed is not as expected"
+            return exit_status, exit_message
 
         cpuspeedB23 = await checkbootstatus("B23")
         if cpuspeedB23 != 2:
-            exitnagios("WARNING", "cluster " + str(cpuspeedB23) + " speed is not as expected")
-    except Exception as e:
-        exitnagios("CRITICAL", "exception - " + str(e))
+            exit_status = "WARNING"
+            exit_message = "cluster " + str(cpuspeedB23) + " speed is not as expected"
+            return exit_status, exit_message
 
-    exitnagios("OK", "cpu info within expected parameters")
+        exit_status = "OK"
+        exit_message = "cpu info within expected parameters"
+    except Exception as e:
+        exit_status = "UNKNOWN"
+        exit_message = "exception - " + str(e)
+
+    return exit_status, exit_message
 
 
 # -------------------------------------------------------------------------------
@@ -140,7 +152,9 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
 async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await doopicpucall(args.expected)
+
+    exit_status, exit_message = await doopicpucall(args.expected)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

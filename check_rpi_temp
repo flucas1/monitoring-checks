@@ -5,6 +5,7 @@ import sys
 import argparse
 import asyncio
 import aiofiles
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -63,7 +64,7 @@ async def read_temperature() -> float | None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Monitor temperature of Raspberry Pi")
     parser.add_argument("-w", "--warning", dest="warn", type=float, default=None, help="Set warning threshold")
     parser.add_argument("-c", "--critical", dest="crit", type=float, default=None, help="Set critical threshold")
@@ -72,11 +73,10 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    temp = 0.0
     warn = 0.0
     crit = 0.0
     max_temp = 85.0
@@ -91,15 +91,19 @@ async def main(forcedargs: list[str] | None = None) -> None:
     temp = await read_temperature()
     if temp is None:
         exitnagios("UNKNOWN", "Unable to read the thermal zone")
-
-    perfdata = " | rpi_temp=" + str(temp) + ";" + str(warn) + ";" + str(crit) + ";" + str(min_temp) + ";" + str(max_temp)
-
-    if crit > 0 and temp >= crit:
-        exitnagios("CRITICAL", "Temperature " + str(temp) + " is higher than critical threshold (" + str(crit) + ")" + perfdata)
-    elif warn > 0 and temp >= warn:
-        exitnagios("WARNING", "Temperature " + str(temp) + " is higher than warning threshold (" + str(warn) + ")" + perfdata)
     else:
-        exitnagios("OK", "Temperature " + str(temp) + perfdata)
+        perfdata = " | rpi_temp=" + str(temp) + ";" + str(warn) + ";" + str(crit) + ";" + str(min_temp) + ";" + str(max_temp)
+        if crit > 0 and temp >= crit:
+            exit_status = "CRITICAL"
+            exit_message = "Temperature " + str(temp) + " is higher than critical threshold (" + str(crit) + ")" + perfdata
+        elif warn > 0 and temp >= warn:
+            exit_status = "WARNING"
+            exit_message = "Temperature " + str(temp) + " is higher than warning threshold (" + str(warn) + ")" + perfdata
+        else:
+            exit_status = "OK"
+            exit_message = "Temperature " + str(temp) + perfdata
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

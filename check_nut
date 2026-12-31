@@ -5,6 +5,7 @@ import sys
 import asyncio
 import argparse
 import re
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -42,9 +43,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -209,7 +210,7 @@ async def check_nut(device: str, limits: dict) -> tuple[str, str]:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-i", "--device", type=str)
     parser.add_argument("-v", "--value", action="append", default=[])
@@ -218,24 +219,27 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if not args.device:
-        exitnagios("UNKNOWN", "Device not specified")
+        exit_status = "CRITICAL"
+        exit_message = "Device not specified"
+    else:
+        limits = {}
+        for v in args.value:
+            if "=" in v:
+                key, val = v.split("=", 1)
+                limits[key] = val
 
-    limits = {}
-    for v in args.value:
-        if "=" in v:
-            key, val = v.split("=", 1)
-            limits[key] = val
+        if not limits:
+            exit_status = "CRITICAL"
+            exit_message = "you have to specify some value to check"
+        else:
+            exit_status, exit_message = await check_nut(args.device, limits)
 
-    if not limits:
-        exitnagios("UNKNOWN", "you have to specify some value to check")
-
-    status, message = await check_nut(args.device, limits)
-    exitnagios(status, message)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

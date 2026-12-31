@@ -1,9 +1,10 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
-import asyncio
 import argparse
+import asyncio
 import sys
+import typing
 
 
 # -------------------------------------------------------------------------------
@@ -41,23 +42,27 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, bytes, bytes]:
+    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    stdout, stderr = await process.communicate()
+    return (process.returncode, stdout, stderr)
+
+
 async def check_firmware() -> tuple[str, str]:
     cmdline = ["/opt/vc/bin/vcgencmd", "version"]
-    process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    returncode, stdout, stderr = await run_cmd(cmdline)
 
-    stdout, stderr = await process.communicate()
-
-    if process.returncode != 0:
-        return ("UNKNOWN", "Command failed with exit status " + str(process.returncode))
+    if returncode != 0:
+        return ("UNKNOWN", "Command failed with exit status " + str(returncode))
 
     words = stdout.decode().split()
 
@@ -71,22 +76,24 @@ async def check_firmware() -> tuple[str, str]:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check Raspberry Pi firmware version")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     try:
-        status, message = await check_firmware()
-        exitnagios(status, message)
+        exit_status, exit_message = await check_firmware()
     except Exception as e:
-        exitnagios("UNKNOWN", "Command failed with exception: " + str(e))
+        exit_status = "UNKNOWN"
+        exit_message = "Command failed with exception: " + str(e)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
