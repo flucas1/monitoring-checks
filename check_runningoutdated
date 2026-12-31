@@ -4,6 +4,7 @@
 import argparse
 import asyncio
 import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,33 +41,37 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def check_restart() -> int:
-    CHECKRESTART_BIN = "/usr/sbin/checkrestart"
-    cmdline = [CHECKRESTART_BIN, "-p"]
+async def run_cmd(cmdline: list[str]) -> typing.Tuple[bytes, bytes, int]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    returncode = process.returncode
+    return (stdout, stderr, returncode)
 
-    # Execute checkrestart
+
+async def check_restart() -> typing.Optional[int]:
+    cmdline = ["/usr/sbin/checkrestart", "-p"]
+
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
+        stdout, stderr, returncode = await run_cmd(cmdline)
         output = stdout.decode("utf-8")
-        if process.returncode != 0:
+        if returncode != 0:
             # Even on non-zero exit, checkrestart may output useful data
             output = output + stderr.decode("utf-8")
     except FileNotFoundError:
-        exitnagios("CRITICAL", "No data, maybe " + CHECKRESTART_BIN + " missing?")
+        return None
 
     # Parse result: equivalent to grep Found | awk '{print $2}'
     result = None
@@ -77,17 +82,13 @@ async def check_restart() -> int:
                 result = int(parts[1])
                 break
 
-    # Make sure we have a result. Fail if connection or execution failed
-    if result is None:
-        exitnagios("CRITICAL", "No data, maybe " + CHECKRESTART_BIN + " missing?")
-
     return result
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     WARNING_DEFAULT = 1
     CRITICAL_DEFAULT = 4
     parser = argparse.ArgumentParser()
@@ -98,11 +99,14 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     result = await check_restart()
+
+    if result is None:
+        exitnagios("CRITICAL", "No data, maybe /usr/sbin/checkrestart missing?")
 
     # Threshold comparison and Nagios standard exit codes
     if result >= args.critical:
