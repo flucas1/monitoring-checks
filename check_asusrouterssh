@@ -159,6 +159,9 @@ async def main(forcedargs: list[str] | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = None
+    exit_message = None
+
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -173,66 +176,65 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
-        exitnagios(exit_status, exit_message)
     elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-        exitnagios(exit_status, exit_message)
 
-    if args.hostname is None or args.hostname == "":
-        exit_status = "CRITICAL"
-        exit_message = "please specify a target hostname"
-        exitnagios(exit_status, exit_message)
+    if exit_status is None:
+        if args.hostname is None or args.hostname == "":
+            exit_status = "CRITICAL"
+            exit_message = "please specify a target hostname"
 
-    if args.filecred == "":
-        exit_status = "CRITICAL"
-        exit_message = "filecred is not specified"
-        exitnagios(exit_status, exit_message)
-    elif args.mode not in ["uptime", "memory", "cpu"]:
-        exit_status = "CRITICAL"
-        exit_message = "mode must be uptime, memory, cpu"
-        exitnagios(exit_status, exit_message)
-    else:
+    if exit_status is None:
+        if args.filecred == "":
+            exit_status = "CRITICAL"
+            exit_message = "filecred is not specified"
+        elif args.mode not in ["uptime", "memory", "cpu"]:
+            exit_status = "CRITICAL"
+            exit_message = "mode must be uptime, memory, cpu"
+
+    if exit_status is None:
         async with aiofiles.open(args.filecred, mode="rb") as f:
             filecontents = await f.read()
         filecontentslines = filecontents.decode("utf-8").splitlines()
         username = filecontentslines[0]
         password = filecontentslines[1]
 
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
-    else:
-        timeoutstatus = "CRITICAL"
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
 
-    if args.warning != "":
-        warnparts = args.warning.split(":")
-        warn_low = int(warnparts[0])
-        warn_high = int(warnparts[1])
-    else:
-        warn_low = None
-        warn_high = None
+        if args.warning != "":
+            warnparts = args.warning.split(":")
+            warn_low = int(warnparts[0])
+            warn_high = int(warnparts[1])
+        else:
+            warn_low = None
+            warn_high = None
 
-    if args.critical != "":
-        critparts = args.critical.split(":")
-        crit_low = int(critparts[0])
-        crit_high = int(critparts[1])
-    else:
-        crit_low = None
-        crit_high = None
+        if args.critical != "":
+            critparts = args.critical.split(":")
+            crit_low = int(critparts[0])
+            crit_high = int(critparts[1])
+        else:
+            crit_low = None
+            crit_high = None
 
-    if args.mode == "uptime":
-        result = await douptimecall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
-    elif args.mode == "memory":
-        result = await domemorycall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
-    elif args.mode == "cpu":
-        result = await docpucall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
-    else:
-        result = ("CRITICAL", "unexpected case")
+        if args.mode == "uptime":
+            result = await douptimecall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
+        elif args.mode == "memory":
+            result = await domemorycall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
+        elif args.mode == "cpu":
+            result = await docpucall(protocol, args.hostname, username, password, warn_low, warn_high, crit_low, crit_high, timeoutvalue, timeoutstatus)
+        else:
+            result = ("CRITICAL", "unexpected case")
 
-    exit_status = result[0]
-    exit_message = result[1]
+        exit_status = result[0]
+        exit_message = result[1]
+
     exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------

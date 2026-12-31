@@ -63,7 +63,7 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     return exitcode, output, errors
 
 
-async def doconnectionscall(warning: str, critical: str) -> tuple[int, str, str]:
+async def doconnectionscall(warning: str, critical: str) -> tuple[str, str]:
     errors = 0
     cmdline = ["/usr/bin/ss", "-s"]
     exitcode, output, err_output = await run_cmd(cmdline)

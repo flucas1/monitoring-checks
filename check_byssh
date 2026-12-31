@@ -147,6 +147,9 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -159,31 +162,29 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         protocol = "-6"
         exclist = exclist + 1
     if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
-
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
-
-    if (args.remotecmdline == ""):
-        exitnagios("CRITICAL", "remote cmdline not defined")
-
-    if (args.login == ""):
-        exitnagios("CRITICAL", "login not defined")
-
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
+        exit_message = "no protocol selected"
     else:
-        timeoutstatus = "CRITICAL"
+        if (args.hostname == ""):
+            exit_message = "hostname not defined"
+        elif (args.remotecmdline == ""):
+            exit_message = "remote cmdline not defined"
+        elif (args.login == ""):
+            exit_message = "login not defined"
+        else:
+            parts = args.timeout.split(":")
+            timeoutvalue = int(parts[0])
+            if len(parts) > 1:
+                timeoutstatus = parts[1]
+            else:
+                timeoutstatus = "CRITICAL"
+            if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+                exit_status, exit_message = await dobysshcheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.remotecmdline, args.key, args.login, args.autoaccept)
+            else:
+                exit_message = "timeout status is not valid"
 
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exit_status, exit_message = await dobysshcheck(protocol, args.hostname, timeoutvalue, timeoutstatus, args.remotecmdline, args.key, args.login, args.autoaccept)
-        exitnagios(exit_status, exit_message)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

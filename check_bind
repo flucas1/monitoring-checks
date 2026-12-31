@@ -82,7 +82,7 @@ def parse_xml_data(xml_data: bytes) -> tuple:
         root = xml.etree.ElementTree.fromstring(xml_data)
     except Exception:
         errors = errors + 1
-        return (None, errors, "Stats collection failed")
+        return (None, errors)
 
     total_queries = ""
     for elem in root.findall(".//*[@name='QUERY']"):
@@ -111,11 +111,10 @@ def parse_xml_data(xml_data: bytes) -> tuple:
         "out_queries": out_queries,
         "rtt": rtt,
     }
-    return (result, errors, "")
+    return (result, errors)
 
 
 def calculate_slow_rate(rtt: dict, warning: float, critical: float) -> tuple:
-    errors = 0
     rtt_out = []
     mapping = [("10", "10"), ("100", "100"), ("500", "500"), ("800", "800"), ("1600", "1600"), ("1600+", "Over1600")]
 
@@ -150,7 +149,6 @@ def calculate_slow_rate(rtt: dict, warning: float, critical: float) -> tuple:
 
 
 def build_output(status: str, slow_rate: float, total_queries: str, queries: list, out_queries: list, rtt_out: list) -> str:
-    errors = 0
     output = ["Bind 9 Stats - Slow RTT Rate: " + str(round(slow_rate, 2)) + "% |"]
     if total_queries:
         output.append("total_queries=" + str(total_queries) + "c")
@@ -182,7 +180,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     exit_status = "OK"
     exit_message = ""
-    errors = 0
 
     protocol = None
     exclist = 0
@@ -198,18 +195,16 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if (exclist > 1):
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
-        errors = errors + 1
     elif (exclist < 1):
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-        errors = errors + 1
 
+    errors = 0
     if errors == 0:
         url = "http://" + str(args.hostaddress) + ":" + str(args.port) + "/xml/v3/server"
 
         TIMEOUT = 20
         (xml_data, fetch_errors, fetch_error) = await fetch_data(url, TIMEOUT, protocol)
-        errors = errors + fetch_errors
 
         if fetch_errors > 0:
             exit_status = "UNKNOWN"
@@ -217,14 +212,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         elif not xml_data:
             exit_status = "UNKNOWN"
             exit_message = "Stats collection failed"
-            errors = errors + 1
         else:
-            (parsed, parse_errors, parse_error) = parse_xml_data(xml_data)
-            errors = errors + parse_errors
+            (parsed, parse_errors) = parse_xml_data(xml_data)
 
             if parse_errors > 0:
                 exit_status = "UNKNOWN"
-                exit_message = parse_error
+                exit_message = "issue during parsing"
             else:
                 (status, slow_rate, rtt_out) = calculate_slow_rate(parsed["rtt"], args.warning, args.critical)
                 exit_status = status
