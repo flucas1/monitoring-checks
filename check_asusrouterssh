@@ -160,9 +160,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    exit_status = None
-    exit_message = None
-
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -174,27 +171,23 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if exclist > 1:
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
     elif exclist < 1:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
-
-    if exit_status is None:
-        if args.hostname is None or args.hostname == "":
-            exit_status = "CRITICAL"
-            exit_message = "please specify a target hostname"
-
-    if exit_status is None:
-        if args.filecred == "":
-            exit_status = "CRITICAL"
-            exit_message = "filecred is not specified"
-        elif args.mode not in ["uptime", "memory", "cpu"]:
-            exit_status = "CRITICAL"
-            exit_message = "mode must be uptime, memory, cpu"
-
-    if exit_status is None:
+    elif args.hostname is None or args.hostname == "":
+        exit_status = "CRITICAL"
+        exit_message = "please specify a target hostname"
+    elif args.filecred == "":
+        exit_status = "CRITICAL"
+        exit_message = "filecred is not specified"
+    elif args.mode not in ["uptime", "memory", "cpu"]:
+        exit_status = "CRITICAL"
+        exit_message = "mode must be uptime, memory, cpu"
+    else:
         async with aiofiles.open(args.filecred, mode="rb") as f:
             filecontents = await f.read()
         filecontentslines = filecontents.decode("utf-8").splitlines()
