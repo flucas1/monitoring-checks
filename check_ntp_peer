@@ -80,11 +80,9 @@ VN_RESERVED = 0x02
 
 # NTP mode
 MODE_MASK = 0x07
-MODE_CLIENT = 0x03
 MODE_CONTROLMSG = 0x06
 
 # Control message R, E, M bits and opcode
-REM_MASK = 0xE0
 REM_RESP = 0x80
 REM_ERROR = 0x40
 REM_MORE = 0x20
@@ -127,13 +125,7 @@ def parse_range_string(range_str: str) -> dict | None:
     if ":" not in s:
         try:
             end = float(s)
-            return {
-                "start": float("-inf"),
-                "end": end,
-                "start_infinity": True,
-                "end_infinity": False,
-                "alert_inside": alert_inside,
-            }
+            return {"start": float("-inf"), "end": end, "start_infinity": True, "end_infinity": False, "alert_inside": alert_inside}
         except ValueError:
             return None
 
@@ -168,13 +160,7 @@ def parse_range_string(range_str: str) -> dict | None:
     if not start_infinity and not end_infinity and start > end:
         return None
 
-    return {
-        "start": start,
-        "end": end,
-        "start_infinity": start_infinity,
-        "end_infinity": end_infinity,
-        "alert_inside": alert_inside,
-    }
+    return {"start": start, "end": end, "start_infinity": start_infinity, "end_infinity": end_infinity, "alert_inside": alert_inside}
 
 
 def check_range(value: float, rng: dict | None) -> bool:
@@ -242,16 +228,7 @@ def unpack_control_message(raw_bytes: bytes) -> dict | None:
     if count > MAX_CM_SIZE or len(raw_bytes) < 12 + count:
         return None
     data = raw_bytes[12 : 12 + count]
-    return {
-        "flags": flags,
-        "op": op,
-        "seq": seq,
-        "status": status,
-        "assoc": assoc,
-        "offset": offset,
-        "count": count,
-        "data": data,
-    }
+    return {"flags": flags, "op": op, "seq": seq, "status": status, "assoc": assoc, "offset": offset, "count": count, "data": data}
 
 
 def print_ntp_control_message(message: dict) -> None:
@@ -294,16 +271,7 @@ def setup_control_request(opcode: int, seq: int) -> dict:
     flags |= (VN_RESERVED << 3) & VN_MASK
     flags |= MODE_CONTROLMSG & MODE_MASK
     op = opcode & OP_MASK
-    return {
-        "flags": flags,
-        "op": op,
-        "seq": seq,
-        "status": 0,
-        "assoc": 0,
-        "offset": 0,
-        "count": 0,
-        "data": b"",
-    }
+    return {"flags": flags, "op": op, "seq": seq, "status": 0, "assoc": 0, "offset": 0, "count": 0, "data": b""}
 
 
 def np_extract_ntpvar(data: str, var_name: str) -> str | None:
@@ -352,16 +320,7 @@ def _recv_control_response(conn: socket.socket, expected_op: int, expected_seq: 
 
 
 def ntp_request(server_address: str, port: int, address_family: int, timeout: int, do_stratum: bool, do_jitter: bool) -> dict:
-    result = {
-        "state": STATE_OK,
-        "offset_result": STATE_UNKNOWN,
-        "offset": 0.0,
-        "jitter": -1.0,
-        "stratum": -1,
-        "num_truechimers": 0,
-        "syncsource_found": False,
-        "li_alarm": False,
-    }
+    result = {"state": STATE_OK, "offset_result": STATE_UNKNOWN, "offset": 0.0, "jitter": -1.0, "stratum": -1, "num_truechimers": 0, "syncsource_found": False, "li_alarm": False}
 
     conn = udp_connect(server_address, port, address_family, timeout)
 
@@ -488,8 +447,6 @@ def ntp_request(server_address: str, port: int, address_family: int, timeout: in
 
                 if parsed_jitter is None:
                     infomsg("error: unable to read server jitter/dispersion response.")
-                    if result["jitter"] == -1.0:
-                        result["jitter"] = -1.0
                 else:
                     result["jitter"] = parsed_jitter
                     infomsg(str(result["jitter"]))
@@ -505,8 +462,6 @@ def ntp_request(server_address: str, port: int, address_family: int, timeout: in
 
                 if parsed_stratum is None:
                     infomsg("error: unable to read server stratum response.")
-                    if result["stratum"] == -1:
-                        result["stratum"] = -1
                 else:
                     result["stratum"] = parsed_stratum
                     infomsg(str(result["stratum"]))
@@ -517,7 +472,7 @@ def ntp_request(server_address: str, port: int, address_family: int, timeout: in
     return result
 
 
-def evaluate_optional_subchecks(ntp_res: dict, do_truechimers: bool, truechimers_warn: dict | None, truechimers_crit: dict | None, do_stratum: bool, stratum_warn: dict | None, stratum_crit: dict | None, do_jitter: bool, jitter_warn: dict | None, jitter_crit: dict | None) -> tuple[int, list[str], list[str]]:
+def evaluate_optional_subchecks(ntp_res: dict, *, do_truechimers: bool, truechimers_warn: dict | None, truechimers_crit: dict | None, do_stratum: bool, stratum_warn: dict | None, stratum_crit: dict | None, do_jitter: bool, jitter_warn: dict | None, jitter_crit: dict | None) -> tuple[int, list[str], list[str]]:
     state = STATE_OK
     messages = []
     perfdata = []
@@ -556,7 +511,7 @@ def format_nagios_output(overall_state: int, messages: list[str], perfdata: list
     return summary
 
 
-def evaluate_ntp_result(ntp_res: dict, quiet: bool, offset_warn: dict | None, offset_crit: dict | None, do_truechimers: bool, truechimers_warn: dict | None, truechimers_crit: dict | None, do_stratum: bool, stratum_warn: dict | None, stratum_crit: dict | None, do_jitter: bool, jitter_warn: dict | None, jitter_crit: dict | None) -> tuple[int, str]:
+def evaluate_ntp_result(ntp_res: dict, *, quiet: bool, offset_warn: dict | None, offset_crit: dict | None, do_truechimers: bool, truechimers_warn: dict | None, truechimers_crit: dict | None, do_stratum: bool, stratum_warn: dict | None, stratum_crit: dict | None, do_jitter: bool, jitter_warn: dict | None, jitter_crit: dict | None) -> tuple[int, str]:
     overall_state = STATE_OK
     messages = []
     perfdata = []
@@ -568,7 +523,7 @@ def evaluate_ntp_result(ntp_res: dict, quiet: bool, offset_warn: dict | None, of
     if offset_perf is not None:
         perfdata.append(offset_perf)
 
-    opt_state, opt_messages, opt_perfdata = evaluate_optional_subchecks(ntp_res, do_truechimers, truechimers_warn, truechimers_crit, do_stratum, stratum_warn, stratum_crit, do_jitter, jitter_warn, jitter_crit)
+    opt_state, opt_messages, opt_perfdata = evaluate_optional_subchecks(ntp_res, do_truechimers=do_truechimers, truechimers_warn=truechimers_warn, truechimers_crit=truechimers_crit, do_stratum=do_stratum, stratum_warn=stratum_warn, stratum_crit=stratum_crit, do_jitter=do_jitter, jitter_warn=jitter_warn, jitter_crit=jitter_crit)
     overall_state = max(overall_state, opt_state)
     messages.extend(opt_messages)
     perfdata.extend(opt_perfdata)
@@ -598,6 +553,8 @@ def _parse_threshold_pair(warn_raw: str | None, crit_raw: str | None, label: str
 
 
 def resolve_address_family(use_ipv4: bool, use_ipv6: bool) -> int:
+    if use_ipv4 and use_ipv6:
+        exitnagios("UNKNOWN", "Cannot specify both -4/--use-ipv4 and -6/--use-ipv6")
     if use_ipv4:
         return socket.AF_INET
     if use_ipv6:
@@ -623,8 +580,9 @@ def evaluate_offset_subcheck(ntp_res: dict, quiet: bool, offset_warn: dict | Non
 
 def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("-4", "--use-ipv4", action="store_true")
-    parser.add_argument("-6", "--use-ipv6", action="store_true")
+    ip_group = parser.add_mutually_exclusive_group()
+    ip_group.add_argument("-4", "--use-ipv4", action="store_true")
+    ip_group.add_argument("-6", "--use-ipv6", action="store_true")
     parser.add_argument("-q", "--quiet", action="store_true")
     parser.add_argument("-w", "--warning", dest="warning")
     parser.add_argument("-c", "--critical", dest="critical")
@@ -667,7 +625,7 @@ async def main(forcedargs: list | None = None) -> None:
     do_truechimers = args.twarn is not None or args.tcrit is not None
 
     ntp_res = await asyncio.to_thread(ntp_request, args.hostname, args.port, address_family, args.timeout, do_stratum, do_jitter)
-    overall_state, output = evaluate_ntp_result(ntp_res, args.quiet, offset_warn, offset_crit, do_truechimers, truechimers_warn, truechimers_crit, do_stratum, stratum_warn, stratum_crit, do_jitter, jitter_warn, jitter_crit)
+    overall_state, output = evaluate_ntp_result(ntp_res, quiet=args.quiet, offset_warn=offset_warn, offset_crit=offset_crit, do_truechimers=do_truechimers, truechimers_warn=truechimers_warn, truechimers_crit=truechimers_crit, do_stratum=do_stratum, stratum_warn=stratum_warn, stratum_crit=stratum_crit, do_jitter=do_jitter, jitter_warn=jitter_warn, jitter_crit=jitter_crit)
     exitnagios(STATE_NAMES[overall_state], output)
 
 
