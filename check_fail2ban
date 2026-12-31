@@ -6,6 +6,7 @@ import sys
 import ipaddress
 import pygeoip
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -41,9 +42,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -143,7 +144,7 @@ async def get_city_country(ip_address: str) -> tuple:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-j", "--jail", dest="jail", help="Specify a specific jail to check.")
     parser.add_argument("-w", "--warning", dest="warning", default="1", help="Warning threshold for banned IPs.")
@@ -153,7 +154,7 @@ def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -161,43 +162,51 @@ async def main(forcedargs: list | None = None) -> None:
     warning = int(args.warning)
     critical = int(args.critical)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     valid_status = await check_fail2ban_status(5, 3)
     if not valid_status:
-        exitnagios("CRITICAL", "Fail2Ban server not responding. Check if it is running and accessible.")
-
-    jails = None
-    if jail:
-        jails = [jail]
+        exit_status = "CRITICAL"
+        exit_message = "Fail2Ban server not responding. Check if it is running and accessible."
     else:
-        jails = await get_jail_list()
+        jails = None
+        if jail:
+            jails = [jail]
+        else:
+            jails = await get_jail_list()
 
-    error_count = 0
-    if jails is None:
-        exitnagios("CRITICAL", "Unable to retrieve the jail list.")
-    else:
-        dict_banned = {}
-        for jail_name in jails:
-            banned_ips = await get_banned_ips(jail_name)
-            if banned_ips is not None:
-                infomsg("Jail " + jail_name + " has " + str(len(banned_ips)) + " banned IP(s): " + ", ".join(banned_ips))
-                for banned_ip in banned_ips:
-                    if banned_ip not in dict_banned.keys():
-                        country, city = await get_city_country(banned_ip)
-                        dict_banned[banned_ip] = [city, country]
+        if jails is None:
+            exit_status = "CRITICAL"
+            exit_message = "Unable to retrieve the jail list."
+        else:
+            error_count = 0
+            dict_banned = {}
+            for jail_name in jails:
+                banned_ips = await get_banned_ips(jail_name)
+                if banned_ips is not None:
+                    infomsg("Jail " + jail_name + " has " + str(len(banned_ips)) + " banned IP(s): " + ", ".join(banned_ips))
+                    for banned_ip in banned_ips:
+                        if banned_ip not in dict_banned.keys():
+                            country, city = await get_city_country(banned_ip)
+                            dict_banned[banned_ip] = [city, country]
+                else:
+                    error_count += 1
+
+            if error_count == 0:
+                countjails = len(jails)
+                countbanned = len(dict_banned)
+                exit_status = "OK"
+                if countbanned >= critical:
+                    exit_status = "CRITICAL"
+                elif countbanned >= warning:
+                    exit_status = "WARNING"
+                exit_message = str(countjails) + " detected jails with " + str(countbanned) + " banned IPs: " + str(dict_banned) + " | banned=" + str(countbanned) + " jails=" + str(countjails)
             else:
-                error_count += 1
+                exit_status = "CRITICAL"
+                exit_message = "some calls failed | banned=-1 jails=-1"
 
-    if error_count == 0:
-        countjails = len(jails)
-        countbanned = len(dict_banned)
-        state = "OK"
-        if countbanned >= critical:
-            state = "CRITICAL"
-        elif countbanned >= warning:
-            state = "WARNING"
-        exitnagios(state, str(countjails) + " detected jails with " + str(countbanned) + " banned IPs: " + str(dict_banned) + " | banned=" + str(countbanned) + " jails=" + str(countjails))
-    else:
-        exitnagios("CRITICAL", "some calls failed | banned=-1 jails=-1")
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
