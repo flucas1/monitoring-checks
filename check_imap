@@ -11,6 +11,7 @@ import asyncio
 import traceback
 import dateutil.parser
 import time
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -73,7 +74,7 @@ def forced_ipv4_gai_family(*args: tuple, **kwargs: dict) -> list:
 # -------------------------------------------------------------------------------
 
 
-async def doimapcheck(protocol: str, hostname: str, port: int, dossl: bool, warning: float, critical: float, timeoutvalue: int, timeoutstatus: str, certificatedays: str) -> None:
+async def doimapcheck(protocol: str, hostname: str, port: int, dossl: bool, warning: float, critical: float, timeoutvalue: int, timeoutstatus: str, certificatedays: str) -> tuple:
     if protocol == "-4":
         socket.getaddrinfo = forced_ipv4_gai_family
     elif protocol == "-6":
@@ -95,8 +96,8 @@ async def doimapcheck(protocol: str, hostname: str, port: int, dossl: bool, warn
 
         if imapconnection is not None:
             certexpirationparsed = None
+            certexpirationraw = None
             if dossl:
-                certexpirationraw = None
                 try:
                     # In asyncio, we retrieve the peer certificate via the underlying transport
                     cert_data = imapconnection.protocol.transport.get_extra_info("peercert")
@@ -114,16 +115,16 @@ async def doimapcheck(protocol: str, hostname: str, port: int, dossl: bool, warn
             daysremaining = -1
             if dossl and certificatedays != "":
                 if certexpirationparsed is None:
-                    exitnagios("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
+                    return ("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
                 else:
                     today = datetime.datetime.now(datetime.timezone.utc)
                     timeremaining = certexpirationparsed.timestamp() - today.timestamp()
                     daysremaining = int(timeremaining / 86400)
 
             if duration >= critical:
-                exitnagios("CRITICAL", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+                return ("CRITICAL", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
             elif duration >= warning:
-                exitnagios("WARNING", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+                return ("WARNING", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
             else:
                 certificatedaysparts = certificatedays.split(",")
                 criticaldays = int(certificatedaysparts[0])
@@ -133,23 +134,24 @@ async def doimapcheck(protocol: str, hostname: str, port: int, dossl: bool, warn
                     warningdays = -1
 
                 if daysremaining >= 0 and daysremaining < criticaldays:
-                    exitnagios("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+                    return ("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
                 elif daysremaining >= 0 and daysremaining < warningdays:
-                    exitnagios("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+                    return ("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
                 else:
-                    exitnagios("OK", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+                    return ("OK", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
     except socket.error:
-        exitnagios(timeoutstatus, "socket error | time=-1 validity=-1")
+        return (timeoutstatus, "socket error | time=-1 validity=-1")
     except Exception as e:
-        exitnagios("CRITICAL", "exception: " + str(e) + " | time=-1 validity=-1")
-    exitnagios("CRITICAL", "unexpected error | time=-1 validity=-1")
+        return ("CRITICAL", "exception: " + str(e) + " | time=-1 validity=-1")
+    finally:
+        socket.getaddrinfo = original_getaddrinfo
 
-    socket.getaddrinfo = original_getaddrinfo
+    return ("CRITICAL", "unexpected error | time=-1 validity=-1")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -166,7 +168,7 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -193,7 +195,8 @@ async def main(forcedargs: list = None) -> None:
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        await doimapcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays)
+        exit_status, exit_message = await doimapcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays)
+        exitnagios(exit_status, exit_message)
     else:
         exitnagios("CRITICAL", "timeout status is not valid")
 

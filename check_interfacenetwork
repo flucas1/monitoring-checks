@@ -6,6 +6,7 @@ import sys
 import netifaces
 import ipaddress
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -49,7 +50,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dointerfacenetworkcheck(interface: str, segment: str, address: str, existence: bool, notexists: bool) -> None:
+async def dointerfacenetworkcheck(interface: str, segment: str, address: str, existence: bool, notexists: bool) -> tuple[str, str]:
     interfaces = netifaces.interfaces()
 
     found_addrs = []
@@ -71,14 +72,14 @@ async def dointerfacenetworkcheck(interface: str, segment: str, address: str, ex
 
     if notexists:
         if found_interface:
-            exitnagios("WARNING", "interface " + interface + " exists, but it should not exist")
+            return ("WARNING", "interface " + interface + " exists, but it should not exist")
         else:
-            exitnagios("OK", "interface " + interface + " does not exist")
+            return ("OK", "interface " + interface + " does not exist")
     elif segment == "" and address == "":
         if found_interface and existence:
-            exitnagios("OK", "interface " + interface + " exists")
+            return ("OK", "interface " + interface + " exists")
         else:
-            exitnagios("CRITICAL", "no IP for interface " + interface)
+            return ("CRITICAL", "no IP for interface " + interface)
     else:
         errors_segment = []
         if segment != "":
@@ -133,16 +134,16 @@ async def dointerfacenetworkcheck(interface: str, segment: str, address: str, ex
                     break
 
         if len(errors_segment) == 0 and len(errors_address) == 0:
-            exitnagios("OK", "found a match - segment: " + segment + " - address: " + address)
+            return ("OK", "found a match - segment: " + segment + " - address: " + address)
         else:
-            exitnagios("CRITICAL", "could not find a match - segment failing: " + str(errors_segment) + " - address failing: " + str(errors_address) + " - current: " + str(found_addrs))
+            return ("CRITICAL", "could not find a match - segment failing: " + str(errors_segment) + " - address failing: " + str(errors_address) + " - current: " + str(found_addrs))
 
-    exitnagios("CRITICAL", "unexpected case")
+    return ("CRITICAL", "unexpected case")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-I", "--interface", dest="interface", default="", help="interface to check")
     parser.add_argument("-s", "--segment", dest="segment", default="", help="expected network segment")
@@ -154,14 +155,20 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
-    if (args.interface == ""):
-        exitnagios("CRITICAL", "interface not defined")
+    exit_status = "UNKNOWN"
+    exit_message = ""
 
-    await dointerfacenetworkcheck(args.interface, args.segment, args.address, args.existence, args.notexists)
+    if (args.interface == ""):
+        exit_status = "CRITICAL"
+        exit_message = "interface not defined"
+    else:
+        exit_status, exit_message = await dointerfacenetworkcheck(args.interface, args.segment, args.address, args.existence, args.notexists)
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
