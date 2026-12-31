@@ -99,6 +99,58 @@ def translate_state(value: str) -> int | None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    return process
+
+
+async def execute_command(cmdline: list[str], timeout_interval: int) -> tuple[int, list[str], list[str]]:
+    errors = 0
+    process = await run_cmd(cmdline)
+    try:
+        stdout_data, stderr_data = await asyncio.wait_for(
+            process.communicate(), timeout=timeout_interval
+        )
+    except asyncio.TimeoutError:
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await process.wait()
+        raise
+    result = process.returncode
+    if result is None:
+        errors = 1
+    stdout_lines = stdout_data.decode(errors="replace").splitlines()
+    stderr_lines = stderr_data.decode(errors="replace").splitlines()
+    if errors > 0:
+        raise OSError("Process did not return a valid exit code")
+    return result, stdout_lines, stderr_lines
+
+
+def transform_output(stdout_lines: list[str], result: int, state_map: dict[int, int], subst_text: bool) -> list[str]:
+    errors = 0
+    output_lines = []
+    for line in stdout_lines:
+        if subst_text and 0 <= result <= 4 and result != state_map[result]:
+            old_text = STATE_TEXT[result]
+            new_text = STATE_TEXT[state_map[result]]
+            line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
+        infomsg(line)
+        output_lines.append(line)
+    if errors > 0:
+        raise OSError("Failed to transform output")
+    return output_lines
+
+
+# -------------------------------------------------------------------------------
+
+
 def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=str)
@@ -176,26 +228,9 @@ async def main(forcedargs: list[str] | None = None) -> None:
 
     cmdline = args.command
 
-    process = None
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout_data, stderr_data = await asyncio.wait_for(
-            process.communicate(), timeout=timeout_interval
-        )
-        result = process.returncode
-        stdout_lines = stdout_data.decode(errors="replace").splitlines()
-        stderr_lines = stderr_data.decode(errors="replace").splitlines()
+        result, stdout_lines, stderr_lines = await execute_command(cmdline, timeout_interval)
     except asyncio.TimeoutError:
-        if process is not None and process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
         timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
         exitnagios(timeout_prefix, timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n")
     except OSError as exc:
@@ -209,15 +244,7 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if not stdout_lines:
         exitnagios(STATE_TEXT.get(max_state_alt(result, STATE_UNKNOWN), "UNKNOWN"), "No data returned from command\n")
 
-    output_lines = []
-    for line in stdout_lines:
-        if subst_text and 0 <= result <= 4 and result != state_map[result]:
-            old_text = STATE_TEXT[result]
-            new_text = STATE_TEXT[state_map[result]]
-            line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
-        infomsg(line)
-        output_lines.append(line)
-
+    output_lines = transform_output(stdout_lines, result, state_map, subst_text)
     final_output = "\n".join(output_lines)
 
     if 0 <= result <= 4:

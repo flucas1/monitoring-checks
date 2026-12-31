@@ -52,7 +52,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def check_ping_answer(hostname: str, protocol: str, packets: str, timeoutseconds: str) -> bool:
+async def check_ping_answer(hostname: str, protocol: str, packets: int, timeoutseconds: int) -> bool:
     family = socket.AF_UNSPEC
     if protocol == "-4":
         family = socket.AF_INET
@@ -62,7 +62,7 @@ async def check_ping_answer(hostname: str, protocol: str, packets: str, timeouts
     start = time.monotonic()
     while True:
         try:
-            host = await icmplib.async_ping(hostname, count=int(packets), timeout=1, interval=0.2, family=family, privileged=False)
+            host = await icmplib.async_ping(hostname, count=packets, timeout=1, interval=0.2, family=family, privileged=False)
             if host.is_alive:
                 return True
             elif time.monotonic() - start > timeoutseconds:

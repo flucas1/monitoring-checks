@@ -51,6 +51,19 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return exitcode, output, errors
+
+
 def processservice(port: int, status: str, service: str, expectedservice: str, exitstatus: str) -> None:
     if expectedservice == "":
         exitnagios(exitstatus, "Port is " + status + " and found service " + service + " listening on port " + str(port) + " - no expected service specified | valid=0.5")
@@ -107,15 +120,7 @@ async def donmapcall(protocol: str, mode: str, hostname: str, port: int, expecte
         cmdline = cmdline + ["-S", str(sourceip)]
     infomsg(" ".join(cmdline))
 
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    exitcode, output, errors = await run_cmd(cmdline)
 
     if exitcode >= 2:
         exitnagios("CRITICAL", "nmap returned error code " + str(exitcode) + ": " + errors + " | valid=-1")

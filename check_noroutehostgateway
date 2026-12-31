@@ -49,6 +49,19 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errtext = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return (exitcode, output, errtext)
+
+
 def checkifaddress(test: str) -> bool:
     converted = None
     try:
@@ -59,27 +72,26 @@ def checkifaddress(test: str) -> bool:
 
 
 async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> tuple[int, list[str]]:
+    errors = 0
+    errormsgs = []
+
     cmdline = ["/usr/bin/ip", protocol, "route"]
     infomsg(str(cmdline))
 
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errtext = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    result = await run_cmd(cmdline)
+    exitcode = result[0]
+    output = result[1]
+    errtext = result[2]
 
     if exitcode != 0:
-        return [protocol + ": cannot read routes table"]
+        errors = errors + 1
+        errormsgs.append(protocol + ": cannot read routes table")
+        return (errors, errormsgs)
 
     exclusion = []
     for item in whitelist.lower().split(","):
         exclusion.append(item.split("/"))
 
-    errormsgs = []
     for line in output.strip().splitlines():
         if line.startswith(" ") is False:
             parts = line.split()
@@ -102,9 +114,10 @@ async def donoroutehostgatewaycall(protocol: str, whitelist: str) -> tuple[int, 
                                 else:
                                     exception = True
                         if exception is False:
+                            errors = errors + 1
                             errormsgs.append(protocol + ": found UGH route " + parts[0] + "/" + parts[2] + "/" + parts[4])
 
-    return errormsgs
+    return (errors, errormsgs)
 
 
 # -------------------------------------------------------------------------------
