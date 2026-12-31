@@ -4,28 +4,29 @@
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,17 +40,15 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
 
 
-async def getroles():
-    cmdline = ["/usr/bin/samba-tool", "fsmo", "show"]
-    infomsg(" ".join(cmdline))
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -59,16 +58,23 @@ async def getroles():
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return (exitcode, output, errors)
+
+
+async def getroles() -> typing.Optional[list[str]]:
+    cmdline = ["/usr/bin/samba-tool", "fsmo", "show"]
+    infomsg(" ".join(cmdline))
+    exitcode, output, errors = await run_cmd(cmdline)
     if exitcode != 0:
         infomsg(output)
         infomsg(errors)
-        return []
+        return None
     else:
         rows = output.split("\n")
         return rows
 
 
-def extractmaster(role, lines):
+def extractmaster(role: str, lines: list[str]) -> str:
     for line in lines:
         if line.startswith(role):
             parts = line.split(":", 1)
@@ -84,7 +90,7 @@ def extractmaster(role, lines):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--master", dest="master", default="", help="expected Master for all roles")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -92,33 +98,45 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     if (args.master == ""):
-        exitnagios("CRITICAL", "expected master was not defined!")
-
-    roles = await getroles()
-    SchemaMasterRole = extractmaster("SchemaMasterRole", roles)
-    InfrastructureMasterRole = extractmaster("InfrastructureMasterRole", roles)
-    RidAllocationMasterRole = extractmaster("RidAllocationMasterRole", roles)
-    PdcEmulationMasterRole = extractmaster("PdcEmulationMasterRole", roles)
-    DomainNamingMasterRole = extractmaster("DomainNamingMasterRole", roles)
-    DomainDnsZonesMasterRole = extractmaster("DomainDnsZonesMasterRole", roles)
-    ForestDnsZonesMasterRole = extractmaster("ForestDnsZonesMasterRole", roles)
-
-    if ((SchemaMasterRole == args.master) and
-        (InfrastructureMasterRole == args.master) and
-        (RidAllocationMasterRole == args.master) and
-        (PdcEmulationMasterRole == args.master) and
-        (DomainNamingMasterRole == args.master) and
-        (DomainDnsZonesMasterRole == args.master) and
-            (ForestDnsZonesMasterRole == args.master)):
-        exitnagios("OK", "All FSMO roles are " + args.master)
+        exit_status = "CRITICAL"
+        exit_message = "expected master was not defined!"
     else:
-        exitnagios("CRITICAL", "not all FSMO roles match " + args.master + " -- " + " -- ".join(roles))
+        roles = await getroles()
+        if roles is None:
+            exit_status = "CRITICAL"
+            exit_message = "failed to retrieve FSMO roles"
+        else:
+            SchemaMasterRole = extractmaster("SchemaMasterRole", roles)
+            InfrastructureMasterRole = extractmaster("InfrastructureMasterRole", roles)
+            RidAllocationMasterRole = extractmaster("RidAllocationMasterRole", roles)
+            PdcEmulationMasterRole = extractmaster("PdcEmulationMasterRole", roles)
+            DomainNamingMasterRole = extractmaster("DomainNamingMasterRole", roles)
+            DomainDnsZonesMasterRole = extractmaster("DomainDnsZonesMasterRole", roles)
+            ForestDnsZonesMasterRole = extractmaster("ForestDnsZonesMasterRole", roles)
+
+            if ((SchemaMasterRole == args.master) and
+                (InfrastructureMasterRole == args.master) and
+                (RidAllocationMasterRole == args.master) and
+                (PdcEmulationMasterRole == args.master) and
+                (DomainNamingMasterRole == args.master) and
+                (DomainDnsZonesMasterRole == args.master) and
+                (ForestDnsZonesMasterRole == args.master)):
+                exit_status = "OK"
+                exit_message = "All FSMO roles are " + args.master
+            else:
+                exit_status = "CRITICAL"
+                exit_message = "not all FSMO roles match " + args.master + " -- " + " -- ".join(roles)
+
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
