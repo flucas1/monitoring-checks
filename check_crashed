@@ -103,9 +103,7 @@ async def dolastloginscall(warning: int, critical: int) -> tuple[str, str]:
     retries = 10
     cleared = []
     while counter < retries:
-        result = await get_wtmp_entries()
-        cleared = result[0]
-        suberrors = result[1]
+        cleared, suberrors = await get_wtmp_entries()
         if suberrors > 0:
             errors = errors + suberrors
         if len(cleared) > 0:
@@ -183,9 +181,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     warning = int(args.warning)
     critical = int(args.critical)
-    result = await dolastloginscall(warning, critical)
-    exit_status = result[0]
-    exit_message = result[1]
+    exit_status, exit_message = await dolastloginscall(warning, critical)
     exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
