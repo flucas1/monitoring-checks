@@ -28,7 +28,9 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 
 ## Subprocesses & `run_cmd`
 - **Execution**: Use `asyncio.create_subprocess_exec` or `asyncio.create_subprocess_shell`. They should be in a wrapper function called `run_cmd`.
-- **Pattern**: Use a `run_cmd` pattern that takes a `cmdline: list[str]` argument and unpacks it: `asyncio.create_subprocess_exec(*cmdline, ...)`.
+- **Pattern**:
+  - Use a `run_cmd` pattern that takes a `cmdline: list[str]` argument and unpacks it: `asyncio.create_subprocess_exec(*cmdline, ...)`.
+  - The return of `run_cmd` is a tuple of `(int, str, str)`
 - **Variable Naming**:
   - Define the command and arguments in a variable named `cmdline`.
   - Assign the resulting process to a variable named `process`.
