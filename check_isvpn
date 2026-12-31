@@ -6,6 +6,7 @@ import socket
 import argparse
 import asyncio
 import time
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -47,9 +48,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
@@ -101,7 +102,7 @@ async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doisvpncall(protocol: str, expected: bool, severity: str, proxy: str) -> None:
+async def doisvpncall(protocol: str, expected: bool, severity: str, proxy: str) -> tuple[str, str]:
     try:
         driver = await generatedriver(proxy)
 
@@ -119,32 +120,32 @@ async def doisvpncall(protocol: str, expected: bool, severity: str, proxy: str) 
 
         element = driver.find_element(selenium.webdriver.common.by.By.ID, "type")
         if element is None:
-            exitnagios("CRITICAL", "no result from page")
+            return ("CRITICAL", "no result from page")
 
         value = element.text.strip()
         if value in ["It seems that this address is not a VPN", "Good IP (residential or business)"]:
             if expected:
-                exitnagios(severity, "this is not a VPN, but it was expected to be")
+                return (severity, "this is not a VPN, but it was expected to be")
             else:
-                exitnagios("OK", "this is not a VPN")
+                return ("OK", "this is not a VPN")
         elif value in ["It seems that this address is a VPN", "Hosting, proxy or bad IP"]:
             if expected:
-                exitnagios("OK", "this is a VPN as expected")
+                return ("OK", "this is a VPN as expected")
             else:
-                exitnagios(severity, "this is unexpectedly a VPN")
+                return (severity, "this is unexpectedly a VPN")
         else:
-            exitnagios("CRITICAL", "cannot interpret output - " + value)
+            return ("CRITICAL", "cannot interpret output - " + value)
     except Exception as e:
         exceptionmsg = str(e)
         if (exceptionmsg.find("net::ERR_CONNECTION_REFUSED") > -1) or (exceptionmsg.find("net::ERR_SOCKS_CONNECTION_FAILED") > -1) or (exceptionmsg.find("net::ERR_ADDRESS_UNREACHABLE") > -1):
-            exitnagios("WARNING", "no connection")
+            return ("WARNING", "no connection")
         else:
-            exitnagios("CRITICAL", "unexpected error during the check - " + exceptionmsg)
+            return ("CRITICAL", "unexpected error during the check - " + exceptionmsg)
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--ipv4", action="store_true", dest="ipv4", default=False, help="use ipv4 (exclusive with ipv6)")
     parser.add_argument("-6", "--ipv6", action="store_true", dest="ipv6", default=False, help="use ipv6 (exclusive with ipv4)")
@@ -157,7 +158,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -186,7 +187,8 @@ async def main(forcedargs: list[str] | None = None) -> None:
     if args.severity not in ["CRITICAL", "WARNING"]:
         exitnagios("CRITICAL", "the severity \"" + args.severity + "\" is not valid")
 
-    await doisvpncall(protocol, expected, args.severity, proxy)
+    exit_status, exit_message = await doisvpncall(protocol, expected, args.severity, proxy)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
