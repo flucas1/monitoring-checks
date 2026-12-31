@@ -56,7 +56,6 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 
 
 SPOOL_DATA_DIR = "/var/log/nagios"
-DEBUG = False
 NOW_DATE = datetime.datetime.now().strftime("%Y-%m-%d-%H:%M")
 LOG_FILE = SPOOL_DATA_DIR + "/check_snort." + datetime.datetime.now().strftime("%a") + ".log"
 HOSTNAME = socket.gethostname()
@@ -329,29 +328,32 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         SPOOL_DATA_DIR = args.spool_data_dir
         LOG_FILE = SPOOL_DATA_DIR + "/check_snort." + datetime.datetime.now().strftime("%a") + ".log"
 
+    perf_data = ""
+    state_to_save = None
+
     if not os.path.isdir(SPOOL_DATA_DIR):
         infomsg("\n> error no output_dir given/created; run\n> $ mkdir -p " + SPOOL_DATA_DIR + " && chown nagios:nagios " + SPOOL_DATA_DIR + "\n> to create that dir\n")
         exit_status = "UNKNOWN"
         exit_message = "[" + str(MODUS) + "] SPOOL_DATA_DIR not found -> " + SPOOL_DATA_DIR
-        exitnagios(exit_status, exit_message)
-
-    if MODUS == "host":
+    elif MODUS == "host":
         status, exit_text, perf_data, state_to_save = await check_host()
+        exit_status = status
+        exit_message = "[" + str(MODUS) + "] " + exit_text
     elif MODUS == "alerts":
         status, exit_text, perf_data, state_to_save = await check_alerts()
+        exit_status = status
+        exit_message = "[" + str(MODUS) + "] " + exit_text
     else:
         exit_status = "UNKNOWN"
         exit_message = "no modus selected (use -m switch)"
-        exitnagios(exit_status, exit_message)
 
     if state_to_save:
-        await write_latest_values(state_to_save["file"], status, state_to_save["last"], state_to_save["avg"])
+        await write_latest_values(state_to_save["file"], exit_status, state_to_save["last"], state_to_save["avg"])
 
-    infomsg(NOW_DATE + " :: " + status + "  :: " + exit_text + "  :perfdata: " + perf_data)
+    infomsg(NOW_DATE + " :: " + exit_status + "  :: " + exit_message + "  :perfdata: " + perf_data)
 
     perf_str = " | " + perf_data if perf_data else ""
-    exit_status = status
-    exit_message = "[" + str(MODUS) + "] " + exit_text + perf_str
+    exit_message = exit_message + perf_str
     exitnagios(exit_status, exit_message)
 
 

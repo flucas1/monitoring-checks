@@ -56,7 +56,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str], timeout: int = 0) -> asyncio.subprocess.Process:
+async def run_cmd(cmdline: list[str], timeout: int = 0) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -64,9 +64,9 @@ async def run_cmd(cmdline: list[str], timeout: int = 0) -> asyncio.subprocess.Pr
     )
     try:
         if timeout > 0:
-            await asyncio.wait_for(process.communicate(), timeout=timeout)
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
         else:
-            await process.communicate()
+            stdout, stderr = await process.communicate()
     except asyncio.TimeoutError:
         try:
             process.kill()
@@ -74,7 +74,7 @@ async def run_cmd(cmdline: list[str], timeout: int = 0) -> asyncio.subprocess.Pr
             pass
         await process.wait()
         raise
-    return process
+    return (process.returncode, stdout.decode(), stderr.decode())
 
 
 async def make_mtab() -> str:
@@ -84,10 +84,10 @@ async def make_mtab() -> str:
     content = ""
     try:
         cmdline = ["/usr/bin/mount"]
-        process = await run_cmd(cmdline)
-        if process.returncode != 0:
-            raise Exception("mount command failed with returncode " + str(process.returncode))
-        mount_output = process.stdout.decode().strip().splitlines()
+        exitcode, stdout, stderr = await run_cmd(cmdline)
+        if exitcode != 0:
+            raise Exception("mount command failed with returncode " + str(exitcode))
+        mount_output = stdout.strip().splitlines()
         for line in mount_output:
             parts = line.replace(" on ", " ").replace(" (", " ").replace(",", " ").split()
             if len(parts) >= 3:
@@ -107,9 +107,9 @@ async def run_df(mp: str, timeout: int, dfargs: str) -> None:
         if dfargs:
             cmdline += dfargs.split()
         cmdline.append(mp)
-        process = await run_cmd(cmdline, timeout)
-        if process.returncode != 0:
-            raise Exception("df returned " + str(process.returncode))
+        exitcode, stdout, stderr = await run_cmd(cmdline, timeout)
+        if exitcode != 0:
+            raise Exception("df returned " + str(exitcode))
     except asyncio.TimeoutError:
         raise Exception("df timeout")
 
@@ -167,8 +167,8 @@ async def check_mountpoint(mp: str, args: argparse.Namespace, fstab_lines: list,
 
         try:
             cmdline = ["/usr/bin/touch", touchfile]
-            process = await run_cmd(cmdline, args.timeout)
-            if process.returncode != 0:
+            exitcode, stdout, stderr = await run_cmd(cmdline, args.timeout)
+            if exitcode != 0:
                 infomsg("error: " + touchfile + " is not writable.")
                 err_mesg.append("Could not write in " + mp + ".")
             elif not os.path.isfile(touchfile):

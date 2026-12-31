@@ -382,7 +382,7 @@ def get_self_identity(args: argparse.Namespace) -> tuple[int, int, int, int]:
     return mypid, myppid, mydev, myino
 
 
-async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, bytes, bytes]:
+async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(*cmdline, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         if timeout is not None:
@@ -397,7 +397,7 @@ async def run_cmd(cmdline: list[str], timeout: int | None = None) -> tuple[int, 
                 pass
             await process.wait()
         raise
-    return process.returncode, stdout_data, stderr_data
+    return process.returncode, stdout_data.decode(errors="replace"), stderr_data.decode(errors="replace")
 
 
 async def read_process_lines(args: argparse.Namespace) -> tuple[list[str] | None, str | None, str | None]:
@@ -415,11 +415,11 @@ async def read_process_lines(args: argparse.Namespace) -> tuple[list[str] | None
         if returncode != 0:
             return (None, STATE_UNKNOWN, "PROCS UNKNOWN: ps command failed with return code " + str(returncode))
         if stderr_data:
-            err_lines = stderr_data.decode(errors="replace").splitlines()
+            err_lines = stderr_data.splitlines()
             first_err = err_lines[0] if err_lines else ""
             infomsg("System call sent warnings to stderr: " + first_err)
             return (None, STATE_WARNING, "PROCS WARNING: " + first_err)
-        return (stdout_data.decode(errors="replace").splitlines(), None, None)
+        return (stdout_data.splitlines(), None, None)
 
     start_time = time.monotonic()
     try:
@@ -663,36 +663,38 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    exit_status = STATE_UNKNOWN
-    exit_message = ""
-
     try:
         args = parse_args(forcedargs)
     except ValueError as exc:
-        exitnagios(STATE_UNKNOWN, str(exc))
-        return
+        exit_status = STATE_UNKNOWN
+        exit_message = str(exc)
+        exitnagios(exit_status, exit_message)
 
     setcandebug(args.debug)
 
     proc_err = process_arguments(args)
     if proc_err is not None:
-        exitnagios(proc_err[0], proc_err[1])
-        return
+        exit_status = proc_err[0]
+        exit_message = proc_err[1]
+        exitnagios(exit_status, exit_message)
 
     self_identity = get_self_identity(args)
     lines, read_status, read_message = await read_process_lines(args)
     if read_status is not None:
-        exitnagios(read_status, read_message)
-        return
+        exit_status = read_status
+        exit_message = read_message
+        exitnagios(exit_status, exit_message)
 
     parsed_procs, kthread_ppid = parse_process_lines(lines)
     result, procs, warn, crit, fails, eval_status, eval_message = evaluate_processes(args, parsed_procs, kthread_ppid, self_identity)
     if eval_status is not None:
-        exitnagios(eval_status, eval_message)
-        return
+        exit_status = eval_status
+        exit_message = eval_message
+        exitnagios(exit_status, exit_message)
 
-    message = format_output(args, fails, result, procs, warn, crit)
-    exitnagios(result, message)
+    exit_status = result
+    exit_message = format_output(args, fails, result, procs, warn, crit)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
