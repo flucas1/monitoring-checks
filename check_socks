@@ -55,8 +55,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def check_socks_proxy(ip: str, port: str, target: str, max_time: int, protocol: str) -> typing.Tuple[str, str]:
-    errors = 0
+async def check_socks_proxy(ip: str, port: str, target: str, max_time: int, protocol: typing.Optional[str]) -> typing.Tuple[str, str]:
     timeout = aiohttp.ClientTimeout(total=max_time)
     ts = time.monotonic()
     connector = None
@@ -135,6 +134,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
@@ -145,8 +145,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exit_status = "UNKNOWN"
         exit_message = "Missing required parameter(s)."
     else:
-        result = await check_socks_proxy(args.ip, args.port, args.target, args.max_time, protocol)
-        exit_status, exit_message = result
+        exit_status, exit_message = await check_socks_proxy(args.ip, args.port, args.target, args.max_time, protocol)
 
     exitnagios(exit_status, exit_message)
 

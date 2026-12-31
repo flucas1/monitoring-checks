@@ -51,13 +51,17 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
-    return process
+    stdout, stderr = await process.communicate()
+    exitcode = process.returncode
+    stdout_str = stdout.decode("utf-8").strip() if stdout else ""
+    stderr_str = stderr.decode("utf-8").strip() if stderr else ""
+    return exitcode, stdout_str, stderr_str
 
 
 def extract_element(rootobj: xml.etree.ElementTree.Element, blockname: str, entryname: str) -> str | None:
@@ -118,11 +122,7 @@ def mergestatus(final: str, partial: str) -> str:
 async def nvidiasmicheck(gpu_warning: float, gpu_critical: float, memory_warning: float, memory_critical: float, temperature_warning: float, temperature_critical: float, device: int) -> tuple[str, str]:
     cmdline = ["/usr/bin/nvidia-smi", "-q", "-x", "-i", str(device)]
     infomsg(str(cmdline))
-    process = await run_cmd(cmdline)
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    exitcode, output, errors = await run_cmd(cmdline)
 
     if exitcode != 0:
         infomsg(output)

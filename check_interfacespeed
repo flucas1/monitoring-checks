@@ -48,7 +48,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> tuple:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -56,14 +56,14 @@ async def run_cmd(cmdline: list[str]) -> tuple:
     )
     stdout, stderr = await process.communicate()
     returncode = process.returncode
-    return (stdout, stderr, returncode)
+    return (returncode, stdout.decode("utf-8").strip() if stdout else "", stderr.decode("utf-8").strip() if stderr else "")
 
 
 async def doethtoolcall(interface: str, expectedspeeds: list[str], warningspeeds: list[str], expectedduplex: list[str], warningduplex: list[str]) -> tuple[str, str]:
     cmdline = ["/usr/sbin/ethtool", interface]
-    stdout, stderr, exitcode = await run_cmd(cmdline)
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode, stdout, stderr = await run_cmd(cmdline)
+    output = stdout
+    errors = stderr
 
     if exitcode == 0:
         foundspeed = ""
