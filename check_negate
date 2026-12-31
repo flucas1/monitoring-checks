@@ -100,38 +100,34 @@ def translate_state(value: str) -> typing.Optional[int]:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    return process
+    stdout_data, stderr_data = await process.communicate()
+    exitcode = process.returncode
+    if exitcode is None:
+        exitcode = -1
+    stdout_str = stdout_data.decode(errors="replace")
+    stderr_str = stderr_data.decode(errors="replace")
+    return exitcode, stdout_str, stderr_str
 
 
 async def execute_command(cmdline: list[str], timeout_interval: int) -> tuple[int, list[str], list[str]]:
     errors = 0
-    process = await run_cmd(cmdline)
     try:
-        stdout_data, stderr_data = await asyncio.wait_for(
-            process.communicate(), timeout=timeout_interval
-        )
+        exitcode, stdout_str, stderr_str = await asyncio.wait_for(run_cmd(cmdline), timeout=timeout_interval)
     except asyncio.TimeoutError:
-        if process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
         raise
-    result = process.returncode
-    if result is None:
+    stdout_lines = stdout_str.splitlines()
+    stderr_lines = stderr_str.splitlines()
+    if exitcode < 0:
         errors = 1
-    stdout_lines = stdout_data.decode(errors="replace").splitlines()
-    stderr_lines = stderr_data.decode(errors="replace").splitlines()
     if errors > 0:
         raise OSError("Process did not return a valid exit code")
-    return result, stdout_lines, stderr_lines
+    return exitcode, stdout_lines, stderr_lines
 
 
 def transform_output(stdout_lines: list[str], result: int, state_map: dict[int, int], subst_text: bool) -> list[str]:
@@ -163,6 +159,12 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     parser.add_argument("-s", "--substitute", action="store_true")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("command", nargs=argparse.REMAINDER)
+    return args
+
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
 
     try:
         args = parser.parse_args(forcedargs)
@@ -183,13 +185,6 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
         exit_status = STATE_TEXT[STATE_UNKNOWN]
         exit_message = "negate: Require path to command\n"
         exitnagios(exit_status, exit_message)
-
-    return args
-
-
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
 
     timeout_interval = DEFAULT_TIMEOUT
     timeout_state = STATE_CRITICAL
