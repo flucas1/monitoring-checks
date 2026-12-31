@@ -4,6 +4,7 @@
 import argparse
 import sys
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -39,9 +40,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -58,7 +59,7 @@ async def run_cmd(cmdline: list[str]) -> tuple:
     return (stdout, stderr, returncode)
 
 
-async def doethtoolcall(interface: str, expectedspeeds: list, warningspeeds: list, expectedduplex: list, warningduplex: list) -> None:
+async def doethtoolcall(interface: str, expectedspeeds: list[str], warningspeeds: list[str], expectedduplex: list[str], warningduplex: list[str]) -> tuple[str, str]:
     cmdline = ["/usr/sbin/ethtool", interface]
     stdout, stderr, exitcode = await run_cmd(cmdline)
     output = stdout.decode("utf-8").strip() if stdout else ""
@@ -80,20 +81,20 @@ async def doethtoolcall(interface: str, expectedspeeds: list, warningspeeds: lis
                 foundduplex = foundduplex.lower()
 
         if (foundspeed != "" and len(expectedspeeds) == 0) and (foundduplex != "" and len(expectedduplex) == 0):
-            exitnagios("OK", "the interface speed is " + foundspeed + " and duplex is " + foundduplex)
+            return ("OK", "the interface speed is " + foundspeed + " and duplex is " + foundduplex)
         elif (foundspeed in expectedspeeds) and (foundduplex in expectedduplex):
-            exitnagios("OK", "the interface speed is " + foundspeed + " and duplex is " + foundduplex + " as expected")
+            return ("OK", "the interface speed is " + foundspeed + " and duplex is " + foundduplex + " as expected")
         elif (foundspeed in warningspeeds and foundduplex in expectedduplex) or (foundspeed in expectedspeeds and foundduplex in warningduplex):
-            exitnagios("WARNING", "the interface speed is " + foundspeed + " and duplex is " + foundduplex + " but it was expected " + " ".join(expectedspeeds) + " and " + " ".join(expectedduplex))
+            return ("WARNING", "the interface speed is " + foundspeed + " and duplex is " + foundduplex + " but it was expected " + " ".join(expectedspeeds) + " and " + " ".join(expectedduplex))
         else:
-            exitnagios("CRITICAL", "the interface speed is " + foundspeed + " and duplex is " + foundduplex + " but it was expected " + " ".join(expectedspeeds) + " and " + " ".join(expectedduplex))
+            return ("CRITICAL", "the interface speed is " + foundspeed + " and duplex is " + foundduplex + " but it was expected " + " ".join(expectedspeeds) + " and " + " ".join(expectedduplex))
     else:
-        exitnagios("CRITICAL", "issue retrieving the interface information")
+        return ("CRITICAL", "issue retrieving the interface information")
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-i", "--interface", dest="interface", default="", help="wan,lan,eth0")
     parser.add_argument("-e", "--expected", dest="expected", default="1000Mb/s", help="1000Mb/s")
@@ -104,21 +105,23 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     interface = args.interface
     if interface == "":
-        exitnagios("CRITICAL", "no interface selected")
-    expectedspeeds = []
-    for item in args.expected.split("~"):
-        expectedspeeds.append(item.strip().lower())
-    warningspeeds = []
-    for item in args.warning.split("~"):
-        warningspeeds.append(item.strip().lower())
-
-    await doethtoolcall(interface, expectedspeeds, warningspeeds, [args.duplex.lower()], [])
+        exit_status = "CRITICAL"
+        exit_message = "no interface selected"
+    else:
+        expectedspeeds = []
+        for item in args.expected.split("~"):
+            expectedspeeds.append(item.strip().lower())
+        warningspeeds = []
+        for item in args.warning.split("~"):
+            warningspeeds.append(item.strip().lower())
+        exit_status, exit_message = await doethtoolcall(interface, expectedspeeds, warningspeeds, [args.duplex.lower()], [])
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 
