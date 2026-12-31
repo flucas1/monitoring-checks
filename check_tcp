@@ -98,21 +98,21 @@ socket_timeout = DEFAULT_SOCKET_TIMEOUT
 address_family = socket.AF_UNSPEC
 
 
-def is_intpos(val):
+def is_intpos(val: object) -> bool:
     try:
         return int(val) > 0
     except (ValueError, TypeError):
         return False
 
 
-def is_intnonneg(val):
+def is_intnonneg(val: object) -> bool:
     try:
         return int(val) >= 0
     except (ValueError, TypeError):
         return False
 
 
-def is_host(val):
+def is_host(val: str) -> bool:
     if not val:
         return False
     if val.startswith("/"):
@@ -130,7 +130,7 @@ def is_host(val):
     return bool(re.match(r"^[a-zA-Z0-9.-]+$", val))
 
 
-def np_escaped_string(string):
+def np_escaped_string(string: str) -> str:
     escapes = {
         "\\n": "\n",
         "\\r": "\r",
@@ -151,7 +151,7 @@ def np_escaped_string(string):
     return "".join(result)
 
 
-def np_expect_match(received_buffer, server_expect, match_flags):
+def np_expect_match(received_buffer: str, server_expect: list, match_flags: int) -> int:
     if not server_expect:
         return NP_MATCH_NONE
 
@@ -174,7 +174,7 @@ def np_expect_match(received_buffer, server_expect, match_flags):
         return NP_MATCH_RETRY
 
 
-def check_tcp_config_init():
+def check_tcp_config_init() -> dict:
     return {
         "service": "TCP",
         "protocol": socket.IPPROTO_TCP,
@@ -203,7 +203,7 @@ def check_tcp_config_init():
     }
 
 
-def mp_check_init():
+def mp_check_init() -> dict:
     return {
         "ok_summary": "Connection succeeded",
         "subchecks": [],
@@ -211,7 +211,7 @@ def mp_check_init():
     }
 
 
-def mp_subcheck_init():
+def mp_subcheck_init() -> dict:
     return {
         "state": STATE_UNKNOWN,
         "output": "",
@@ -220,12 +220,12 @@ def mp_subcheck_init():
     }
 
 
-def mp_exit(overall):
+def mp_exit(overall: dict) -> None:
     worst_state = STATE_OK
     outputs = []
     perfdata_list = []
 
-    def traverse(sub):
+    def traverse(sub: dict) -> None:
         nonlocal worst_state
         if sub["state"] > worst_state and sub["state"] != STATE_DEPENDENT:
             worst_state = sub["state"]
@@ -247,11 +247,14 @@ def mp_exit(overall):
     if worst_state == STATE_OK and outputs:
         summary = overall["ok_summary"] + " - " + " - ".join(outputs)
 
-    perf_output = " | " + " ".join(perfdata_list) if perfdata_list else ""
+    if perfdata_list:
+        perf_output = " | " + " ".join(perfdata_list)
+    else:
+        perf_output = ""
     exitnagios(state_str, summary + perf_output)
 
 
-def check_cert_lifetime(ssl_object, warn_days, crit_days):
+def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: int) -> int:
     try:
         cert = ssl_object.getpeercert()
         if not cert or "notAfter" not in cert:
@@ -272,7 +275,7 @@ def check_cert_lifetime(ssl_object, warn_days, crit_days):
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     global socket_timeout, address_family
 
     parser = argparse.ArgumentParser(description="TCP service check")
@@ -332,7 +335,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     global socket_timeout, address_family
 
     args = parse_args(forcedargs)

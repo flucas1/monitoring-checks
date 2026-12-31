@@ -16,22 +16,22 @@ import aiofiles
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -45,7 +45,7 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
+def exitnagios(status: str, message: str) -> None:
     exitcode = mapstatustoexitcode(status)
     print(status + ": " + message, flush=True)
     sys.exit(exitcode)
@@ -71,11 +71,11 @@ DROPPED_CRITICAL = 10
 MODUS = ""
 
 
-def stamp2date(ts):
+def stamp2date(ts: float) -> str:
     return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
 
 
-async def run_mysql_query(query):
+async def run_mysql_query(query: str) -> int:
     SNORT_DB = "snort"
     SNORT_DB_HOST = "localhost"
     SNORT_DB_PORT = "3306"
@@ -107,7 +107,7 @@ async def run_mysql_query(query):
         return -1
 
 
-async def get_alert_count(time_diff_seconds, priority_level):
+async def get_alert_count(time_diff_seconds: int, priority_level: int) -> int:
     now = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
     time_diff = stamp2date(now - time_diff_seconds)
     query = "select count(*) from event,signature where event.signature=signature.sig_id and signature.sig_priority > \"" + str(priority_level - 1) + "\" and timestamp(event.timestamp) > \"" + time_diff + "\";"
@@ -121,7 +121,7 @@ async def get_alert_count(time_diff_seconds, priority_level):
     return count
 
 
-async def get_latest_values(values_log_file):
+async def get_latest_values(values_log_file: str) -> tuple[str, str]:
     if not os.path.isfile(values_log_file):
         try:
             async with aiofiles.open(values_log_file, "ab") as f:
@@ -151,7 +151,7 @@ async def get_latest_values(values_log_file):
     return "OK", ""
 
 
-async def write_latest_values(values_log_file, status, count_last, avg_avg):
+async def write_latest_values(values_log_file: str, status: str, count_last: int, avg_avg: int) -> None:
     try:
         async with aiofiles.open(values_log_file, "wb") as f:
             line = status + " : " + str(count_last) + " : " + str(avg_avg) + " : " + NOW_DATE + "\n"
@@ -162,7 +162,7 @@ async def write_latest_values(values_log_file, status, count_last, avg_avg):
     infomsg(status + " : " + str(count_last) + " : " + str(avg_avg) + " values_log_file -> " + values_log_file)
 
 
-async def check_host():
+async def check_host() -> tuple[str, str, str, dict | None]:
     try:
         cmdline = ["/usr/bin/pidof", "snort"]
         process = await asyncio.create_subprocess_exec(
@@ -239,7 +239,7 @@ async def check_host():
     return status, exit_text, perf_data, state_to_save
 
 
-async def check_alerts():
+async def check_alerts() -> tuple[str, str, str, dict | None]:
     intervals = {
         "1": (3600, 300, 12, "5min-1hr"),
         "2": (86400, 3600, 24, "1hr-24hr"),
@@ -298,7 +298,7 @@ async def check_alerts():
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-m", "--modus", dest="modus")
     parser.add_argument("-i", "--interval", dest="interval", default="2")
@@ -313,7 +313,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
