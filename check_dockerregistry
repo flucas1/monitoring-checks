@@ -48,14 +48,19 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dodockerregistrycheck(port: int) -> None:
-    cmdline = ["/etc/nagios/scripts/check_http", "-4", "-H", "127.0.0.1", "-p", str(port), "-A", "/v2/_catalog", "-e", "HTTP/1.1 200"]
-    infomsg(" ".join(cmdline))
+async def run_cmd(cmdline: list[str]) -> asyncio.subprocess.Process:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
+    return process
+
+
+async def dodockerregistrycheck(port: int) -> tuple[int, str]:
+    cmdline = ["/etc/nagios/scripts/check_http", "-4", "-H", "127.0.0.1", "-p", str(port), "-A", "/v2/_catalog", "-e", "HTTP/1.1 200"]
+    infomsg(" ".join(cmdline))
+    process = await run_cmd(cmdline)
     stdout, stderr = await process.communicate()
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
