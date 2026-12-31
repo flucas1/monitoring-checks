@@ -5,6 +5,7 @@ import sys
 import argparse
 import asyncio
 import time
+import typing
 import selenium
 import selenium.webdriver
 import selenium.webdriver.chrome.options
@@ -46,9 +47,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -99,7 +100,7 @@ async def wait_page_loaded(driver: selenium.webdriver.Chrome) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dohstspreloadcall(proxy: str, domain: str) -> None:
+async def dohstspreloadcall(proxy: str, domain: str) -> typing.Tuple[str, str]:
     infomsg(proxy)
     infomsg(domain)
     driver = None
@@ -119,10 +120,10 @@ async def dohstspreloadcall(proxy: str, domain: str) -> None:
         wait.until(selenium.webdriver.support.expected_conditions.text_to_be_present_in_element((selenium.webdriver.common.by.By.ID, "status"), "Status: "))
 
         element = driver.find_element(selenium.webdriver.common.by.By.ID, "status")
-        infomsg(element)
+        infomsg(str(element))
         statustext = None
         if element is None:
-            exitnagios("CRITICAL", "cannot find the status element")
+            return ("CRITICAL", "cannot find the status element")
         else:
             statustext = element.text.strip()
         infomsg(statustext)
@@ -147,25 +148,25 @@ async def dohstspreloadcall(proxy: str, domain: str) -> None:
         infomsg("WARNINGS: " + warningmsg)
 
         if statustext == "Status: " + domain + " is currently preloaded.":
-            exitnagios("OK", "the domain is included in the preload list")
+            return ("OK", "the domain is included in the preload list")
         elif statustext == "Status: " + domain + " is pending submission to the preload list.":
-            exitnagios("WARNING", "the domain is waiting to be included in the preload list")
+            return ("WARNING", "the domain is waiting to be included in the preload list")
         elif statustext == "Status: " + domain + " is currently preloaded, but no longer meets the requirements. It may be at risk of removal.":
             rest = errormsg
             rest = rest.replace("Error: Too many redirects There are more than 3 redirects starting from `http://" + domain + "`.", "")
             rest = rest.replace("Error: Too many redirects There are more than 3 redirects starting from `https://" + domain + "`.", "")
             rest = rest.replace(". ", "")
             if warningmsg == "" and rest == "":
-                exitnagios("OK", "warning about too many redirects")
+                return ("OK", "warning about too many redirects")
             else:
-                exitnagios("WARNING", "the domain is at risk of removal - " + errormsg + " - " + warningmsg)
+                return ("WARNING", "the domain is at risk of removal - " + errormsg + " - " + warningmsg)
         elif statustext == "Status: " + domain + " is not preloaded.":
-            exitnagios("CRITICAL", "the domain is not in the preload list")
+            return ("CRITICAL", "the domain is not in the preload list")
         else:
-            exitnagios("CRITICAL", "cannot parse the output " + str(statustext))
+            return ("CRITICAL", "cannot parse the output " + str(statustext))
 
     except Exception as e:
-        exitnagios("CRITICAL", "unexpected error during the check - " + str(e))
+        return ("CRITICAL", "unexpected error during the check - " + str(e))
     finally:
         if driver is not None:
             driver.quit()
@@ -173,7 +174,7 @@ async def dohstspreloadcall(proxy: str, domain: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--host", dest="host", help="Hostname")
     parser.add_argument("-p", "--proxy", dest="proxy", default="", help="use a proxy")
@@ -182,16 +183,18 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
 
     setcandebug(args.debug)
 
     if (args.host == ""):
-        exitnagios("CRITICAL", "specify a host/domain to check")
-
-    proxy = args.proxy
-    await dohstspreloadcall(proxy, args.host)
+        exit_status = "CRITICAL"
+        exit_message = "specify a host/domain to check"
+    else:
+        proxy = args.proxy
+        exit_status, exit_message = await dohstspreloadcall(proxy, args.host)
+    exitnagios(exit_status, exit_message)
 
 # -------------------------------------------------------------------------------
 

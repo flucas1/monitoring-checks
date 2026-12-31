@@ -70,7 +70,7 @@ All plugins must adhere to Nagios plugin specifications:
   - Prefer the provided `def exitnagios(exit_status: str, exit_message: str) -> None:` helper instead of `sys.exit()`.
   - The call to `exitnagios` should be unique and from the `main` function.
   - The input variables to that function should be named `exit_status` and `exit_message`.
-  - If needed, `exit_status` can be initialized to the default value `UNKNOWN`.
+  - If needed, `exit_status` can be initialized to the default value `UNKNOWN`, but this value is a fallback, it cannot be used for the driving logic.
 
 ## Nagios Check Wrappers & Exceptions
 - **Output**: Do not add extra success/failure output that would pollute the plugin output.
