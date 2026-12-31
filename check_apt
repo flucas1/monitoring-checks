@@ -298,9 +298,6 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    exit_status = "OK"
-    exit_message = ""
-
     try:
         args = parse_args(forcedargs)
         setcandebug(args.debug)

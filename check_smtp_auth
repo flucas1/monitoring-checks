@@ -150,8 +150,6 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    exit_status = "UNKNOWN"
-    exit_message = ""
 
     if args.password_env:
         password = os.environ.get(args.password_env)
