@@ -141,6 +141,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
+
     if (exclist > 1):
         exit_status = "CRITICAL"
         exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
@@ -149,33 +150,32 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exit_status = "CRITICAL"
         exit_message = "no protocol selected"
         exitnagios(exit_status, exit_message)
-
-    if args.ignore:
-        if not args.keyword:
+    else:
+        if args.ignore and not args.keyword:
             exit_status = "UNKNOWN"
             exit_message = "When using -i option, you need to specify at least one suspect word."
             exitnagios(exit_status, exit_message)
-    if not args.url:
-        exit_status = "UNKNOWN"
-        exit_message = "Please, this program requires url arguments."
+        if not args.url:
+            exit_status = "UNKNOWN"
+            exit_message = "Please, this program requires url arguments."
+            exitnagios(exit_status, exit_message)
+
+        exclude_list = []
+        if args.exclude:
+            exclude_list = args.exclude.split(",")
+
+        keyword_list = []
+        if args.keyword:
+            keyword_list = args.keyword.split(",")
+
+        client_timeout = aiohttp.ClientTimeout(total=2)
+        connector = get_connector(protocol)
+        async with aiohttp.ClientSession(timeout=client_timeout, connector=connector) as session:
+            exit_status, exit_message = await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
+
+        infomsg("Defacement check completed successfully.")
+
         exitnagios(exit_status, exit_message)
-
-    exclude_list = []
-    if args.exclude:
-        exclude_list = args.exclude.split(",")
-
-    keyword_list = []
-    if args.keyword:
-        keyword_list = args.keyword.split(",")
-
-    client_timeout = aiohttp.ClientTimeout(total=2)
-    connector = get_connector(protocol)
-    async with aiohttp.ClientSession(timeout=client_timeout, connector=connector) as session:
-        exit_status, exit_message = await dodefacementcheck(args.url, args.ignore, exclude_list, keyword_list, session)
-
-    infomsg("Defacement check completed successfully.")
-
-    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
