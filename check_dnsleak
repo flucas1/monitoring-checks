@@ -47,9 +47,9 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 # -------------------------------------------------------------------------------
@@ -196,7 +196,7 @@ def alltripletsmatching(inputtriplets: list, expectedtriplets: list, tolerance: 
             if comparetriplet(testinputtriplet.strip(), testexpectedtriplet.strip()):
                 partial = True
                 break
-        infomsg(partial)
+        infomsg(str(partial))
         if partial == False:
             failed.append(testinputtriplet.strip())
     if tolerance >= len(failed):
@@ -271,7 +271,7 @@ async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, e
             # if something problematic is defined, find it and report it,
             # ifnot,... all the resulted dns should be in the expected dns
             resultedipparts = parseip(resultedip)
-            infomsg(resultedipparts)
+            infomsg(str(resultedipparts))
             if len(problematicip) > 0:
                 failureip = findtripletsmatching(resultedipparts, problematicip)
                 if len(failureip) > 0:
@@ -291,7 +291,7 @@ async def dodnsleakcall(proxy: str, problematicip: list, problematicdns: list, e
             # if something problematic is defined, find it and report it,
             # ifnot,... all the resulted dns should be in the expected dns
             resulteddnsparts = parsedns(resulteddns)
-            infomsg(resulteddnsparts)
+            infomsg(str(resulteddnsparts))
             if len(problematicdns) > 0:
                 failuredns = findtripletsmatching(resulteddnsparts, problematicdns)
                 if len(failuredns) > tolerancedns:
@@ -345,15 +345,15 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     setcandebug(args.debug)
 
     problematicip = parseip(args.problematicip)
-    infomsg(problematicip)
+    infomsg(str(problematicip))
     problematicdns = parsedns(args.problematicdns)
-    infomsg(problematicdns)
+    infomsg(str(problematicdns))
     expectedip = parseip(args.expectedip)
-    infomsg(expectedip)
+    infomsg(str(expectedip))
     expecteddns = parsedns(args.expecteddns)
-    infomsg(expecteddns)
+    infomsg(str(expecteddns))
     tolerancedns = int(args.tolerancedns)
-    infomsg(tolerancedns)
+    infomsg(str(tolerancedns))
 
     exit_status = "UNKNOWN"
     exit_message = ""
