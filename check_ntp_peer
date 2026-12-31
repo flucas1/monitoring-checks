@@ -115,7 +115,7 @@ def peer_sel(status: int) -> int:
     return (status >> 8) & 0x07
 
 
-def parse_range_string(range_str: str) -> dict:
+def parse_range_string(range_str: str) -> dict | None:
     if not range_str:
         return None
     s = range_str.strip()
@@ -177,7 +177,7 @@ def parse_range_string(range_str: str) -> dict:
     }
 
 
-def check_range(value: float, rng: dict) -> bool:
+def check_range(value: float, rng: dict | None) -> bool:
     if rng is None:
         return False
 
@@ -190,7 +190,7 @@ def check_range(value: float, rng: dict) -> bool:
     return (not outside) if rng["alert_inside"] else outside
 
 
-def evaluate_thresholds(value: float, warn_rng: dict, crit_rng: dict) -> int:
+def evaluate_thresholds(value: float, warn_rng: dict | None, crit_rng: dict | None) -> int:
     if crit_rng is not None and check_range(value, crit_rng):
         return STATE_CRITICAL
     if warn_rng is not None and check_range(value, warn_rng):
@@ -198,7 +198,7 @@ def evaluate_thresholds(value: float, warn_rng: dict, crit_rng: dict) -> int:
     return STATE_OK
 
 
-def format_threshold(rng: dict) -> str:
+def format_threshold(rng: dict | None) -> str:
     if rng is None:
         return ""
     prefix = "@" if rng["alert_inside"] else ""
@@ -212,7 +212,15 @@ def format_threshold(rng: dict) -> str:
     return prefix + start_s + end_s
 
 
-def format_perfdata(label: str, value: float, uom: str, warn_rng: dict, crit_rng: dict, min_val: int, max_val: int) -> str:
+def format_perfdata(
+    label: str,
+    value: float,
+    uom: str,
+    warn_rng: dict | None,
+    crit_rng: dict | None,
+    min_val: int | None = None,
+    max_val: int | None = None,
+) -> str:
     if isinstance(value, float):
         val_str = str(round(value, 6))
     else:
@@ -244,11 +252,13 @@ def pack_control_message(msg: dict) -> bytes:
     return header + data_bytes + (b"\x00" * pad_len)
 
 
-def unpack_control_message(raw_bytes: bytes) -> dict:
+def unpack_control_message(raw_bytes: bytes) -> dict | None:
     if len(raw_bytes) < 12:
         return None
     flags, op, seq, status, assoc, offset, count = struct.unpack("!BBHHHHH", raw_bytes[:12])
-    data = raw_bytes[12: 12 + count]
+    if count > MAX_CM_SIZE or len(raw_bytes) < 12 + count:
+        return None
+    data = raw_bytes[12 : 12 + count]
     return {
         "flags": flags,
         "op": op,
@@ -278,9 +288,9 @@ def print_ntp_control_message(message: dict) -> None:
     infomsg("\tcount: " + str(message["count"]) + " (0x" + format(message["count"], "02x") + ")")
 
     numpeers = message["count"] // 4
-    if (message["op"] & REM_RESP) and (message["op"] & OP_READSTAT):
+    if (message["op"] & REM_RESP) and ((message["op"] & OP_MASK) == OP_READSTAT):
         for i in range(numpeers):
-            chunk = message["data"][i * 4: (i + 1) * 4]
+            chunk = message["data"][i * 4 : (i + 1) * 4]
             if len(chunk) < 4:
                 break
             p_assoc, p_status = struct.unpack("!HH", chunk)
@@ -313,7 +323,7 @@ def setup_control_request(opcode: int, seq: int) -> dict:
     }
 
 
-def np_extract_ntpvar(data: str, var_name: str) -> str:
+def np_extract_ntpvar(data: str, var_name: str) -> str | None:
     pattern = "(?:^|,|\\s)" + re.escape(var_name) + "\\s*=\\s*([^,\\r\\n]+)"
     match = re.search(pattern, data)
     if match:
@@ -321,7 +331,7 @@ def np_extract_ntpvar(data: str, var_name: str) -> str:
     return None
 
 
-async def udp_connect(host: str, port: int, family: int, timeout: int) -> socket.socket:
+def udp_connect(host: str, port: int, family: int, timeout: int) -> socket.socket:
     try:
         infos = socket.getaddrinfo(host, port, family, socket.SOCK_DGRAM)
     except socket.gaierror as exc:
@@ -339,7 +349,26 @@ async def udp_connect(host: str, port: int, family: int, timeout: int) -> socket
     exitnagios("CRITICAL", "NTP CRITICAL: Could not connect to " + host + ":" + str(port) + ": " + str(last_err))
 
 
-async def ntp_request(config: dict) -> dict:
+def _recv_control_response(conn: socket.socket, expected_op: int, expected_seq: int) -> dict:
+    while True:
+        try:
+            raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
+        except (socket.timeout, OSError):
+            conn.close()
+            exitnagios("CRITICAL", "NTP CRITICAL: No response from NTP server")
+
+        resp = unpack_control_message(raw_resp)
+        if resp is None:
+            conn.close()
+            exitnagios("CRITICAL", "NTP CRITICAL: Invalid packet received from NTP server")
+
+        print_ntp_control_message(resp)
+
+        if (resp["op"] & REM_RESP) and ((resp["op"] & OP_MASK) == expected_op) and resp["seq"] == expected_seq:
+            return resp
+
+
+def ntp_request(config: dict) -> dict:
     result = {
         "state": STATE_OK,
         "offset_result": STATE_UNKNOWN,
@@ -351,43 +380,29 @@ async def ntp_request(config: dict) -> dict:
         "li_alarm": False,
     }
 
-    conn = await udp_connect(config["server_address"], config["port"], config["address_family"], config["timeout"])
+    conn = udp_connect(config["server_address"], config["port"], config["address_family"], config["timeout"])
 
     peers_raw = bytearray()
+    req = setup_control_request(OP_READSTAT, 1)
+    infomsg("sending READSTAT request")
+    conn.send(pack_control_message(req))
+    print_ntp_control_message(req)
+
     while True:
-        req = setup_control_request(OP_READSTAT, 1)
-        infomsg("sending READSTAT request")
-        conn.send(pack_control_message(req))
-        print_ntp_control_message(req)
-
-        while True:
-            infomsg("receiving READSTAT response")
-            try:
-                raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
-            except (socket.timeout, OSError):
-                conn.close()
-                exitnagios("CRITICAL", "NTP CRITICAL: No response from NTP server")
-
-            resp = unpack_control_message(raw_resp)
-            if resp is None or resp["count"] > MAX_CM_SIZE:
-                conn.close()
-                exitnagios("CRITICAL", "NTP CRITICAL: Invalid packet received from NTP server")
-
-            print_ntp_control_message(resp)
-
-            if (resp["op"] & OP_READSTAT) and resp["seq"] == 1:
-                break
-
+        infomsg("receiving READSTAT response")
+        resp = _recv_control_response(conn, OP_READSTAT, 1)
+        if resp["op"] & REM_ERROR:
+            conn.close()
+            exitnagios("UNKNOWN", "NTP UNKNOWN: Control server returned error for READSTAT")
         if li(resp["flags"]) == LI_ALARM:
             result["li_alarm"] = True
-
         peers_raw.extend(resp["data"][: resp["count"]])
         if not (resp["op"] & REM_MORE):
             break
 
     peers = []
     for i in range(0, len(peers_raw) - (len(peers_raw) % 4), 4):
-        p_assoc, p_status = struct.unpack("!HH", peers_raw[i: i + 4])
+        p_assoc, p_status = struct.unpack("!HH", peers_raw[i : i + 4])
         peers.append({"assoc": p_assoc, "status": p_status})
 
     min_peer_sel = PEER_INCLUDED
@@ -421,9 +436,9 @@ async def ntp_request(config: dict) -> dict:
         if peer_sel(peer["status"]) >= min_peer_sel:
             infomsg("Getting offset, jitter and stratum for peer " + format(peer["assoc"], "02x"))
 
-            data = ""
-            resp_op = 0
             while True:
+                data = ""
+                resp_op = 0
                 req = setup_control_request(OP_READVAR, 2)
                 req["assoc"] = peer["assoc"]
                 req["data"] = getvar.encode("ascii")[: MAX_CM_SIZE - 1]
@@ -435,44 +450,28 @@ async def ntp_request(config: dict) -> dict:
 
                 while True:
                     infomsg("receiving READVAR response...")
-                    try:
-                        raw_resp = conn.recv(12 + MAX_CM_SIZE + 4)
-                    except (socket.timeout, OSError):
-                        conn.close()
-                        exitnagios("CRITICAL", "NTP CRITICAL: No response from NTP server")
-
-                    resp = unpack_control_message(raw_resp)
-                    if resp is None:
-                        conn.close()
-                        exitnagios("CRITICAL", "NTP CRITICAL: Invalid packet received from NTP server")
-
-                    print_ntp_control_message(resp)
-
-                    if (resp["op"] & OP_READVAR) and resp["seq"] == 2:
-                        resp_op = resp["op"]
+                    resp = _recv_control_response(conn, OP_READVAR, 2)
+                    resp_op = resp["op"]
+                    if not (resp_op & REM_ERROR):
+                        data += resp["data"][: resp["count"]].decode("ascii", errors="ignore")
+                    if not (resp_op & REM_MORE):
                         break
 
-                if not (resp_op & REM_ERROR):
-                    data += resp["data"][: resp["count"]].decode("ascii", errors="ignore")
-
-                if not (resp_op & REM_MORE):
-                    break
-
-            if resp_op & REM_ERROR:
-                if "jitter" in getvar:
-                    infomsg("The command failed. This is usually caused by servers refusing the 'jitter'\nvariable. Restarting with 'dispersion'...")
-                    getvar = "stratum,offset,dispersion"
-                    continue
-                if len(getvar) > 0:
-                    infomsg("Server didn't like dispersion either; will retrieve everything")
-                    getvar = ""
-                    continue
+                if resp_op & REM_ERROR:
+                    if "jitter" in getvar:
+                        infomsg("The command failed. This is usually caused by servers refusing the 'jitter'\nvariable. Restarting with 'dispersion'...")
+                        getvar = "stratum,offset,dispersion"
+                        continue
+                    if len(getvar) > 0:
+                        infomsg("Server didn't like dispersion either; will retrieve everything")
+                        getvar = ""
+                        continue
+                break
 
             infomsg("Server responded: >>>" + data + "<<<")
 
             # Parse offset
             infomsg("parsing offset from peer " + format(peer["assoc"], "02x"))
-
             value = np_extract_ntpvar(data, "offset")
             tmp_offset = None
             if value is not None:
@@ -483,48 +482,48 @@ async def ntp_request(config: dict) -> dict:
 
             if tmp_offset is None:
                 infomsg("error: unable to read server offset response.")
-            else:
-                infomsg(str(tmp_offset))
-                if result["offset_result"] == STATE_UNKNOWN or math.fabs(tmp_offset) < math.fabs(result["offset"]):
-                    result["offset"] = tmp_offset
-                    result["offset_result"] = STATE_OK
-                else:
-                    i += 1
-                    continue
+                i += 1
+                continue
 
-            # Parse jitter / dispersion
+            infomsg(str(tmp_offset))
+            if result["offset_result"] != STATE_UNKNOWN and math.fabs(tmp_offset) >= math.fabs(result["offset"]):
+                i += 1
+                continue
+
+            result["offset"] = tmp_offset
+            result["offset_result"] = STATE_OK
+
+            # Parse jitter / dispersion (only overwrite when parsed)
             if config["do_jitter"]:
                 var_label = "dispersion" if "dispersion" in getvar else "jitter"
                 infomsg("parsing " + var_label + " from peer " + format(peer["assoc"], "02x"))
                 value = np_extract_ntpvar(data, var_label)
-                parsed_jitter = None
-                if value is not None:
-                    try:
-                        parsed_jitter = float(value)
-                    except ValueError:
-                        parsed_jitter = None
+                try:
+                    parsed_jitter = float(value) if value is not None else None
+                except ValueError:
+                    parsed_jitter = None
 
                 if parsed_jitter is None:
                     infomsg("error: unable to read server jitter/dispersion response.")
-                    result["jitter"] = -1.0
+                    if result["jitter"] == -1.0:
+                        result["jitter"] = -1.0
                 else:
                     result["jitter"] = parsed_jitter
                     infomsg(str(result["jitter"]))
 
-            # Parse stratum
+            # Parse stratum (only overwrite when parsed)
             if config["do_stratum"]:
                 infomsg("parsing stratum from peer " + format(peer["assoc"], "02x"))
                 value = np_extract_ntpvar(data, "stratum")
-                parsed_stratum = None
-                if value is not None:
-                    try:
-                        parsed_stratum = int(value, 10)
-                    except ValueError:
-                        parsed_stratum = None
+                try:
+                    parsed_stratum = int(value, 10) if value is not None else None
+                except ValueError:
+                    parsed_stratum = None
 
                 if parsed_stratum is None:
                     infomsg("error: unable to read server stratum response.")
-                    result["stratum"] = -1
+                    if result["stratum"] == -1:
+                        result["stratum"] = -1
                 else:
                     result["stratum"] = parsed_stratum
                     infomsg(str(result["stratum"]))
@@ -538,7 +537,7 @@ async def ntp_request(config: dict) -> dict:
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: list | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-4", "--use-ipv4", action="store_true")
     parser.add_argument("-6", "--use-ipv6", action="store_true")
@@ -569,7 +568,21 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+def _parse_threshold_pair(warn_raw: str | None, crit_raw: str | None, label: str) -> tuple[dict | None, dict | None]:
+    warn_rng = None
+    crit_rng = None
+    if warn_raw is not None:
+        warn_rng = parse_range_string(warn_raw)
+        if warn_rng is None:
+            exitnagios("UNKNOWN", f"failed to parse warning {label} threshold")
+    if crit_raw is not None:
+        crit_rng = parse_range_string(crit_raw)
+        if crit_rng is None:
+            exitnagios("UNKNOWN", f"failed to parse critical {label} threshold")
+    return warn_rng, crit_rng
+
+
+async def main(forcedargs: list | None = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -579,72 +592,31 @@ async def main(forcedargs: list = None) -> None:
     elif args.use_ipv6:
         address_family = socket.AF_INET6
 
+    offset_warn, offset_crit = _parse_threshold_pair(args.warning, args.critical, "offset")
+    stratum_warn, stratum_crit = _parse_threshold_pair(args.swarn, args.scrit, "stratum")
+    jitter_warn, jitter_crit = _parse_threshold_pair(args.jwarn, args.jcrit, "jitter")
+    truechimers_warn, truechimers_crit = _parse_threshold_pair(args.twarn, args.tcrit, "truechimer")
+
     config = {
         "server_address": args.hostname,
         "port": args.port,
         "timeout": args.timeout,
         "address_family": address_family,
         "quiet": args.quiet,
-        "offset_warn": None,
-        "offset_crit": None,
-        "do_stratum": False,
-        "stratum_warn": None,
-        "stratum_crit": None,
-        "do_jitter": False,
-        "jitter_warn": None,
-        "jitter_crit": None,
-        "do_truechimers": False,
-        "truechimers_warn": None,
-        "truechimers_crit": None,
+        "offset_warn": offset_warn,
+        "offset_crit": offset_crit,
+        "do_stratum": args.swarn is not None or args.scrit is not None,
+        "stratum_warn": stratum_warn,
+        "stratum_crit": stratum_crit,
+        "do_jitter": args.jwarn is not None or args.jcrit is not None,
+        "jitter_warn": jitter_warn,
+        "jitter_crit": jitter_crit,
+        "do_truechimers": args.twarn is not None or args.tcrit is not None,
+        "truechimers_warn": truechimers_warn,
+        "truechimers_crit": truechimers_crit,
     }
 
-    if args.warning is not None:
-        config["offset_warn"] = parse_range_string(args.warning)
-        if config["offset_warn"] is None:
-            exitnagios("UNKNOWN", "failed to parse warning offset threshold")
-
-    if args.critical is not None:
-        config["offset_crit"] = parse_range_string(args.critical)
-        if config["offset_crit"] is None:
-            exitnagios("UNKNOWN", "failed to parse critical offset threshold")
-
-    if args.swarn is not None:
-        config["do_stratum"] = True
-        config["stratum_warn"] = parse_range_string(args.swarn)
-        if config["stratum_warn"] is None:
-            exitnagios("UNKNOWN", "failed to parse warning stratum threshold")
-
-    if args.scrit is not None:
-        config["do_stratum"] = True
-        config["stratum_crit"] = parse_range_string(args.scrit)
-        if config["stratum_crit"] is None:
-            exitnagios("UNKNOWN", "failed to parse critical stratum threshold")
-
-    if args.jwarn is not None:
-        config["do_jitter"] = True
-        config["jitter_warn"] = parse_range_string(args.jwarn)
-        if config["jitter_warn"] is None:
-            exitnagios("UNKNOWN", "failed to parse warning jitter threshold")
-
-    if args.jcrit is not None:
-        config["do_jitter"] = True
-        config["jitter_crit"] = parse_range_string(args.jcrit)
-        if config["jitter_crit"] is None:
-            exitnagios("UNKNOWN", "failed to parse critical jitter threshold")
-
-    if args.twarn is not None:
-        config["do_truechimers"] = True
-        config["truechimers_warn"] = parse_range_string(args.twarn)
-        if config["truechimers_warn"] is None:
-            exitnagios("UNKNOWN", "failed to parse warning truechimer threshold")
-
-    if args.tcrit is not None:
-        config["do_truechimers"] = True
-        config["truechimers_crit"] = parse_range_string(args.tcrit)
-        if config["truechimers_crit"] is None:
-            exitnagios("UNKNOWN", "failed to parse critical truechimer threshold")
-
-    ntp_res = await ntp_request(config)
+    ntp_res = await asyncio.to_thread(ntp_request, config)
 
     overall_state = STATE_OK
     messages = []
