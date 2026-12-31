@@ -2,30 +2,31 @@
 # -------------------------------------------------------------------------------
 
 import argparse
-import sys
 import asyncio
+import sys
+import typing
 
 # -------------------------------------------------------------------------------
 
 _candebug = False
 
 
-def candebug():
+def candebug() -> bool:
     global _candebug
     return _candebug
 
 
-def setcandebug(value):
+def setcandebug(value: bool) -> None:
     global _candebug
     _candebug = value
 
 
-def infomsg(msg):
+def infomsg(msg: str) -> None:
     if candebug():
         print(msg, flush=True)
 
 
-def mapstatustoexitcode(status):
+def mapstatustoexitcode(status: str) -> int:
     if status == "OK":
         exitcode = 0
     elif status == "WARNING":
@@ -39,16 +40,29 @@ def mapstatustoexitcode(status):
     return exitcode
 
 
-def exitnagios(status, message):
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def execute_systemd_call(system, service, user):
+async def run_cmd(cmdline: list[str]) -> tuple[str, str, int]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    output = stdout.decode("utf-8").strip() if stdout else ""
+    errors = stderr.decode("utf-8").strip() if stderr else ""
+    exitcode = process.returncode
+    return output, errors, exitcode
+
+
+async def execute_systemd_call(system: bool, service: typing.Optional[str], user: str) -> str:
     cmdline = ["/usr/bin/systemctl"]
     if not system:
         cmdline = cmdline + ["-M", user + "@"]
@@ -62,23 +76,15 @@ async def execute_systemd_call(system, service, user):
         cmdline = cmdline + ["--no-legend"]
     infomsg(" ".join(cmdline))
 
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    output, errors, exitcode = await run_cmd(cmdline)
     infomsg(output)
     infomsg(errors)
-    infomsg(exitcode)
+    infomsg(str(exitcode))
 
     return output
 
 
-def parse_systemd_list(output, toleratecriticallist, toleratewarninglist, ignorelist):
+def parse_systemd_list(output: str, toleratecriticallist: list[str], toleratewarninglist: list[str], ignorelist: list[str]) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     oks = {}
     warnings = {}
     criticals = {}
@@ -103,7 +109,7 @@ def parse_systemd_list(output, toleratecriticallist, toleratewarninglist, ignore
     return oks, warnings, criticals
 
 
-async def generate_dicts(system, service, user, toleratecriticallist, toleratewarninglist, ignorelist):
+async def generate_dicts(system: bool, service: typing.Optional[str], user: str, toleratecriticallist: list[str], toleratewarninglist: list[str], ignorelist: list[str]) -> tuple[bool, dict[str, str], dict[str, str], dict[str, str]]:
     valid = True
     oks = {}
     warnings = {}
@@ -146,47 +152,47 @@ async def generate_dicts(system, service, user, toleratecriticallist, toleratewa
     return valid, oks, warnings, criticals
 
 
-async def systemd_check(service, system, user, toleratecriticallist, toleratewarninglist, ignorelist):
+async def systemd_check(service: typing.Optional[str], system: bool, user: str, toleratecriticallist: list[str], toleratewarninglist: list[str], ignorelist: list[str]) -> tuple[str, str]:
 
     if service is None:
         valid, oks, warnings, criticals = await generate_dicts(system, service, user, toleratecriticallist, toleratewarninglist, ignorelist)
         if valid != True:
-            exitnagios("CRITICAL", "issue calling systemd")
+            return ("CRITICAL", "issue calling systemd")
         else:
             infomsg("oks -> " + str(oks))
             infomsg("warnings -> " + str(warnings))
             infomsg("criticals -> " + str(criticals))
             if len(criticals) > 0:
                 if len(warnings) == 0:
-                    exitnagios("CRITICAL", "there are criticals " + str(criticals) + " | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
+                    return ("CRITICAL", "there are criticals " + str(criticals) + " | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
                 else:
-                    exitnagios("CRITICAL", "there are criticals " + str(criticals) + " and warnings " + str(warnings) + " | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
+                    return ("CRITICAL", "there are criticals " + str(criticals) + " and warnings " + str(warnings) + " | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
             elif len(warnings) > 0:
-                exitnagios("WARNING", "there are warnings " + str(warnings) + " | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
+                return ("WARNING", "there are warnings " + str(warnings) + " | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
             else:
-                exitnagios("OK", "no issues found | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
+                return ("OK", "no issues found | oks=" + str(len(oks)) + " warnings=" + str(len(warnings)) + " criticals=" + str(len(criticals)))
     else:
         output = await execute_systemd_call(system, service, user)
         if output == "":
-            exitnagios("CRITICAL", "issue calling systemd")
+            return ("CRITICAL", "issue calling systemd")
         else:
             status = output
             if status == "active":
-                exitnagios("OK", "unit " + service + " is active")
+                return ("OK", "unit " + service + " is active")
             elif service in toleratewarninglist:
-                exitnagios("OK", "unit " + service + " is tolerated from warning")
+                return ("OK", "unit " + service + " is tolerated from warning")
             elif service in ignorelist:
-                exitnagios("OK", "unit " + service + " is ignored")
+                return ("OK", "unit " + service + " is ignored")
             elif service in toleratecriticallist:
-                exitnagios("WARNING", "unit " + service + " is " + status + " instead of active")
+                return ("WARNING", "unit " + service + " is " + status + " instead of active")
             else:
-                exitnagios("CRITICAL", "unit " + service + " is " + status + " instead of active")
+                return ("CRITICAL", "unit " + service + " is " + status + " instead of active")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs=None):
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-s", "--service", dest="service", default=None, help="Name of the Service that is being tested")
     parser.add_argument("-m", "--system", action="store_true", dest="system", default=False, help="Check the global systemd (default)")
@@ -199,7 +205,7 @@ def parse_args(forcedargs=None):
     return args
 
 
-async def main(forcedargs=None):
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
@@ -207,7 +213,8 @@ async def main(forcedargs=None):
     toleratewarninglist = args.toleratewarning.replace(" ", ";").replace(",", ";").split(";")
     ignorelist = args.ignore.replace(" ", ";").replace(",", ";").split(";")
 
-    await systemd_check(args.service, args.system, args.user, toleratecriticallist, toleratewarninglist, ignorelist)
+    exit_status, exit_message = await systemd_check(args.service, args.system, args.user, toleratecriticallist, toleratewarninglist, ignorelist)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

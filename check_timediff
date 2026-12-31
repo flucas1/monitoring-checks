@@ -66,44 +66,48 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     # Validate required arguments
     if not args.server_time_format:
-        exitnagios("UNKNOWN", "Option -f/--format is required")
-    if not args.server_time:
-        exitnagios("UNKNOWN", "Option -t/--time is required")
-
-    # Validate logical thresholds
-    if args.warning_seconds >= args.critical_seconds:
-        exitnagios("UNKNOWN", "warning seconds (" + str(args.warning_seconds) + ") cannot be >= critical seconds (" + str(args.critical_seconds) + ")")
-
-    # Time format mapping
-    format_map = {
-        "us": "%m/%d/%Y %H:%M:%S",
-        "euro": "%d/%m/%Y %H:%M:%S",
-        "iso8601": "%Y-%m-%d %H:%M:%S",
-        "strict-iso8601": "%Y-%m-%dT%H:%M:%S"
-    }
-
-    # Convert Server Time to Epoch
-    try:
-        dt_format = format_map[args.server_time_format]
-        parsed_time = datetime.datetime.strptime(args.server_time, dt_format)
-        utc_time = parsed_time.astimezone(datetime.timezone.utc)
-        server_epoch_time = utc_time.timestamp()
-    except ValueError as e:
-        exitnagios("UNKNOWN", str(e))
-
-    local_epoch_time = datetime.datetime.now(datetime.timezone.utc).timestamp()
-    diff = abs(local_epoch_time - server_epoch_time)
-    diff_msg = str(diff) + " seconds"
-
-    # Evaluate against thresholds
-    if diff >= args.critical_seconds:
-        exitnagios("CRITICAL", diff_msg)
-    elif diff >= args.warning_seconds:
-        exitnagios("WARNING", diff_msg)
+        exit_message = "Option -f/--format is required"
+    elif not args.server_time:
+        exit_message = "Option -t/--time is required"
+    elif args.warning_seconds >= args.critical_seconds:
+        exit_message = "warning seconds (" + str(args.warning_seconds) + ") cannot be >= critical seconds (" + str(args.critical_seconds) + ")"
     else:
-        exitnagios("OK", diff_msg)
+        # Time format mapping
+        format_map = {
+            "us": "%m/%d/%Y %H:%M:%S",
+            "euro": "%d/%m/%Y %H:%M:%S",
+            "iso8601": "%Y-%m-%d %H:%M:%S",
+            "strict-iso8601": "%Y-%m-%dT%H:%M:%S"
+        }
+
+        # Convert Server Time to Epoch
+        try:
+            dt_format = format_map[args.server_time_format]
+            parsed_time = datetime.datetime.strptime(args.server_time, dt_format)
+            utc_time = parsed_time.astimezone(datetime.timezone.utc)
+            server_epoch_time = utc_time.timestamp()
+        except ValueError as e:
+            exit_message = str(e)
+        else:
+            local_epoch_time = datetime.datetime.now(datetime.timezone.utc).timestamp()
+            diff = abs(local_epoch_time - server_epoch_time)
+            diff_msg = str(diff) + " seconds"
+
+            # Evaluate against thresholds
+            if diff >= args.critical_seconds:
+                exit_status = "CRITICAL"
+            elif diff >= args.warning_seconds:
+                exit_status = "WARNING"
+            else:
+                exit_status = "OK"
+            exit_message = diff_msg
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

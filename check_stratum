@@ -4,6 +4,7 @@
 import sys
 import argparse
 import asyncio
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -40,16 +41,26 @@ def mapstatustoexitcode(status: str) -> int:
     return exitcode
 
 
-def exitnagios(status: str, message: str) -> None:
-    exitcode = mapstatustoexitcode(status)
-    print(status + ": " + message, flush=True)
+def exitnagios(exit_status: str, exit_message: str) -> None:
+    exitcode = mapstatustoexitcode(exit_status)
+    print(exit_status + ": " + exit_message, flush=True)
     sys.exit(exitcode)
 
 
 # -------------------------------------------------------------------------------
 
 
-async def check_stratum(hostname: str) -> None:
+async def run_cmd(cmdline: list[str]) -> typing.Tuple[int, bytes, bytes]:
+    process = await asyncio.create_subprocess_exec(
+        *cmdline,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate()
+    return process.returncode, stdout, stderr
+
+
+async def check_stratum(hostname: str) -> typing.Tuple[str, str]:
     cmdline = ["/usr/sbin/ntpdc", "-c", "sysinfo"]
     if hostname:
         cmdline.append(hostname)
@@ -57,19 +68,14 @@ async def check_stratum(hostname: str) -> None:
     infomsg("Running command: " + " ".join(cmdline))
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmdline,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            exitnagios("UNKNOWN", "Error executing ntpdc. Ensure the daemon is running and reachable.")
-
-        output = stdout.decode("utf-8").strip()
+        returncode, stdout, stderr = await run_cmd(cmdline)
     except Exception as e:
-        exitnagios("UNKNOWN", "Exception occurred: " + str(e))
+        return ("UNKNOWN", "Exception occurred: " + str(e))
+
+    if returncode != 0:
+        return ("UNKNOWN", "Error executing ntpdc. Ensure the daemon is running and reachable.")
+
+    output = stdout.decode("utf-8").strip()
 
     stratum = None
     peer = None
@@ -88,30 +94,30 @@ async def check_stratum(hostname: str) -> None:
                 peer = parts[2]
 
     if stratum is None:
-        exitnagios("UNKNOWN", "Could not determine stratum from ntpdc output.")
+        return ("UNKNOWN", "Could not determine stratum from ntpdc output.")
 
     if stratum < 3:
-        exitnagios("OK", "Level: " + str(stratum) + " (Excellent) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("OK", "Level: " + str(stratum) + " (Excellent) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     elif stratum < 4:
-        exitnagios("OK", "Level: " + str(stratum) + " (Good) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("OK", "Level: " + str(stratum) + " (Good) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     elif stratum < 5:
-        exitnagios("OK", "Level: " + str(stratum) + " (Normal) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("OK", "Level: " + str(stratum) + " (Normal) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     elif stratum < 6:
-        exitnagios("WARNING", "Level: " + str(stratum) + " (Warning) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("WARNING", "Level: " + str(stratum) + " (Warning) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     elif stratum < 7:
-        exitnagios("CRITICAL", "Level: " + str(stratum) + " (Critical) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("CRITICAL", "Level: " + str(stratum) + " (Critical) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     elif stratum < 16:
-        exitnagios("UNKNOWN", "Level: " + str(stratum) + " (Unknown Stratum Level reached) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("UNKNOWN", "Level: " + str(stratum) + " (Unknown Stratum Level reached) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     elif stratum == 16:
-        exitnagios("CRITICAL", "Level: " + str(stratum) + " (NTP Service is Dead!) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("CRITICAL", "Level: " + str(stratum) + " (NTP Service is Dead!) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
     else:
-        exitnagios("UNKNOWN", "Level: " + str(stratum) + " (Out of bounds) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
+        return ("UNKNOWN", "Level: " + str(stratum) + " (Out of bounds) System Peer: " + str(peer) + " |stratum=" + str(stratum) + ";")
 
 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check NTP stratum level")
     parser.add_argument("-H", "--hostname", nargs="?", default="", help="NTP server hostname (optional)")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
@@ -119,10 +125,12 @@ def parse_args(forcedargs: list = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
-    await check_stratum(args.hostname)
+
+    exit_status, exit_message = await check_stratum(args.hostname)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
