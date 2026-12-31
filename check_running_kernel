@@ -317,10 +317,10 @@ def find_boot_images(release: str) -> list[str]:
     return sorted(matched, key=_image_version_key)
 
 
-async def parse_linux_image_version(image_path: str) -> str:
+async def parse_linux_image_version(image_path: str) -> str | None:
     extracted_version, vendor = await asyncio.gather(get_image_version_linux(image_path), get_distro_id())
     if not extracted_version:
-        exitnagios("UNKNOWN", "Failed to get a version string from image " + image_path)
+        return None
 
     if vendor and vendor.lower() != "debian":
         extracted_version = re.sub(" \\(" + re.escape(vendor) + " [A-Za-z0-9.-]+ [A-Za-z0-9.-]+\\)", "", extracted_version, flags=re.IGNORECASE)
@@ -334,6 +334,8 @@ async def resolve_latest_boot_image(release: str) -> tuple[str, str]:
 
     on_disk = searched[-1]
     on_disk_version = await parse_linux_image_version(on_disk)
+    if extracted_version is None:
+        exitnagios("UNKNOWN", "Failed to get a version string from image " + image_path)
     return on_disk, on_disk_version
 
 

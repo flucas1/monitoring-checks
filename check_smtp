@@ -88,130 +88,131 @@ async def dosmtpcheck(protocol: str, hostname: str, port: int, sslmode: str, war
     else:
         socket.getaddrinfo = original_getaddrinfo
 
-    dossl = sslmode in ["tls", "starttls"]
-    infomsg("sslmode is " + str(sslmode))
-    infomsg("dossl is " + str(dossl))
-    smtpconnection = None
-    is_connected = False
-    insecure = True
-
     try:
-        start = time.monotonic()
-        sourcetuple = None
-        if source is not None:
-            sourcetuple = (source, 0)
-        tls_context = ssl.create_default_context()
-        if insecure:
-            tls_context.check_hostname = False
-            tls_context.verify_mode = ssl.CERT_NONE
-        is_tls = (sslmode == "tls")
-        is_starttls = (sslmode == "starttls")
-        smtpconnection = aiosmtplib.SMTP(hostname=hostname, port=port, start_tls=is_starttls, use_tls=is_tls, timeout=timeoutvalue, source_address=sourcetuple, tls_context=tls_context)
-        await smtpconnection.connect()
-        is_connected = True
-    except Exception as e:
-        infomsg("connection error - " + str(e))
-
-    if blocked is True:
-        if not is_connected:
-            return ("OK", "the connection is blocked as expected | time=-1 validity=-1")
-        else:
-            return (timeoutstatus, "the connection is responding but it was expected to be blocked | time=-1 validity=-1")
-
-    if is_connected:
-        certexpirationparsed = None
-        certexpirationraw = None
-        if dossl is True:
-            infomsg("checking SSL/TLS certificate")
-            try:
-                # 1. Try standard decoded peercert dict (populated when certificate is validated)
-                cert_data = smtpconnection.transport.get_extra_info("peercert")
-                infomsg("Peer cert: " + str(cert_data))
-
-                if cert_data and isinstance(cert_data, dict) and "notAfter" in cert_data:
-                    certexpirationraw = cert_data.get("notAfter")
-                    infomsg("Expiry date (raw): " + str(certexpirationraw))
-                    certexpirationparsed = dateutil.parser.parse(certexpirationraw)
-                else:
-                    # 2. Fallback: handles CERT_NONE / self-signed / unvalidated certificates
-                    ssl_obj = smtpconnection.transport.get_extra_info("ssl_object")
-                    if ssl_obj is not None:
-                        der_cert = ssl_obj.getpeercert(binary_form=True)
-                        if der_cert:
-                            cert = cryptography.x509.load_der_x509_certificate(der_cert)
-                            certexpirationparsed = cert.not_valid_after_utc
-                            certexpirationraw = str(certexpirationparsed)
-                            infomsg("Expiry date (from binary DER): " + str(certexpirationparsed))
-            except Exception:
-                infomsg(str(traceback.format_exc()))
-        else:
-            infomsg("skipping SSL/TLS certificate test")
+        dossl = sslmode in ["tls", "starttls"]
+        infomsg("sslmode is " + str(sslmode))
+        infomsg("dossl is " + str(dossl))
+        smtpconnection = None
+        is_connected = False
+        insecure = True
 
         try:
-            await smtpconnection.ehlo()
-            response, message = await smtpconnection.noop()
-            infomsg("initial response is " + str(response) + " " + str(message))
-            if response not in [200, 250]:
-                return ("CRITICAL", "initial check, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
-
-            testemailaddress = b"mailing-probe@example.net"
-            response, message = await smtpconnection.execute_command(b"MAIL FROM: " + testemailaddress)
-            infomsg("mailfrom response is " + str(response) + " " + str(message))
-
-            if response in [250]:
-                response, message = await smtpconnection.execute_command(b"RCPT TO: " + testemailaddress)
-                infomsg(str(response))
-                infomsg(str(message))
-                if response in [250, 251, 354]:
-                    if relay != "open":
-                        return ("CRITICAL", "found an open relay " + str(response) + ", but it should be closed | time=-1 validity=-1")
-                elif response in [550]:
-                    if relay != "closed":
-                        return ("CRITICAL", "found a closed relay " + str(response) + ", but it should be open | time=-1 validity=-1")
-            elif response in [555] and relay == "closed":
-                return ("OK", "closed relay with response " + str(response) + " | time=-1 validity=-1")
-            else:
-                return ("CRITICAL", "sending test, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
-
-            await smtpconnection.quit()
+            start = time.monotonic()
+            sourcetuple = None
+            if source is not None:
+                sourcetuple = (source, 0)
+            tls_context = ssl.create_default_context()
+            if insecure:
+                tls_context.check_hostname = False
+                tls_context.verify_mode = ssl.CERT_NONE
+            is_tls = (sslmode == "tls")
+            is_starttls = (sslmode == "starttls")
+            smtpconnection = aiosmtplib.SMTP(hostname=hostname, port=port, start_tls=is_starttls, use_tls=is_tls, timeout=timeoutvalue, source_address=sourcetuple, tls_context=tls_context)
+            await smtpconnection.connect()
+            is_connected = True
         except Exception as e:
-            infomsg("smtp session error - " + str(e))
-            infomsg(str(traceback.format_exc()))
-            return ("UNKNOWN", "unexpected error during smtp session - " + str(e) + " | time=-1 validity=-1")
+            infomsg("connection error - " + str(e))
 
-        duration = time.monotonic() - start
-        daysremaining = -1
+        if blocked is True:
+            if not is_connected:
+                return ("OK", "the connection is blocked as expected | time=-1 validity=-1")
+            else:
+                return (timeoutstatus, "the connection is responding but it was expected to be blocked | time=-1 validity=-1")
 
-        if duration >= critical:
-            return ("CRITICAL", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
-        elif duration >= warning:
-            return ("WARNING", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
-        else:
-            if dossl is True and certificatedays != "":
-                if certexpirationparsed is None:
-                    return ("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
-                else:
-                    today = datetime.datetime.now(datetime.timezone.utc)
-                    timeremaining = certexpirationparsed.timestamp() - today.timestamp()
-                    daysremaining = int(timeremaining / 86400)
+        if is_connected:
+            certexpirationparsed = None
+            certexpirationraw = None
+            if dossl is True:
+                infomsg("checking SSL/TLS certificate")
+                try:
+                    # 1. Try standard decoded peercert dict (populated when certificate is validated)
+                    cert_data = smtpconnection.transport.get_extra_info("peercert")
+                    infomsg("Peer cert: " + str(cert_data))
 
-                    certificatedaysparts = certificatedays.split(",")
-                    criticaldays = int(certificatedaysparts[0])
-                    if len(certificatedaysparts) > 1:
-                        warningdays = int(certificatedaysparts[1])
+                    if cert_data and isinstance(cert_data, dict) and "notAfter" in cert_data:
+                        certexpirationraw = cert_data.get("notAfter")
+                        infomsg("Expiry date (raw): " + str(certexpirationraw))
+                        certexpirationparsed = dateutil.parser.parse(certexpirationraw)
                     else:
-                        warningdays = -1
+                        # 2. Fallback: handles CERT_NONE / self-signed / unvalidated certificates
+                        ssl_obj = smtpconnection.transport.get_extra_info("ssl_object")
+                        if ssl_obj is not None:
+                            der_cert = ssl_obj.getpeercert(binary_form=True)
+                            if der_cert:
+                                cert = cryptography.x509.load_der_x509_certificate(der_cert)
+                                certexpirationparsed = cert.not_valid_after_utc
+                                certexpirationraw = str(certexpirationparsed)
+                                infomsg("Expiry date (from binary DER): " + str(certexpirationparsed))
+                except Exception:
+                    infomsg(str(traceback.format_exc()))
+            else:
+                infomsg("skipping SSL/TLS certificate test")
 
-                    if daysremaining >= 0 and daysremaining < criticaldays:
-                        return ("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
-                    elif daysremaining >= 0 and daysremaining < warningdays:
-                        return ("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+            try:
+                await smtpconnection.ehlo()
+                response, message = await smtpconnection.noop()
+                infomsg("initial response is " + str(response) + " " + str(message))
+                if response not in [200, 250]:
+                    return ("CRITICAL", "initial check, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
 
-            return ("OK", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
-    else:
-        return ("CRITICAL", "cannot init SMTP connection | time=-1 validity=-1")
+                testemailaddress = b"mailing-probe@example.net"
+                response, message = await smtpconnection.execute_command(b"MAIL FROM: " + testemailaddress)
+                infomsg("mailfrom response is " + str(response) + " " + str(message))
 
-    socket.getaddrinfo = original_getaddrinfo
+                if response in [250]:
+                    response, message = await smtpconnection.execute_command(b"RCPT TO: " + testemailaddress)
+                    infomsg(str(response))
+                    infomsg(str(message))
+                    if response in [250, 251, 354]:
+                        if relay != "open":
+                            return ("CRITICAL", "found an open relay " + str(response) + ", but it should be closed | time=-1 validity=-1")
+                    elif response in [550]:
+                        if relay != "closed":
+                            return ("CRITICAL", "found a closed relay " + str(response) + ", but it should be open | time=-1 validity=-1")
+                elif response in [555] and relay == "closed":
+                    return ("OK", "closed relay with response " + str(response) + " | time=-1 validity=-1")
+                else:
+                    return ("CRITICAL", "sending test, unexpected state - " + str(response) + ": " + str(message) + " | time=-1 validity=-1")
+
+                await smtpconnection.quit()
+            except Exception as e:
+                infomsg("smtp session error - " + str(e))
+                infomsg(str(traceback.format_exc()))
+                return ("UNKNOWN", "unexpected error during smtp session - " + str(e) + " | time=-1 validity=-1")
+
+            duration = time.monotonic() - start
+            daysremaining = -1
+
+            if duration >= critical:
+                return ("CRITICAL", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+            elif duration >= warning:
+                return ("WARNING", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+            else:
+                if dossl is True and certificatedays != "":
+                    if certexpirationparsed is None:
+                        return ("CRITICAL", "cannot parse certificate expiration date '" + str(certexpirationraw) + "' | time=" + str(duration) + " validity=0")
+                    else:
+                        today = datetime.datetime.now(datetime.timezone.utc)
+                        timeremaining = certexpirationparsed.timestamp() - today.timestamp()
+                        daysremaining = int(timeremaining / 86400)
+
+                        certificatedaysparts = certificatedays.split(",")
+                        criticaldays = int(certificatedaysparts[0])
+                        if len(certificatedaysparts) > 1:
+                            warningdays = int(certificatedaysparts[1])
+                        else:
+                            warningdays = -1
+
+                        if daysremaining >= 0 and daysremaining < criticaldays:
+                            return ("CRITICAL", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+                        elif daysremaining >= 0 and daysremaining < warningdays:
+                            return ("WARNING", "the certificate is expiring in '" + str(daysremaining) + "' days | time=" + str(duration) + " validity=" + str(daysremaining))
+
+                return ("OK", "it took " + str(duration) + " seconds to answer | time=" + str(duration) + " validity=" + str(daysremaining))
+        else:
+            return ("CRITICAL", "cannot init SMTP connection | time=-1 validity=-1")
+    finally:
+        socket.getaddrinfo = original_getaddrinfo
 
 
 # -------------------------------------------------------------------------------
@@ -252,29 +253,35 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if args.ipv6:
         protocol = "-6"
         exclist = exclist + 1
-    if (exclist > 1):
-        exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
-    elif (exclist < 1):
-        exitnagios("CRITICAL", "no protocol selected")
 
-    if (args.hostname == ""):
-        exitnagios("CRITICAL", "hostname not defined")
-
-    source = None
-    if args.source != "":
-        source = args.source
-
-    parts = args.timeout.split(":")
-    timeoutvalue = int(parts[0])
-    if len(parts) > 1:
-        timeoutstatus = parts[1]
+    if exclist > 1:
+        exit_status = "CRITICAL"
+        exit_message = "select ip protocol version 4 or 6, or 0 to relay on OS handling"
+    elif exclist < 1:
+        exit_status = "CRITICAL"
+        exit_message = "no protocol selected"
+    elif args.hostname == "":
+        exit_status = "CRITICAL"
+        exit_message = "hostname not defined"
     else:
-        timeoutstatus = "CRITICAL"
-    if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exit_status, exit_message = await dosmtpcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays, args.relay, args.blocked, source)
-        exitnagios(exit_status, exit_message)
-    else:
-        exitnagios("CRITICAL", "timeout status is not valid")
+        source = None
+        if args.source != "":
+            source = args.source
+
+        parts = args.timeout.split(":")
+        timeoutvalue = int(parts[0])
+        if len(parts) > 1:
+            timeoutstatus = parts[1]
+        else:
+            timeoutstatus = "CRITICAL"
+
+        if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
+            exit_status, exit_message = await dosmtpcheck(protocol, args.hostname, int(args.port), args.ssl, float(args.warning), float(args.critical), timeoutvalue, timeoutstatus, args.certificatedays, args.relay, args.blocked, source)
+        else:
+            exit_status = "CRITICAL"
+            exit_message = "timeout status is not valid"
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
