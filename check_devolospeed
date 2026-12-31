@@ -51,8 +51,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def getmacfromip(remoteIP: str) -> str:
-    cmdline = ["/usr/sbin/arp", "-n", str(remoteIP)]
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -62,35 +61,37 @@ async def getmacfromip(remoteIP: str) -> str:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return (exitcode, output, errors)
+
+
+async def getmacfromip(remoteIP: str) -> str:
+    errors = 0
+    cmdline = ["/usr/sbin/arp", "-n", str(remoteIP)]
+    exitcode, output, errormsg = await run_cmd(cmdline)
     infomsg("getmacfromip returncode: " + str(exitcode))
     if exitcode != 0:
-        infomsg("getmacfromip stderr: " + errors)
+        errors = errors + 1
+        infomsg("getmacfromip stderr: " + errormsg)
         return ""
     rows = output.split("\n")
-    infomsg(rows)
+    infomsg(str(rows))
     if len(rows) > 0:
         row = rows[1]
         parts = row.split()
         if len(parts) > 2:
-            infomsg(parts)
+            infomsg(str(parts))
             return parts[2]
     return ""
 
 
 async def findinterfaces() -> list[str]:
+    errors = 0
     cmdline = ["/usr/bin/plcdevs"]
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    exitcode, output, errormsg = await run_cmd(cmdline)
     infomsg("findinterfaces returncode: " + str(exitcode))
     if exitcode != 0:
-        infomsg("findinterfaces stderr: " + errors)
+        errors = errors + 1
+        infomsg("findinterfaces stderr: " + errormsg)
         return []
     result = []
     for row in output.split("\n"):
@@ -101,29 +102,23 @@ async def findinterfaces() -> list[str]:
 
 
 async def getspeeds(interface: str, targetmac: str) -> tuple | None:
+    errors = 0
     cmdline = ["/usr/bin/plcstat", "-i", interface, "-t", "-q"]
-    process = await asyncio.create_subprocess_exec(
-        *cmdline,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await process.communicate()
-    output = stdout.decode("utf-8").strip() if stdout else ""
-    errors = stderr.decode("utf-8").strip() if stderr else ""
-    exitcode = process.returncode
+    exitcode, output, errormsg = await run_cmd(cmdline)
     infomsg("getspeeds returncode: " + str(exitcode))
     if exitcode != 0:
-        infomsg("getspeeds stderr: " + errors)
+        errors = errors + 1
+        infomsg("getspeeds stderr: " + errormsg)
         return None
     rows = output.split("\n")
-    infomsg(rows)
+    infomsg(str(rows))
     for row in rows:
         parts = row.split()
         if len(parts) > 6:
             infomsg(parts[3])
             if (parts[3] == targetmac):
                 speeds = [parts[5], parts[6]]
-                infomsg(speeds)
+                infomsg(str(speeds))
                 return (speeds)
 
     return None
