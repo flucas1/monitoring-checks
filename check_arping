@@ -47,8 +47,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doarpingcall(hostname: str, packets: int, timeout: int) -> None:
-    cmdline = ["/usr/sbin/arping", "-C", str(packets), "-w", str(timeout), hostname]
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -58,6 +57,12 @@ async def doarpingcall(hostname: str, packets: int, timeout: int) -> None:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return exitcode, output, errors
+
+
+async def doarpingcall(hostname: str, packets: int, timeout: int) -> None:
+    cmdline = ["/usr/sbin/arping", "-C", str(packets), "-w", str(timeout), hostname]
+    exitcode, output, errors = await run_cmd(cmdline)
 
     infomsg(output)
     infomsg(errors)

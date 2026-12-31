@@ -48,10 +48,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doclamdcall(filetest: str) -> None:
-    start = time.monotonic()
-
-    cmdline = ["/usr/bin/clamdscan", "--stream", "--stdout", "--infected", "--no-summary", filetest]
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -61,6 +58,14 @@ async def doclamdcall(filetest: str) -> None:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return exitcode, output, errors
+
+
+async def doclamdcall(filetest: str) -> None:
+    start = time.monotonic()
+
+    cmdline = ["/usr/bin/clamdscan", "--stream", "--stdout", "--infected", "--no-summary", filetest]
+    exitcode, output, errors = await run_cmd(cmdline)
 
     duration = time.monotonic() - start
 

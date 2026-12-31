@@ -49,8 +49,7 @@ def exitnagios(status: str, message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def doconnectionscall(warning: str, critical: str) -> None:
-    cmdline = ["/usr/bin/ss", "-s"]
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         *cmdline,
         stdout=asyncio.subprocess.PIPE,
@@ -60,6 +59,12 @@ async def doconnectionscall(warning: str, critical: str) -> None:
     output = stdout.decode("utf-8").strip() if stdout else ""
     errors = stderr.decode("utf-8").strip() if stderr else ""
     exitcode = process.returncode
+    return exitcode, output, errors
+
+
+async def doconnectionscall(warning: str, critical: str) -> None:
+    cmdline = ["/usr/bin/ss", "-s"]
+    exitcode, output, errors = await run_cmd(cmdline)
 
     if exitcode == 0:
         lines = output.splitlines()

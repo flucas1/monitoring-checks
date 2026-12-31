@@ -112,7 +112,8 @@ async def checkcameravalid(camerapath: str, entry: str) -> bool:
     result = False
     fullpath = os.path.join(camerapath, entry)
 
-    if time.monotonic() - os.path.getmtime(fullpath) < 3600:
+    localtime = time.time()
+    if localtime - os.path.getmtime(fullpath) < 3600:
         async with aiofiles.open(fullpath, "rb") as f:
             imagedata = await f.read()
         im = PIL.Image.open(io.BytesIO(imagedata))
