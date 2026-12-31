@@ -1,8 +1,9 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
-import asyncio
 import argparse
+import asyncio
+import socket
 import sys
 import typing
 
@@ -51,7 +52,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def run_cmd(cmdline: list[str]) -> str:
+async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
     try:
         process = await asyncio.create_subprocess_exec(
             *cmdline,
@@ -59,19 +60,21 @@ async def run_cmd(cmdline: list[str]) -> str:
             stderr=asyncio.subprocess.PIPE
         )
         stdout, stderr = await process.communicate()
+        stdout_str = stdout.decode().strip() if stdout else ""
+        stderr_str = stderr.decode().strip() if stderr else ""
         if process.returncode != 0:
             infomsg("Command failed with returncode " + str(process.returncode) + ": " + " ".join(cmdline))
-            return ""
-        return stdout.decode().strip() if stdout else ""
-    except (asyncio.SubprocessError, OSError):
-        return ""
+        return (process.returncode, stdout_str, stderr_str)
+    except (asyncio.SubprocessError, OSError) as e:
+        infomsg("Command exception: " + str(e))
+        return (1, "", str(e))
 
 
 async def get_current_ip(ahosts_type: str, fqdn: str) -> str:
     """Emulates `getent ahosts<v4/v6> $(hostname -f) | awk '{print $1}' | uniq`"""
     cmdline = ["/usr/bin/getent", ahosts_type, fqdn]
-    output = await run_cmd(cmdline)
-    if not output:
+    returncode, output, _ = await run_cmd(cmdline)
+    if returncode != 0 or not output:
         return ""
 
     ips = []
@@ -91,10 +94,11 @@ async def get_current_ip(ahosts_type: str, fqdn: str) -> str:
     return "\n".join(unique_ips)
 
 
-async def check_ipv4(fqdn: str) -> str:
-    errors = ""
+async def check_ipv4(fqdn: str) -> typing.Optional[str]:
     cmdline = ["/usr/bin/dig", fqdn, "@127.0.0.1", "-p", "52", "+short", "A"]
-    list_ipv4_out = await run_cmd(cmdline)
+    returncode, list_ipv4_out, _ = await run_cmd(cmdline)
+    if returncode != 0:
+        return " - cannot resolve A"
     list_ipv4 = list_ipv4_out.split() if list_ipv4_out else []
     current_ipv4 = await get_current_ip("ahostsv4", fqdn)
 
@@ -105,15 +109,16 @@ async def check_ipv4(fqdn: str) -> str:
             break
 
     if not ipv4_ok:
-        errors += " - cannot resolve A"
+        return " - cannot resolve A"
 
-    return errors
+    return None
 
 
-async def check_ipv6(fqdn: str) -> str:
-    errors = ""
+async def check_ipv6(fqdn: str) -> typing.Optional[str]:
     cmdline = ["/usr/bin/dig", fqdn, "@127.0.0.1", "-p", "52", "+short", "AAAA"]
-    list_ipv6_out = await run_cmd(cmdline)
+    returncode, list_ipv6_out, _ = await run_cmd(cmdline)
+    if returncode != 0:
+        return " - cannot resolve AAAA"
     list_ipv6 = list_ipv6_out.split() if list_ipv6_out else []
     current_ipv6 = await get_current_ip("ahostsv6", fqdn)
 
@@ -124,9 +129,9 @@ async def check_ipv6(fqdn: str) -> str:
             break
 
     if not ipv6_ok:
-        errors += " - cannot resolve AAAA"
+        return " - cannot resolve AAAA"
 
-    return errors
+    return None
 
 
 # -------------------------------------------------------------------------------
@@ -148,8 +153,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     exit_status = "UNKNOWN"
     exit_message = ""
 
-    cmdline = ["/usr/bin/hostname", "-f"]
-    fqdn = await run_cmd(cmdline)
+    fqdn = socket.getfqdn()
 
     if not fqdn:
         exit_status = "CRITICAL"
@@ -158,10 +162,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         errors = ""
         if not args.ipv6:
             ipv4_errors = await check_ipv4(fqdn)
-            errors += ipv4_errors
+            if ipv4_errors is not None:
+                errors += ipv4_errors
         if not args.ipv4:
             ipv6_errors = await check_ipv6(fqdn)
-            errors += ipv6_errors
+            if ipv6_errors is not None:
+                errors += ipv6_errors
 
         if errors:
             exit_status = "CRITICAL"
