@@ -18,13 +18,14 @@ async def process_file(file_path: str, model: str, prompt: str, rules_path: str,
     aider_path = shutil.which("aider")
     if aider_path is None:
         print("Aider executable not found in PATH")
-        return False
+        return False, "aider not found in PATH"
 
     cmdline = [aider_path, "--read", rules_path, file_path, "--message", prompt, "--model", model, "--encoding", "utf8", "--edit-format", "whole", "--no-auto-commits", "--no-stream"]
     if yes:
         cmdline.insert(1, "--yes")
 
     success = False
+    reason = None
     try:
         print("EXECUTING -> " + " ".join(cmdline))
         process = await asyncio.create_subprocess_exec(*cmdline, env=custom_env)
@@ -35,16 +36,18 @@ async def process_file(file_path: str, model: str, prompt: str, rules_path: str,
             print("[" + str(index) + "/" + str(total) + "] Successfully processed " + file_name)
             success = True
         else:
-            print("[" + str(index) + "/" + str(total) + "] Aider failed on " + file_name + " with exit code: " + str(process.returncode))
+            reason = "exit code " + str(process.returncode)
+            print("[" + str(index) + "/" + str(total) + "] Aider failed on " + file_name + " with " + reason)
 
     except Exception as e:
-        print("[" + str(index) + "/" + str(total) + "] Aider failed on " + file_name + " with error: " + str(e))
+        reason = str(e)
+        print("[" + str(index) + "/" + str(total) + "] Aider failed on " + file_name + " with error: " + reason)
 
-    return success
+    return success, reason
 
 
 async def run_aider(target_dir: str, file_list: list, starting_pattern: str, ending_pattern: str, model: str, prompt: str, rules_path: str, yes: bool, start_from: str):
-    error_count = 0
+    failed_calls = []
 
     exclude_files = ["___run_aider.py", "___run_fix_syntax.py"]
     shebang_filter = "python"
@@ -93,15 +96,12 @@ async def run_aider(target_dir: str, file_list: list, starting_pattern: str, end
         custom_env = os.environ.copy()
         custom_env["OLLAMA_API_BASE"] = "http://127.0.0.1:11434"
 
-        failedfiles = []
         for idx, file_path in enumerate(target_files, start=1):
-            success = await process_file(file_path, model, prompt, rules_path, custom_env, yes, idx, total)
-            if success == False:
-                failedfiles.append(file_path)
-                error_count += 1
-        print("failed files: " + str(failedfiles))
+            success, reason = await process_file(file_path, model, prompt, rules_path, custom_env, yes, idx, total)
+            if not success:
+                failed_calls.append((file_path, reason))
 
-    return error_count
+    return failed_calls
 
 
 async def update_aider():
@@ -169,7 +169,15 @@ async def main():
         print("Missing rules file: " + rules_path)
         sys.exit(1)
 
-    error_count += await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, args.yes, args.start_from)
+    failed_calls = await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, args.yes, args.start_from)
+
+    if len(failed_calls) > 0:
+        error += 1
+        print("\nFailing aider calls (" + str(len(failed_calls)) + "):")
+        for file_path, reason in failed_calls:
+            print("  - " + file_path + ": " + str(reason))
+    else:
+        print("\nAll calls to aider were succeessful")
 
     if sys.__stdin__.isatty():
         input("Press Enter to continue...")
