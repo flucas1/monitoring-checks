@@ -62,14 +62,6 @@ STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
 STATE_DEPENDENT = 4
 
-STATE_TEXT = {
-    STATE_OK: "OK",
-    STATE_WARNING: "WARNING",
-    STATE_CRITICAL: "CRITICAL",
-    STATE_UNKNOWN: "UNKNOWN",
-    STATE_DEPENDENT: "DEPENDENT",
-}
-
 NP_MATCH_NONE = 0
 NP_MATCH_ALL = 1 << 0
 NP_MATCH_EXACT = 1 << 1
@@ -241,7 +233,13 @@ def mp_exit(overall: dict) -> None:
     for sub in overall["subchecks"]:
         traverse(sub)
 
-    state_str = STATE_TEXT.get(worst_state, "UNKNOWN")
+    state_str = {
+        STATE_OK: "OK",
+        STATE_WARNING: "WARNING",
+        STATE_CRITICAL: "CRITICAL",
+        STATE_UNKNOWN: "UNKNOWN",
+        STATE_DEPENDENT: "DEPENDENT",
+    }.get(worst_state, "UNKNOWN")
     summary = overall["ok_summary"] if worst_state == STATE_OK else " - ".join(outputs)
     if worst_state == STATE_OK and outputs:
         summary = overall["ok_summary"] + " - " + " - ".join(outputs)
@@ -311,7 +309,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
         exitnagios("UNKNOWN", "You must provide a server address")
 
     if not args.server_address.startswith("/") and not is_host(args.server_address):
-        exitnagios("CRITICAL", "TCP " + STATE_TEXT[STATE_CRITICAL] + " - Invalid hostname, address or socket: " + args.server_address)
+        exitnagios("CRITICAL", "Invalid hostname, address or socket: " + args.server_address)
 
     if not is_intpos(args.timeout):
         exitnagios("UNKNOWN", "Timeout interval must be a positive integer")
