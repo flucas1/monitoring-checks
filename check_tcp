@@ -255,150 +255,6 @@ def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: in
         return STATE_UNKNOWN
 
 
-# -------------------------------------------------------------------------------
-
-
-def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
-    global socket_timeout, address_family
-
-    parser = argparse.ArgumentParser(description="TCP check")
-    parser.add_argument("server_address", nargs="?", default=None, help="Server address or Unix socket path")
-    parser.add_argument("-H", "--hostname", default=None, help="Server hostname or address")
-    parser.add_argument("-c", "--critical", type=float, default=0.0, help="Critical time threshold in seconds")
-    parser.add_argument("-j", "--jail", action="store_true", help="Hide output")
-    parser.add_argument("-w", "--warning", type=float, default=0.0, help="Warning time threshold in seconds")
-    parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Socket timeout in seconds")
-    parser.add_argument("-p", "--port", type=int, default=0, help="Server port")
-    parser.add_argument("-E", "--escape", action="store_true", help="Enable escape sequences in send/quit")
-    parser.add_argument("-s", "--send", default=None, help="String to send")
-    parser.add_argument("-e", "--expect", action="append", default=None, help="Expected response string")
-    parser.add_argument("-m", "--maxbytes", type=int, default=0, help="Maximum bytes to receive")
-    parser.add_argument("-q", "--quit", default=None, help="Quit string to send")
-    parser.add_argument("-r", "--refuse", default=None, help="State on connection refuse (ok, warn, crit)")
-    parser.add_argument("-M", "--mismatch", default=None, help="State on expect mismatch (ok, warn, crit)")
-    parser.add_argument("-l", "--delay", type=int, default=0, help="Delay in seconds before reading")
-    parser.add_argument("-D", "--certificate", default=None, help="Certificate expiration thresholds (warn,crit or crit)")
-    parser.add_argument("-S", "--ssl", action="store_true", help="Use TLS")
-    parser.add_argument("-N", "--sni", default=None, help="SNI hostname for TLS")
-    parser.add_argument("-A", "--all", action="store_true", help="All expect strings must match")
-    parser.add_argument("-O", "--output-format", default=None, help="Output format")
-    parser.add_argument("-4", "--use-ipv4", action="store_true", help="Use IPv4 only")
-    parser.add_argument("-6", "--use-ipv6", action="store_true", help="Use IPv6 only")
-    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-
-    args = parser.parse_args(forcedargs)
-
-    if args.hostname is not None:
-        args.server_address = args.hostname
-
-    if args.server_address is None:
-        exitnagios("UNKNOWN", "You must provide a server address")
-
-    if not args.server_address.startswith("/") and not is_host(args.server_address):
-        exitnagios("CRITICAL", "Invalid hostname, address or socket: " + args.server_address)
-
-    if not is_intpos(args.timeout):
-        exitnagios("UNKNOWN", "Timeout interval must be a positive integer")
-    socket_timeout = args.timeout
-
-    if args.port and not is_intpos(args.port):
-        exitnagios("UNKNOWN", "Port must be a positive integer")
-
-    if args.maxbytes and not is_intpos(args.maxbytes):
-        exitnagios("UNKNOWN", "Maxbytes must be a positive integer")
-
-    if args.delay and not is_intpos(args.delay):
-        exitnagios("UNKNOWN", "Delay must be a positive integer")
-
-    if args.use_ipv4:
-        address_family = socket.AF_INET
-    elif args.use_ipv6:
-        address_family = socket.AF_INET6
-
-    return args
-
-
-def _build_config(args: argparse.Namespace) -> dict:
-    config = check_tcp_config_init()
-
-    config["server_address"] = args.server_address
-    config["server_port"] = args.port
-    config["hide_output"] = args.jail
-    config["maxbytes"] = args.maxbytes
-    config["delay"] = args.delay
-    config["warning_time"] = args.warning
-    config["critical_time"] = args.critical
-    config["warning_time_set"] = args.warning > 0
-    config["critical_time_set"] = args.critical > 0
-    config["match_flags"] |= NP_MATCH_VERBOSE
-
-    if args.all:
-        config["match_flags"] |= NP_MATCH_ALL
-
-    if args.send is not None:
-        if args.escape:
-            config["send"] = np_escaped_string(args.send)
-        else:
-            config["send"] = args.send
-
-    if args.expect is not None:
-        config["match_flags"] &= ~NP_MATCH_EXACT
-        config["server_expect"] = args.expect
-
-    if args.quit is not None:
-        if args.escape:
-            config["quit"] = np_escaped_string(args.quit)
-        else:
-            config["quit"] = args.quit + "\r\n"
-
-    if args.refuse is not None:
-        if args.refuse.startswith("ok"):
-            config["econn_refuse_state"] = STATE_OK
-        elif args.refuse.startswith("warn"):
-            config["econn_refuse_state"] = STATE_WARNING
-        elif args.refuse.startswith("crit"):
-            config["econn_refuse_state"] = STATE_CRITICAL
-        else:
-            exitnagios("UNKNOWN", "Refuse must be one of ok, warn, crit")
-
-    if args.mismatch is not None:
-        if args.mismatch.startswith("ok"):
-            config["expect_mismatch_state"] = STATE_OK
-        elif args.mismatch.startswith("warn"):
-            config["expect_mismatch_state"] = STATE_WARNING
-        elif args.mismatch.startswith("crit"):
-            config["expect_mismatch_state"] = STATE_CRITICAL
-        else:
-            exitnagios("UNKNOWN", "Mismatch must be one of ok, warn, crit")
-
-    if args.certificate is not None:
-        if "," in args.certificate:
-            warn_part, crit_part = args.certificate.split(",", 1)
-            if not is_intnonneg(warn_part):
-                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + warn_part)
-            if not is_intnonneg(crit_part):
-                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + crit_part)
-            config["days_till_exp_warn"] = int(warn_part)
-            config["days_till_exp_crit"] = int(crit_part)
-        else:
-            config["days_till_exp_crit"] = 0
-            if not is_intnonneg(args.certificate):
-                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + args.certificate)
-            config["days_till_exp_warn"] = int(args.certificate)
-        config["check_cert"] = True
-        config["use_tls"] = True
-
-    if args.ssl:
-        config["use_tls"] = True
-
-    if args.sni is not None:
-        config["use_tls"] = True
-        config["sni_specified"] = True
-        config["sni"] = args.sni
-
-    return config
-
-
 def _build_ssl_context(config: dict) -> typing.Tuple[typing.Optional[ssl.SSLContext], typing.Optional[str]]:
     ssl_context = None
     ssl_server_hostname = None
@@ -546,6 +402,150 @@ def _record_elapsed_time(config: dict, start_time: float, overall: dict) -> None
 
     elapsed_time_result["perfdata"].append(time_pd)
     overall["subchecks"].append(elapsed_time_result)
+
+
+# -------------------------------------------------------------------------------
+
+
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
+    global socket_timeout, address_family
+
+    parser = argparse.ArgumentParser(description="TCP check")
+    parser.add_argument("server_address", nargs="?", default=None, help="Server address or Unix socket path")
+    parser.add_argument("-H", "--hostname", default=None, help="Server hostname or address")
+    parser.add_argument("-c", "--critical", type=float, default=0.0, help="Critical time threshold in seconds")
+    parser.add_argument("-j", "--jail", action="store_true", help="Hide output")
+    parser.add_argument("-w", "--warning", type=float, default=0.0, help="Warning time threshold in seconds")
+    parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Socket timeout in seconds")
+    parser.add_argument("-p", "--port", type=int, default=0, help="Server port")
+    parser.add_argument("-E", "--escape", action="store_true", help="Enable escape sequences in send/quit")
+    parser.add_argument("-s", "--send", default=None, help="String to send")
+    parser.add_argument("-e", "--expect", action="append", default=None, help="Expected response string")
+    parser.add_argument("-m", "--maxbytes", type=int, default=0, help="Maximum bytes to receive")
+    parser.add_argument("-q", "--quit", default=None, help="Quit string to send")
+    parser.add_argument("-r", "--refuse", default=None, help="State on connection refuse (ok, warn, crit)")
+    parser.add_argument("-M", "--mismatch", default=None, help="State on expect mismatch (ok, warn, crit)")
+    parser.add_argument("-l", "--delay", type=int, default=0, help="Delay in seconds before reading")
+    parser.add_argument("-D", "--certificate", default=None, help="Certificate expiration thresholds (warn,crit or crit)")
+    parser.add_argument("-S", "--ssl", action="store_true", help="Use TLS")
+    parser.add_argument("-N", "--sni", default=None, help="SNI hostname for TLS")
+    parser.add_argument("-A", "--all", action="store_true", help="All expect strings must match")
+    parser.add_argument("-O", "--output-format", default=None, help="Output format")
+    parser.add_argument("-4", "--use-ipv4", action="store_true", help="Use IPv4 only")
+    parser.add_argument("-6", "--use-ipv6", action="store_true", help="Use IPv6 only")
+    parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
+
+    args = parser.parse_args(forcedargs)
+
+    if args.hostname is not None:
+        args.server_address = args.hostname
+
+    if args.server_address is None:
+        exitnagios("UNKNOWN", "You must provide a server address")
+
+    if not args.server_address.startswith("/") and not is_host(args.server_address):
+        exitnagios("CRITICAL", "Invalid hostname, address or socket: " + args.server_address)
+
+    if not is_intpos(args.timeout):
+        exitnagios("UNKNOWN", "Timeout interval must be a positive integer")
+    socket_timeout = args.timeout
+
+    if args.port and not is_intpos(args.port):
+        exitnagios("UNKNOWN", "Port must be a positive integer")
+
+    if args.maxbytes and not is_intpos(args.maxbytes):
+        exitnagios("UNKNOWN", "Maxbytes must be a positive integer")
+
+    if args.delay and not is_intpos(args.delay):
+        exitnagios("UNKNOWN", "Delay must be a positive integer")
+
+    if args.use_ipv4:
+        address_family = socket.AF_INET
+    elif args.use_ipv6:
+        address_family = socket.AF_INET6
+
+    return args
+
+
+def _build_config(args: argparse.Namespace) -> dict:
+    config = check_tcp_config_init()
+
+    config["server_address"] = args.server_address
+    config["server_port"] = args.port
+    config["hide_output"] = args.jail
+    config["maxbytes"] = args.maxbytes
+    config["delay"] = args.delay
+    config["warning_time"] = args.warning
+    config["critical_time"] = args.critical
+    config["warning_time_set"] = args.warning > 0
+    config["critical_time_set"] = args.critical > 0
+    config["match_flags"] |= NP_MATCH_VERBOSE
+
+    if args.all:
+        config["match_flags"] |= NP_MATCH_ALL
+
+    if args.send is not None:
+        if args.escape:
+            config["send"] = np_escaped_string(args.send)
+        else:
+            config["send"] = args.send
+
+    if args.expect is not None:
+        config["match_flags"] &= ~NP_MATCH_EXACT
+        config["server_expect"] = args.expect
+
+    if args.quit is not None:
+        if args.escape:
+            config["quit"] = np_escaped_string(args.quit)
+        else:
+            config["quit"] = args.quit + "\r\n"
+
+    if args.refuse is not None:
+        if args.refuse.startswith("ok"):
+            config["econn_refuse_state"] = STATE_OK
+        elif args.refuse.startswith("warn"):
+            config["econn_refuse_state"] = STATE_WARNING
+        elif args.refuse.startswith("crit"):
+            config["econn_refuse_state"] = STATE_CRITICAL
+        else:
+            exitnagios("UNKNOWN", "Refuse must be one of ok, warn, crit")
+
+    if args.mismatch is not None:
+        if args.mismatch.startswith("ok"):
+            config["expect_mismatch_state"] = STATE_OK
+        elif args.mismatch.startswith("warn"):
+            config["expect_mismatch_state"] = STATE_WARNING
+        elif args.mismatch.startswith("crit"):
+            config["expect_mismatch_state"] = STATE_CRITICAL
+        else:
+            exitnagios("UNKNOWN", "Mismatch must be one of ok, warn, crit")
+
+    if args.certificate is not None:
+        if "," in args.certificate:
+            warn_part, crit_part = args.certificate.split(",", 1)
+            if not is_intnonneg(warn_part):
+                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + warn_part)
+            if not is_intnonneg(crit_part):
+                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + crit_part)
+            config["days_till_exp_warn"] = int(warn_part)
+            config["days_till_exp_crit"] = int(crit_part)
+        else:
+            config["days_till_exp_crit"] = 0
+            if not is_intnonneg(args.certificate):
+                exitnagios("UNKNOWN", "Invalid certificate expiration period: " + args.certificate)
+            config["days_till_exp_warn"] = int(args.certificate)
+        config["check_cert"] = True
+        config["use_tls"] = True
+
+    if args.ssl:
+        config["use_tls"] = True
+
+    if args.sni is not None:
+        config["use_tls"] = True
+        config["sni_specified"] = True
+        config["sni"] = args.sni
+
+    return config
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
