@@ -303,9 +303,7 @@ def _record_elapsed_time(start_time: float, warning_time: float, critical_time: 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> typing.Tuple[argparse.Namespace, str, str]:
-    global socket_timeout, address_family
-
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="TCP check")
     parser.add_argument("server_address", nargs="?", default=None, help="Server address or Unix socket path")
     parser.add_argument("-H", "--hostname", default=None, help="Server hostname or address")
@@ -331,118 +329,115 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> typing.T
     parser.add_argument("-4", "--use-ipv4", action="store_true", help="Use IPv4 only")
     parser.add_argument("-6", "--use-ipv6", action="store_true", help="Use IPv6 only")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
-    args = parser.parse_args(forcedargs)
-    return args
+    return parser.parse_args(forcedargs)
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args, err_status, err_msg = parse_args(forcedargs)
+    global socket_timeout, address_family
+
+    args = parse_args(forcedargs)
     setcandebug(args.debug)
 
     if args.hostname is not None:
         args.server_address = args.hostname
 
-    if args.server_address is None:
-        return args, "UNKNOWN", "You must provide a server address"
-
-    if not args.server_address.startswith("/") and not is_host(args.server_address):
-        return args, "CRITICAL", "Invalid hostname, address or socket: " + args.server_address
-
-    if not is_intpos(args.timeout):
-        return args, "UNKNOWN", "Timeout interval must be a positive integer"
-    socket_timeout = args.timeout
-
-    for label, value in (("Port", args.port), ("Maxbytes", args.maxbytes), ("Delay", args.delay)):
-        if value and not is_intpos(value):
-            return args, "UNKNOWN", label + " must be a positive integer"
-
-    if args.use_ipv4:
-        address_family = socket.AF_INET
-    elif args.use_ipv6:
-        address_family = socket.AF_INET6
-
-    if err_msg:
-        exitnagios(err_status, err_msg)
-        return
-
-
-    send = np_escaped_string(args.send) if (args.send is not None and args.escape) else args.send
-    quit_str = np_escaped_string(args.quit) if (args.quit is not None and args.escape) else (args.quit + "\r\n" if args.quit is not None else None)
-    server_expect = args.expect or []
-    refuse_state, err_status, err_msg = _parse_state_arg(args.refuse, "CRITICAL", "refuse")
-    mismatch_state, mismatch_err_status, mismatch_err_msg = _parse_state_arg(args.mismatch, "WARNING", "mismatch")
-    check_cert, warn_days, crit_days, cert_err_status, cert_err_msg = _parse_cert_thresholds(args.certificate)
-    use_tls = args.ssl or check_cert or (args.sni is not None)
-
-    worst_state = "UNKNOWN"
-    outputs: typing.List[str] = []
-    perfdata: typing.List[str] = []
     exit_status = ""
     exit_message = ""
 
-    if err_msg:
-        exit_status, exit_message = err_status, err_msg
-    elif mismatch_err_msg:
-        exit_status, exit_message = mismatch_err_status, mismatch_err_msg
-    elif cert_err_msg:
-        exit_status, exit_message = cert_err_status, cert_err_msg
+    if args.server_address is None:
+        exit_status, exit_message = "UNKNOWN", "You must provide a server address"
+    elif not args.server_address.startswith("/") and not is_host(args.server_address):
+        exit_status, exit_message = "CRITICAL", "Invalid hostname, address or socket: " + args.server_address
+    elif not is_intpos(args.timeout):
+        exit_status, exit_message = "UNKNOWN", "Timeout interval must be a positive integer"
     else:
-        infomsg("Port: " + str(args.port))
-        start_time = time.monotonic()
+        socket_timeout = args.timeout
+        for label, value in (("Port", args.port), ("Maxbytes", args.maxbytes), ("Delay", args.delay)):
+            if value and not is_intpos(value):
+                exit_status, exit_message = "UNKNOWN", label + " must be a positive integer"
+                break
 
-        reader, writer, conn_err_status, conn_err_msg = await _connect(args.server_address, args.port, use_tls, check_cert, args.sni, refuse_state, args.state, outputs)
-        if conn_err_msg:
-            exit_status, exit_message = conn_err_status, conn_err_msg
-        elif reader is None and writer is None:
-            worst_state = _record_elapsed_time(start_time, args.warning, args.critical, "OK", outputs, perfdata)
-            exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
+    if not exit_status:
+        if args.use_ipv4:
+            address_family = socket.AF_INET
+        elif args.use_ipv6:
+            address_family = socket.AF_INET6
+
+        send = np_escaped_string(args.send) if (args.send is not None and args.escape) else args.send
+        quit_str = np_escaped_string(args.quit) if (args.quit is not None and args.escape) else (args.quit + "\r\n" if args.quit is not None else None)
+        server_expect = args.expect or []
+        refuse_state, refuse_err_status, refuse_err_msg = _parse_state_arg(args.refuse, "CRITICAL", "refuse")
+        mismatch_state, mismatch_err_status, mismatch_err_msg = _parse_state_arg(args.mismatch, "WARNING", "mismatch")
+        check_cert, warn_days, crit_days, cert_err_status, cert_err_msg = _parse_cert_thresholds(args.certificate)
+        use_tls = args.ssl or check_cert or (args.sni is not None)
+
+        worst_state = "UNKNOWN"
+        outputs: typing.List[str] = []
+        perfdata: typing.List[str] = []
+
+        if refuse_err_msg:
+            exit_status, exit_message = refuse_err_status, refuse_err_msg
+        elif mismatch_err_msg:
+            exit_status, exit_message = mismatch_err_status, mismatch_err_msg
+        elif cert_err_msg:
+            exit_status, exit_message = cert_err_status, cert_err_msg
         else:
-            worst_state = "OK"
+            infomsg("Port: " + str(args.port))
+            start_time = time.monotonic()
 
-            if use_tls:
-                worst_state = _check_tls(writer, check_cert, warn_days, crit_days, worst_state, outputs)
+            reader, writer, conn_err_status, conn_err_msg = await _connect(args.server_address, args.port, use_tls, check_cert, args.sni, refuse_state, args.state, outputs)
+            if conn_err_msg:
+                exit_status, exit_message = conn_err_status, conn_err_msg
+            elif reader is None and writer is None:
+                worst_state = _record_elapsed_time(start_time, args.warning, args.critical, "OK", outputs, perfdata)
+                exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
+            else:
+                worst_state = "OK"
 
-            if send is not None:
-                writer.write(send.encode("utf-8"))
-                await writer.drain()
+                if use_tls:
+                    worst_state = _check_tls(writer, check_cert, warn_days, crit_days, worst_state, outputs)
 
-            if args.delay > 0:
-                start_time += args.delay
-                await asyncio.sleep(args.delay)
-
-            if send:
-                infomsg("Send string: " + send)
-            if quit_str:
-                infomsg("Quit string: " + quit_str)
-            infomsg("server_expect_count: " + str(len(server_expect)))
-            for i, exp in enumerate(server_expect):
-                infomsg("\t" + str(i) + ": " + exp)
-
-            matched: typing.Optional[bool] = None
-            read_err_msg = ""
-            if server_expect:
-                matched, read_err_status, read_err_msg = await _read_expected(server_expect, args.all, args.maxbytes, reader, writer, worst_state, outputs, perfdata)
-                if read_err_msg:
-                    exit_status, exit_message = read_err_status, read_err_msg
-
-            if not read_err_msg:
-                if quit_str is not None:
-                    writer.write(quit_str.encode("utf-8"))
+                if send is not None:
+                    writer.write(send.encode("utf-8"))
                     await writer.drain()
 
-                if writer:
-                    writer.close()
-                    await writer.wait_closed()
+                if args.delay > 0:
+                    start_time += args.delay
+                    await asyncio.sleep(args.delay)
 
-                worst_state = _record_elapsed_time(start_time, args.warning, args.critical, worst_state, outputs, perfdata)
+                if send:
+                    infomsg("Send string: " + send)
+                if quit_str:
+                    infomsg("Quit string: " + quit_str)
+                infomsg("server_expect_count: " + str(len(server_expect)))
+                for i, exp in enumerate(server_expect):
+                    infomsg("\t" + str(i) + ": " + exp)
 
-                if matched is False:
-                    worst_state = _max_state(worst_state, mismatch_state)
-                    outputs.append("Answer failed to match expectation")
-                elif matched is True:
-                    outputs.append("The answer of the server matched the expectation")
+                matched: typing.Optional[bool] = None
+                read_err_msg = ""
+                if server_expect:
+                    matched, read_err_status, read_err_msg = await _read_expected(server_expect, args.all, args.maxbytes, reader, writer, worst_state, outputs, perfdata)
+                    if read_err_msg:
+                        exit_status, exit_message = read_err_status, read_err_msg
 
-                exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
+                if not read_err_msg:
+                    if quit_str is not None:
+                        writer.write(quit_str.encode("utf-8"))
+                        await writer.drain()
+
+                    if writer:
+                        writer.close()
+                        await writer.wait_closed()
+
+                    worst_state = _record_elapsed_time(start_time, args.warning, args.critical, worst_state, outputs, perfdata)
+
+                    if matched is False:
+                        worst_state = _max_state(worst_state, mismatch_state)
+                        outputs.append("Answer failed to match expectation")
+                    elif matched is True:
+                        outputs.append("The answer of the server matched the expectation")
+
+                    exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
 
     exitnagios(exit_status, exit_message)
 
