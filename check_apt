@@ -274,6 +274,47 @@ def build_other_updates_subcheck(packages_available: int, packages_list: list[st
 # -------------------------------------------------------------------------------
 
 
+def build_regex_patterns(args: argparse.Namespace) -> tuple[str | None, str | None, str | None]:
+    do_include = None
+    do_exclude = None
+    do_critical = None
+    for pattern in args.include:
+        do_include = add_to_regexp(do_include, pattern)
+    for pattern in args.exclude:
+        do_exclude = add_to_regexp(do_exclude, pattern)
+    for pattern in args.critical:
+        do_critical = add_to_regexp(do_critical, pattern)
+    return do_include, do_exclude, do_critical
+
+
+def format_summary(subchecks: list[dict], packages_available: int, ok_summary: str) -> tuple[str, str]:
+    overall_state = STATE_OK
+    for sc in subchecks:
+        overall_state = max(overall_state, sc["state"])
+
+    perf_items = []
+    details = []
+    for sc in subchecks:
+        for pd in sc["perfdata"]:
+            perf_items.append(pd["label"] + "=" + str(pd["value"]))
+        if sc["output"]:
+            details.append(sc["output"])
+
+    if overall_state == STATE_OK:
+        summary_line = ok_summary
+    else:
+        summary_line = "; ".join(line.splitlines()[0] for line in details if line)
+    
+    perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
+    msg = summary_line + perf_suffix
+    for sc in subchecks:
+        extra_lines = sc["output"].splitlines()[1:]
+        for line in extra_lines:
+            msg += "\n" + line
+            
+    return STATE_NAMES[overall_state], msg
+
+
 def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", type=int)
@@ -314,9 +355,6 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         do_update = False
         update_opts = None
         list_packages = args.list
-        do_include = None
-        do_exclude = None
-        do_critical = None
         only_critical = args.only_critical
         input_filename = args.input_file
         packages_warning = args.packages_warning
@@ -339,14 +377,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             if args.update != "":
                 update_opts = args.update
 
-        for pattern in args.include:
-            do_include = add_to_regexp(do_include, pattern)
-
-        for pattern in args.exclude:
-            do_exclude = add_to_regexp(do_exclude, pattern)
-
-        for pattern in args.critical:
-            do_critical = add_to_regexp(do_critical, pattern)
+        do_include, do_exclude, do_critical = build_regex_patterns(args)
 
         subchecks = []
 
@@ -380,32 +411,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
             else:
                 ok_summary = str(packages_available) + " pending updates"
 
-            overall_state = STATE_OK
-            for sc in subchecks:
-                overall_state = max(overall_state, sc["state"])
-
-            perf_items = []
-            details = []
-            for sc in subchecks:
-                for pd in sc["perfdata"]:
-                    perf_items.append(pd["label"] + "=" + str(pd["value"]))
-                if sc["output"]:
-                    details.append(sc["output"])
-
-            if overall_state == STATE_OK:
-                summary_line = ok_summary
-            else:
-                summary_line = "; ".join(line.splitlines()[0] for line in details if line)
-            perf_suffix = " | " + " ".join(perf_items) if perf_items else ""
-
-            msg = summary_line + perf_suffix
-            for sc in subchecks:
-                extra_lines = sc["output"].splitlines()[1:]
-                for line in extra_lines:
-                    msg += "\n" + line
-
-            exit_status = STATE_NAMES[overall_state]
-            exit_message = msg
+            exit_status, exit_message = format_summary(subchecks, packages_available, ok_summary)
 
     except ValueError as exc:
         exit_status = "UNKNOWN"

@@ -167,28 +167,52 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return parser.parse_args(forcedargs)
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    try:
-        args = parse_args(forcedargs)
-    except SystemExit:
-        exit_status = STATE_TEXT[STATE_UNKNOWN]
-        exit_message = "negate: Failed to parse input\n"
-        exitnagios(exit_status, exit_message)
 
-    setcandebug(args.debug)
-
+def validate_args(args: argparse.Namespace) -> tuple[str, str]:
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
 
     if not args.command:
-        exit_status = STATE_TEXT[STATE_UNKNOWN]
-        exit_message = "negate: Could not parse arguments\n"
-        exitnagios(exit_status, exit_message)
+        return STATE_TEXT[STATE_UNKNOWN], "negate: Could not parse arguments\n"
 
     if os.sep not in args.command[0]:
-        exit_status = STATE_TEXT[STATE_UNKNOWN]
-        exit_message = "negate: Require path to command\n"
+        return STATE_TEXT[STATE_UNKNOWN], "negate: Require path to command\n"
+    
+    return "", ""
+
+
+def process_result(result: int, stdout_lines: list[str], stderr_lines: list[str], state_map: dict[int, int], subst_text: bool, timeout_state: int, timeout_interval: int) -> tuple[str, str]:
+    if stderr_lines:
+        for line in stderr_lines:
+            print(line, file=sys.stderr)
+
+    if not stdout_lines:
+        return STATE_TEXT.get(max_state_alt(result, STATE_UNKNOWN), "UNKNOWN"), "No data returned from command\n"
+
+    output_lines = transform_output(stdout_lines, result, state_map, subst_text)
+    final_output = "\n".join(output_lines)
+
+    if 0 <= result <= 4 and result in state_map:
+        exit_status = STATE_TEXT[state_map[result]]
+    else:
+        exit_status = STATE_TEXT.get(result, "UNKNOWN")
+    
+    return exit_status, final_output
+
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    try:
+        args = parse_args(forcedargs)
+    except SystemExit:
+        exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Failed to parse input\n")
+        return
+
+    setcandebug(args.debug)
+
+    exit_status, exit_message = validate_args(args)
+    if exit_status:
         exitnagios(exit_status, exit_message)
+        return
 
     timeout_interval = DEFAULT_TIMEOUT
     timeout_state = STATE_CRITICAL
@@ -204,17 +228,15 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     if args.timeout is not None:
         if not args.timeout.isdigit() or int(args.timeout) <= 0:
-            exit_status = STATE_TEXT[STATE_UNKNOWN]
-            exit_message = "negate: Timeout interval must be a positive integer: " + args.timeout + "\n"
-            exitnagios(exit_status, exit_message)
+            exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Timeout interval must be a positive integer: " + args.timeout + "\n")
+            return
         timeout_interval = int(args.timeout)
 
     if args.timeout_result is not None:
         state = translate_state(args.timeout_result)
         if state is None:
-            exit_status = STATE_TEXT[STATE_UNKNOWN]
-            exit_message = "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n"
-            exitnagios(exit_status, exit_message)
+            exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: Timeout result must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
+            return
         timeout_state = state
 
     state_flags = [
@@ -228,9 +250,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         if raw_val is not None:
             mapped = translate_state(raw_val)
             if mapped is None:
-                exit_status = STATE_TEXT[STATE_UNKNOWN]
-                exit_message = "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n"
-                exitnagios(exit_status, exit_message)
+                exitnagios(STATE_TEXT[STATE_UNKNOWN], "negate: " + label + " must be a valid state name (OK, WARNING, CRITICAL, UNKNOWN) or integer (0-3).\n")
+                return
             state_map[target_state] = mapped
             permute = False
 
@@ -243,33 +264,13 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     try:
         result, stdout_lines, stderr_lines = await execute_command(cmdline, timeout_interval)
     except asyncio.TimeoutError:
-        timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
-        exit_status = timeout_prefix
-        exit_message = "Plugin timed out after " + str(timeout_interval) + " seconds\n"
-        exitnagios(exit_status, exit_message)
+        exitnagios(STATE_TEXT.get(timeout_state, "CRITICAL"), "Plugin timed out after " + str(timeout_interval) + " seconds\n")
+        return
     except OSError as exc:
-        exit_status = STATE_TEXT[STATE_UNKNOWN]
-        exit_message = "Could not execute command: " + str(exc) + "\n"
-        exitnagios(exit_status, exit_message)
+        exitnagios(STATE_TEXT[STATE_UNKNOWN], "Could not execute command: " + str(exc) + "\n")
+        return
 
-    if stderr_lines:
-        for line in stderr_lines:
-            print(line, file=sys.stderr)
-
-    # Return UNKNOWN or worse if no output is returned
-    if not stdout_lines:
-        exit_status = STATE_TEXT.get(max_state_alt(result, STATE_UNKNOWN), "UNKNOWN")
-        exit_message = "No data returned from command\n"
-        exitnagios(exit_status, exit_message)
-
-    output_lines = transform_output(stdout_lines, result, state_map, subst_text)
-    final_output = "\n".join(output_lines)
-
-    if 0 <= result <= 4 and result in state_map:
-        exit_status = STATE_TEXT[state_map[result]]
-    else:
-        exit_status = STATE_TEXT.get(result, "UNKNOWN")
-    exit_message = final_output
+    exit_status, exit_message = process_result(result, stdout_lines, stderr_lines, state_map, subst_text, timeout_state, timeout_interval)
     exitnagios(exit_status, exit_message)
 
 

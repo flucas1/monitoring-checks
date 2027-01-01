@@ -110,10 +110,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
+async def get_protocol(args: argparse.Namespace) -> str | None:
     protocol = None
     exclist = 0
     if args.ipv0:
@@ -129,15 +126,10 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exitnagios("CRITICAL", "select ip protocol version 4 or 6, or 0 to relay on OS handling")
     elif exclist < 1:
         exitnagios("CRITICAL", "no protocol selected")
+    return protocol
 
-    infomsg("protocol: " + str(protocol))
 
-    warnings_list = args.warning.split(",") if args.warning else []
-    criticals = args.critical.split(",") if args.critical else []
-
-    warnings_list += [""] * (6 - len(warnings_list))
-    criticals += [""] * (6 - len(criticals))
-
+def get_url(args: argparse.Namespace) -> str:
     if bool(args.username) != bool(args.password):
         exitnagios("UNKNOWN", "If you specify an username, you have to set a password too!")
 
@@ -147,38 +139,13 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     url = proto + args.hostname + port_str + args.uri
     if "?" not in url or not url.endswith("auto"):
         url += "?auto"
+    return url
 
-    verify = not args.no_validate
 
-    infomsg("url: " + url)
-    infomsg("verify: " + str(verify))
-    infomsg("timeout: " + str(args.timeout))
-
-    try:
-        status_code, reason, content = await fetch_status(protocol, url, args.username, args.password, verify, args.timeout)
-        infomsg("http status: " + str(status_code) + " " + reason)
-        if status_code >= 500:
-            exit_status = "CRITICAL" if args.unreachable else "UNKNOWN"
-            exit_message = reason
-            exitnagios(exit_status, exit_message)
-        elif status_code != 200:
-            exit_status = "CRITICAL"
-            exit_message = reason
-            exitnagios(exit_status, exit_message)
-    except asyncio.TimeoutError:
-        exit_status = "CRITICAL" if args.unreachable else "UNKNOWN"
-        exit_message = "plugin timed out"
-        exitnagios(exit_status, exit_message)
-    except Exception as e:
-        exit_status = "UNKNOWN"
-        exit_message = str(e)
-        exitnagios(exit_status, exit_message)
-
+def parse_apache_metrics(content: str, warnings_list: list[str], criticals: list[str]) -> tuple[int, str, str]:
     match = re.search(r"ReqPerSec:\s([0-9\.]+).*?BytesPerSec:\s([0-9\.]+).*?BusyWorkers:\s([0-9]+).*?IdleWorkers:\s([0-9]+).*?Scoreboard:\s(\S*)", content, re.DOTALL)
     if not match:
-        exit_status = "UNKNOWN"
-        exit_message = "No status information found at " + url
-        exitnagios(exit_status, exit_message)
+        return -1, "", ""
 
     req_per_sec = match.group(1)
     bytes_per_sec = match.group(2)
@@ -213,6 +180,54 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     output = "OpenSlots:" + str(open_slots) + " BusyWorkers:" + str(busy_workers) + " IdleWorkers:" + str(idle_workers) + " ReqPerSec:" + str(req_per_sec) + " BytesPerSec:" + str(bytes_per_sec) + " BytesPerReq:" + str(bytes_per_req)
     perf_string = " ".join(perfdata)
+    
+    return overall_status, output, perf_string
+
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    protocol = get_protocol(args)
+    infomsg("protocol: " + str(protocol))
+
+    warnings_list = args.warning.split(",") if args.warning else []
+    criticals = args.critical.split(",") if args.critical else []
+
+    warnings_list += [""] * (6 - len(warnings_list))
+    criticals += [""] * (6 - len(criticals))
+
+    url = get_url(args)
+    verify = not args.no_validate
+
+    infomsg("url: " + url)
+    infomsg("verify: " + str(verify))
+    infomsg("timeout: " + str(args.timeout))
+
+    try:
+        status_code, reason, content = await fetch_status(protocol, url, args.username, args.password, verify, args.timeout)
+        infomsg("http status: " + str(status_code) + " " + reason)
+        if status_code >= 500:
+            exit_status = "CRITICAL" if args.unreachable else "UNKNOWN"
+            exit_message = reason
+            exitnagios(exit_status, exit_message)
+        elif status_code != 200:
+            exit_status = "CRITICAL"
+            exit_message = reason
+            exitnagios(exit_status, exit_message)
+    except asyncio.TimeoutError:
+        exit_status = "CRITICAL" if args.unreachable else "UNKNOWN"
+        exit_message = "plugin timed out"
+        exitnagios(exit_status, exit_message)
+    except Exception as e:
+        exit_status = "UNKNOWN"
+        exit_message = str(e)
+        exitnagios(exit_status, exit_message)
+
+    overall_status, output, perf_string = parse_apache_metrics(content, warnings_list, criticals)
+    
+    if overall_status == -1:
+        exitnagios("UNKNOWN", "No status information found at " + url)
 
     if overall_status == 0:
         exit_status = "OK"
@@ -222,6 +237,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exit_status = "CRITICAL"
     else:
         exit_status = "UNKNOWN"
+        
     exit_message = output + " | " + perf_string
     exitnagios(exit_status, exit_message)
 

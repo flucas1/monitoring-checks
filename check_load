@@ -171,16 +171,8 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
 
-    errors = 0
-
-    exit_status = "UNKNOWN"
-    exit_message = ""
-    early_exit = False
-
+def parse_config_and_thresholds(args: argparse.Namespace) -> tuple[typing.Dict[str, typing.Any], str, bool]:
     config: typing.Dict[str, typing.Any] = {
         "th_load": [
             {"warning": None, "warning_is_set": False, "critical": None, "critical_is_set": False}
@@ -189,6 +181,10 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         "take_into_account_cpus": args.percpu,
         "n_procs_to_show": max(0, args.n_procs),
     }
+
+    exit_status = "UNKNOWN"
+    exit_message = ""
+    early_exit = False
 
     if args.warning:
         w_ranges = get_threshold(args.warning)
@@ -242,13 +238,30 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
                 config["th_load"][i]["critical"] = c_ranges[i]
                 config["th_load"][i]["critical_is_set"] = True
 
-    if not early_exit:
-        try:
-            load1, load5, load15 = os.getloadavg()
-        except (OSError, AttributeError):
-            exit_status = "UNKNOWN"
-            exit_message = "Failed to retrieve load values"
-            early_exit = True
+    return config, exit_message, early_exit
+
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    errors = 0
+    exit_status = "UNKNOWN"
+    exit_message = ""
+    early_exit = False
+
+    config, exit_message, early_exit = parse_config_and_thresholds(args)
+    if early_exit:
+        exit_status = "UNKNOWN"
+        exitnagios(exit_status, exit_message)
+        return
+
+    try:
+        load1, load5, load15 = os.getloadavg()
+    except (OSError, AttributeError):
+        exit_status = "UNKNOWN"
+        exit_message = "Failed to retrieve load values"
+        early_exit = True
 
     if not early_exit:
         overall_state = STATE_OK

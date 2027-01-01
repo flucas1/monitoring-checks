@@ -73,7 +73,7 @@ async def snmp_get(oid: str, host: str, community: str) -> str:
     return output.split("=", 1)[1].strip().split(":", 1)[-1].strip()
 
 
-async def check_input_voltage(oids: dict, host: str, community: str, inlow: int, inhigh: int) -> tuple:
+async def check_input_voltage(oids: dict, host: str, community: str, inlow: int, inhigh: int) -> tuple[int, str, str]:
     """Check and return the input voltage status and performance data."""
     rawvalue = await snmp_get(oids["MIBinVolts"], host, community)
     input_voltage = int(rawvalue) / 10
@@ -85,7 +85,7 @@ async def check_input_voltage(oids: dict, host: str, community: str, inlow: int,
         return 0, "Input voltage is " + str(input_voltage) + "V.", "input_voltage=" + str(input_voltage) + "V;" + str(inlow) + ";" + str(inhigh) + ";0;"
 
 
-async def check_load_percentage(oids: dict, host: str, community: str, warnload: int, critload: int) -> tuple:
+async def check_load_percentage(oids: dict, host: str, community: str, warnload: int, critload: int) -> tuple[int, str, str]:
     """Check and return the load percentage status and performance data."""
     rawvalue = await snmp_get(oids["MIBoutLoad"], host, community)
     load = int(rawvalue)
@@ -97,7 +97,7 @@ async def check_load_percentage(oids: dict, host: str, community: str, warnload:
         return 0, "Load is " + str(load) + "%.", "load=" + str(load) + "%;" + str(warnload) + ";" + str(critload) + ";0;100"
 
 
-async def check_runtime(oids: dict, host: str, community: str, warnrun: int, critrun: int) -> tuple:
+async def check_runtime(oids: dict, host: str, community: str, warnrun: int, critrun: int) -> tuple[int, str, str]:
     """Check and return the runtime status and performance data."""
     rawvalue = await snmp_get(oids["MIBrunTime"], host, community)
     rawticks = rawvalue.split()[0].replace("(", "").replace(")", "")
@@ -145,6 +145,9 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     performance_data = []
     statuses = []
 
+    exit_status = "UNKNOWN"
+    exit_message = ""
+
     try:
         # Get UPS details
         sys_name = await snmp_get(oids["sysName"], args.host, args.community)
@@ -174,12 +177,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         exit_status = status_map.get(final_status_code, "UNKNOWN")
         exit_message = " - ".join(output_messages) + " | " + " ".join(performance_data)
 
-        exitnagios(exit_status, exit_message)
-
     except Exception as e:
         exit_status = "UNKNOWN"
         exit_message = str(e).replace("UNKNOWN: ", "").strip()
-        exitnagios(exit_status, exit_message)
+
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------

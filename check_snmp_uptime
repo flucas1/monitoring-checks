@@ -6,6 +6,7 @@ import sys
 import re
 import asyncio
 import datetime
+import typing
 
 # -------------------------------------------------------------------------------
 
@@ -120,7 +121,7 @@ async def dosnmpuptimecall(warningmin: str, criticalmin: str, warningmax: str, c
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-H", "--hostname", dest="hostname", default="", help="server to check")
     parser.add_argument("-p", "--port", dest="port", default=161, help="port to use, usually 161")
@@ -135,7 +136,7 @@ def parse_args(forcedargs: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def main(forcedargs: list[str] | None = None) -> None:
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     args = parse_args(forcedargs)
     setcandebug(args.debug)
 
