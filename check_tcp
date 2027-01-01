@@ -64,13 +64,6 @@ READ_TIMEOUT = 2
 MAXBUF = 1024
 DEFAULT_SOCKET_TIMEOUT = 10
 
-STATE_NAMES = {
-    STATE_OK: "OK",
-    STATE_WARNING: "WARNING",
-    STATE_CRITICAL: "CRITICAL",
-    STATE_UNKNOWN: "UNKNOWN",
-}
-
 socket_timeout = DEFAULT_SOCKET_TIMEOUT
 address_family = socket.AF_UNSPEC
 
@@ -192,7 +185,12 @@ def _format_perfdata(label: str, value: float, uom: str, warn: typing.Optional[f
 
 
 def _finish_check(worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> None:
-    state_str = STATE_NAMES.get(worst_state, "UNKNOWN")
+    state_str = {
+        STATE_OK: "OK",
+        STATE_WARNING: "WARNING",
+        STATE_CRITICAL: "CRITICAL",
+        STATE_UNKNOWN: "UNKNOWN",
+    }.get(worst_state, "UNKNOWN")
     parts = (["Connection succeeded"] if worst_state == STATE_OK else []) + outputs
     summary = " - ".join(parts)
     perf_output = (" | " + " ".join(perfdata)) if perfdata else ""
