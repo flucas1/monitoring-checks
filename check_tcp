@@ -196,7 +196,7 @@ def _finish_check(worst_state: int, outputs: typing.List[str], perfdata: typing.
     return state_str, summary + perf_output
 
 
-async def _connect(server_address: str, server_port: int, use_tls: bool, check_cert: bool, sni: typing.Optional[str], refuse_state: int, outputs: typing.List[str]) -> typing.Tuple[typing.Optional[asyncio.StreamReader], typing.Optional[asyncio.StreamWriter], str, str]:
+async def _connect(server_address: str, server_port: int, use_tls: bool, check_cert: bool, sni: typing.Optional[str], refuse_state: int, expected_state: str, outputs: typing.List[str]) -> typing.Tuple[typing.Optional[asyncio.StreamReader], typing.Optional[asyncio.StreamWriter], str, str]:
     ssl_context, ssl_server_hostname = _build_ssl_context(use_tls, check_cert, sni, server_address)
 
     try:
@@ -209,6 +209,13 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
                 conn_kwargs["server_hostname"] = ssl_server_hostname
             reader, writer = await asyncio.wait_for(asyncio.open_connection(server_address, server_port, **conn_kwargs), timeout=socket_timeout)
 
+        if expected_state == "closed":
+            outputs.append("Connection to " + server_address + " on port " + str(server_port) + " succeeded when expected closed")
+            writer.close()
+            await writer.wait_closed()
+            state_str, msg = _finish_check(STATE_CRITICAL, outputs, [])
+            return None, None, state_str, msg
+
         outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was a SUCCESS")
         return reader, writer, "", ""
     except asyncio.TimeoutError:
@@ -218,6 +225,9 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
         state_str, msg = _finish_check(STATE_CRITICAL, outputs, [])
         return None, None, state_str, msg
     except OSError:
+        if expected_state == "closed":
+            outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was REFUSED as expected")
+            return None, None, "OK", ""
         outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was REFUSED")
         state_str, msg = _finish_check(refuse_state, outputs, [])
         return None, None, state_str, msg
@@ -303,6 +313,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> typing.T
     parser.add_argument("-w", "--warning", type=float, default=0.0, help="Warning time threshold in seconds")
     parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Socket timeout in seconds")
     parser.add_argument("-p", "--port", type=int, default=0, help="Server port")
+    parser.add_argument("--state", choices=["open", "closed"], default="open", help="Expected port state (open or closed)")
     parser.add_argument("-E", "--escape", action="store_true", help="Enable escape sequences in send/quit")
     parser.add_argument("-s", "--send", default=None, help="String to send")
     parser.add_argument("-e", "--expect", action="append", default=None, help="Expected response string")
@@ -374,9 +385,13 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     perfdata: typing.List[str] = []
     start_time = time.monotonic()
 
-    reader, writer, err_status, err_msg = await _connect(args.server_address, args.port, use_tls, check_cert, args.sni, refuse_state, outputs)
+    reader, writer, err_status, err_msg = await _connect(args.server_address, args.port, use_tls, check_cert, args.sni, refuse_state, args.state, outputs)
     if err_msg:
         exitnagios(err_status, err_msg)
+    if reader is None and writer is None:
+        worst_state = _record_elapsed_time(start_time, args.warning, args.critical, STATE_OK, outputs, perfdata)
+        exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
+        exitnagios(exit_status, exit_message)
 
     if use_tls:
         worst_state = _check_tls(writer, check_cert, warn_days, crit_days, worst_state, outputs)
