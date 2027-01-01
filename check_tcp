@@ -55,11 +55,6 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-STATE_OK = 0
-STATE_WARNING = 1
-STATE_CRITICAL = 2
-STATE_UNKNOWN = 3
-
 READ_TIMEOUT = 2
 MAXBUF = 1024
 DEFAULT_SOCKET_TIMEOUT = 10
@@ -127,26 +122,36 @@ def np_expect_match(received_buffer: str, server_expect: typing.List[str], match
     return True if matches > 0 else False
 
 
-def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: int) -> int:
+def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: int) -> str:
     try:
         cert = ssl_object.getpeercert()
         if not cert or "notAfter" not in cert:
-            return STATE_UNKNOWN
+            return "UNKNOWN"
         expire_date = datetime.datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=datetime.timezone.utc)
         days_left = (expire_date - datetime.datetime.now(datetime.timezone.utc)).total_seconds() / 86400.0
         if days_left < crit_days:
-            return STATE_CRITICAL
+            return "CRITICAL"
         if days_left < warn_days:
-            return STATE_WARNING
-        return STATE_OK
+            return "WARNING"
+        return "OK"
     except Exception:
-        return STATE_UNKNOWN
+        return "UNKNOWN"
 
 
-def _parse_state_arg(value: typing.Optional[str], default: int, name: str) -> typing.Tuple[int, str, str]:
+def _max_state(a: str, b: str) -> str:
+    order = {
+        "OK": 0,
+        "WARNING": 1,
+        "CRITICAL": 2,
+        "UNKNOWN": 3,
+    }
+    return a if order.get(a, 3) >= order.get(b, 3) else b
+
+
+def _parse_state_arg(value: typing.Optional[str], default: str, name: str) -> typing.Tuple[str, str, str]:
     if value is None:
         return default, "", ""
-    for prefix, state in (("ok", STATE_OK), ("warn", STATE_WARNING), ("crit", STATE_CRITICAL)):
+    for prefix, state in (("ok", "OK"), ("warn", "WARNING"), ("crit", "CRITICAL")):
         if value.startswith(prefix):
             return state, "", ""
     return default, "UNKNOWN", name.capitalize() + " must be one of ok, warn, crit"
@@ -183,20 +188,15 @@ def _format_perfdata(label: str, value: float, uom: str, warn: typing.Optional[f
     return label + "=" + format(value, ".6f") + uom + ";" + warn_str + ";" + crit_str + ";0.000000;"
 
 
-def _finish_check(worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Tuple[str, str]:
-    state_str = {
-        STATE_OK: "OK",
-        STATE_WARNING: "WARNING",
-        STATE_CRITICAL: "CRITICAL",
-        STATE_UNKNOWN: "UNKNOWN",
-    }.get(worst_state, "UNKNOWN")
-    parts = (["Connection succeeded"] if worst_state == STATE_OK else []) + outputs
+def _finish_check(worst_state: str, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Tuple[str, str]:
+    state_str = worst_state if worst_state in ("OK", "WARNING", "CRITICAL", "UNKNOWN") else "UNKNOWN"
+    parts = (["Connection succeeded"] if worst_state == "OK" else []) + outputs
     summary = " - ".join(parts)
     perf_output = (" | " + " ".join(perfdata)) if perfdata else ""
     return state_str, summary + perf_output
 
 
-async def _connect(server_address: str, server_port: int, use_tls: bool, check_cert: bool, sni: typing.Optional[str], refuse_state: int, expected_state: str, outputs: typing.List[str]) -> typing.Tuple[typing.Optional[asyncio.StreamReader], typing.Optional[asyncio.StreamWriter], str, str]:
+async def _connect(server_address: str, server_port: int, use_tls: bool, check_cert: bool, sni: typing.Optional[str], refuse_state: str, expected_state: str, outputs: typing.List[str]) -> typing.Tuple[typing.Optional[asyncio.StreamReader], typing.Optional[asyncio.StreamWriter], str, str]:
     ssl_context, ssl_server_hostname = _build_ssl_context(use_tls, check_cert, sni, server_address)
 
     try:
@@ -213,7 +213,7 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
             outputs.append("Connection to " + server_address + " on port " + str(server_port) + " succeeded when expected closed")
             writer.close()
             await writer.wait_closed()
-            state_str, msg = _finish_check(STATE_CRITICAL, outputs, [])
+            state_str, msg = _finish_check("CRITICAL", outputs, [])
             return None, None, state_str, msg
 
         outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was a SUCCESS")
@@ -222,7 +222,7 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
         return None, None, "CRITICAL", "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds"
     except ssl.SSLError:
         outputs.append("TLS connection failed")
-        state_str, msg = _finish_check(STATE_CRITICAL, outputs, [])
+        state_str, msg = _finish_check("CRITICAL", outputs, [])
         return None, None, state_str, msg
     except OSError:
         if expected_state == "closed":
@@ -233,7 +233,7 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
         return None, None, state_str, msg
 
 
-def _check_tls(writer: asyncio.StreamWriter, check_cert: bool, warn_days: int, crit_days: int, worst_state: int, outputs: typing.List[str]) -> int:
+def _check_tls(writer: asyncio.StreamWriter, check_cert: bool, warn_days: int, crit_days: int, worst_state: str, outputs: typing.List[str]) -> str:
     outputs.append("TLS connection succeeded")
     if not check_cert:
         return worst_state
@@ -241,15 +241,15 @@ def _check_tls(writer: asyncio.StreamWriter, check_cert: bool, warn_days: int, c
     ssl_object = writer.transport.get_extra_info("ssl_object")
     cert_state = check_cert_lifetime(ssl_object, warn_days, crit_days)
     messages = {
-        STATE_OK: "Certificate lifetime is within thresholds",
-        STATE_WARNING: "Certificate lifetime is violating warning threshold (" + str(warn_days) + ")",
-        STATE_CRITICAL: "Certificate lifetime is violating critical threshold (" + str(crit_days) + ")",
+        "OK": "Certificate lifetime is within thresholds",
+        "WARNING": "Certificate lifetime is violating warning threshold (" + str(warn_days) + ")",
+        "CRITICAL": "Certificate lifetime is violating critical threshold (" + str(crit_days) + ")",
     }
     outputs.append(messages.get(cert_state, "Certificate lifetime is somehow unknown"))
-    return max(worst_state, cert_state)
+    return _max_state(worst_state, cert_state)
 
 
-async def _read_expected(server_expect: typing.List[str], match_all: bool, maxbytes: int, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Tuple[typing.Optional[bool], str, str]:
+async def _read_expected(server_expect: typing.List[str], match_all: bool, maxbytes: int, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, worst_state: str, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Tuple[typing.Optional[bool], str, str]:
     received_buffer = ""
     matched: typing.Optional[bool] = None
 
@@ -275,24 +275,24 @@ async def _read_expected(server_expect: typing.List[str], match_all: bool, maxby
         if writer:
             writer.close()
             await writer.wait_closed()
-        state_str, msg = _finish_check(max(worst_state, STATE_CRITICAL), outputs, perfdata)
+        state_str, msg = _finish_check(_max_state(worst_state, "CRITICAL"), outputs, perfdata)
         return None, state_str, msg
 
     infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
     return matched, "", ""
 
 
-def _record_elapsed_time(start_time: float, warning_time: float, critical_time: float, worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> int:
+def _record_elapsed_time(start_time: float, warning_time: float, critical_time: float, worst_state: str, outputs: typing.List[str], perfdata: typing.List[str]) -> str:
     elapsed_time = time.monotonic() - start_time
 
     if critical_time > 0 and elapsed_time > critical_time:
         outputs.append("Connection time " + format(elapsed_time, ".6f") + "s exceeded critical threshold (" + format(critical_time, ".6f") + ")")
         perfdata.append(_format_perfdata("time", elapsed_time, "s", crit=critical_time))
-        return max(worst_state, STATE_CRITICAL)
+        return _max_state(worst_state, "CRITICAL")
     if warning_time > 0 and elapsed_time > warning_time:
         outputs.append("Connection time " + format(elapsed_time, ".6f") + "s exceeded warning threshold (" + format(warning_time, ".6f") + ")")
         perfdata.append(_format_perfdata("time", elapsed_time, "s", warn=warning_time))
-        return max(worst_state, STATE_WARNING)
+        return _max_state(worst_state, "WARNING")
 
     outputs.append("Connection time " + format(elapsed_time, ".6f") + "s is within thresholds")
     perfdata.append(_format_perfdata("time", elapsed_time, "s"))
@@ -367,10 +367,10 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     send = np_escaped_string(args.send) if (args.send is not None and args.escape) else args.send
     quit_str = np_escaped_string(args.quit) if (args.quit is not None and args.escape) else (args.quit + "\r\n" if args.quit is not None else None)
     server_expect = args.expect or []
-    refuse_state, err_status, err_msg = _parse_state_arg(args.refuse, STATE_CRITICAL, "refuse")
+    refuse_state, err_status, err_msg = _parse_state_arg(args.refuse, "CRITICAL", "refuse")
     if err_msg:
         exitnagios(err_status, err_msg)
-    mismatch_state, err_status, err_msg = _parse_state_arg(args.mismatch, STATE_WARNING, "mismatch")
+    mismatch_state, err_status, err_msg = _parse_state_arg(args.mismatch, "WARNING", "mismatch")
     if err_msg:
         exitnagios(err_status, err_msg)
     check_cert, warn_days, crit_days, err_status, err_msg = _parse_cert_thresholds(args.certificate)
@@ -380,7 +380,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     infomsg("Port: " + str(args.port))
 
-    worst_state = STATE_UNKNOWN
+    worst_state = "UNKNOWN"
     outputs: typing.List[str] = []
     perfdata: typing.List[str] = []
     start_time = time.monotonic()
@@ -389,7 +389,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     if err_msg:
         exitnagios(err_status, err_msg)
     if reader is None and writer is None:
-        worst_state = _record_elapsed_time(start_time, args.warning, args.critical, STATE_OK, outputs, perfdata)
+        worst_state = _record_elapsed_time(start_time, args.warning, args.critical, "OK", outputs, perfdata)
         exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
         exitnagios(exit_status, exit_message)
 
@@ -429,7 +429,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     worst_state = _record_elapsed_time(start_time, args.warning, args.critical, worst_state, outputs, perfdata)
 
     if matched is False:
-        worst_state = max(worst_state, mismatch_state)
+        worst_state = _max_state(worst_state, mismatch_state)
         outputs.append("Answer failed to match expectation")
     elif matched is True:
         outputs.append("The answer of the server matched the expectation")
