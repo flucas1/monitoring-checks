@@ -334,12 +334,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     return args
 
 
-async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    global socket_timeout, address_family
-
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
+def _build_config(args: argparse.Namespace) -> dict:
     config = check_tcp_config_init()
 
     config["server_address"] = args.server_address
@@ -417,29 +412,26 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         config["sni_specified"] = True
         config["sni"] = args.sni
 
-    infomsg("Port: " + str(config["server_port"]))
+    return config
 
-    if config["protocol"] == socket.IPPROTO_UDP and not (config["server_expect"] and config["send"]):
-        exitnagios("UNKNOWN", "With UDP checks, a send/expect string must be specified.")
 
-    overall = mp_check_init()
+def _build_ssl_context(config: dict) -> typing.Tuple[typing.Optional[ssl.SSLContext], typing.Optional[str]]:
+    ssl_context = None
+    ssl_server_hostname = None
+    if config["use_tls"]:
+        ssl_context = ssl.create_default_context()
+        if not config["check_cert"]:
+            ssl_context.check_hostname = False
+            ssl_context.verify_mode = ssl.CERT_NONE
+        ssl_server_hostname = config["sni"] if config["sni_specified"] else config["server_address"]
+    return ssl_context, ssl_server_hostname
 
-    start_time = time.monotonic()
 
-    reader = None
-    writer = None
+async def _connect(config: dict, overall: dict) -> typing.Tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     initial_connect_result = mp_subcheck_init()
+    ssl_context, ssl_server_hostname = _build_ssl_context(config)
 
     try:
-        ssl_context = None
-        ssl_server_hostname = None
-        if config["use_tls"]:
-            ssl_context = ssl.create_default_context()
-            if not config["check_cert"]:
-                ssl_context.check_hostname = False
-                ssl_context.verify_mode = ssl.CERT_NONE
-            ssl_server_hostname = config["sni"] if config["sni_specified"] else config["server_address"]
-
         if config["server_address"].startswith("/"):
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(config["server_address"], ssl=ssl_context),
@@ -462,6 +454,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         initial_connect_result["state"] = STATE_OK
         initial_connect_result["output"] = "Connection to " + config["server_address"] + " on port " + str(config["server_port"]) + " was a SUCCESS"
         overall["subchecks"].append(initial_connect_result)
+        return reader, writer
     except asyncio.TimeoutError:
         exitnagios("CRITICAL", "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds")
     except ssl.SSLError:
@@ -475,92 +468,71 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         overall["subchecks"].append(initial_connect_result)
         mp_exit(overall)
 
-    if config["use_tls"]:
-        tls_connection_result = mp_subcheck_init()
-        tls_connection_result["state"] = STATE_OK
-        tls_connection_result["output"] = "TLS connection succeeded"
 
-        if config["check_cert"]:
-            ssl_object = writer.transport.get_extra_info("ssl_object")
-            cert_state = check_cert_lifetime(ssl_object, config["days_till_exp_warn"], config["days_till_exp_crit"])
-            tls_cert_result = mp_subcheck_init()
-            tls_cert_result["state"] = cert_state
+def _check_tls_subcheck(config: dict, writer: asyncio.StreamWriter, overall: dict) -> None:
+    tls_connection_result = mp_subcheck_init()
+    tls_connection_result["state"] = STATE_OK
+    tls_connection_result["output"] = "TLS connection succeeded"
 
-            if cert_state == STATE_OK:
-                tls_cert_result["output"] = "Certificate lifetime is within thresholds"
-            elif cert_state == STATE_WARNING:
-                tls_cert_result["output"] = "Certificate lifetime is violating warning threshold (" + str(config["days_till_exp_warn"]) + ")"
-            elif cert_state == STATE_CRITICAL:
-                tls_cert_result["output"] = "Certificate lifetime is violating critical threshold (" + str(config["days_till_exp_crit"]) + ")"
-            else:
-                tls_cert_result["output"] = "Certificate lifetime is somehow unknown"
+    if config["check_cert"]:
+        ssl_object = writer.transport.get_extra_info("ssl_object")
+        cert_state = check_cert_lifetime(ssl_object, config["days_till_exp_warn"], config["days_till_exp_crit"])
+        tls_cert_result = mp_subcheck_init()
+        tls_cert_result["state"] = cert_state
 
-            tls_connection_result["subchecks"].append(tls_cert_result)
+        if cert_state == STATE_OK:
+            tls_cert_result["output"] = "Certificate lifetime is within thresholds"
+        elif cert_state == STATE_WARNING:
+            tls_cert_result["output"] = "Certificate lifetime is violating warning threshold (" + str(config["days_till_exp_warn"]) + ")"
+        elif cert_state == STATE_CRITICAL:
+            tls_cert_result["output"] = "Certificate lifetime is violating critical threshold (" + str(config["days_till_exp_crit"]) + ")"
+        else:
+            tls_cert_result["output"] = "Certificate lifetime is somehow unknown"
 
-        overall["subchecks"].append(tls_connection_result)
+        tls_connection_result["subchecks"].append(tls_cert_result)
 
-    if config["send"] is not None:
-        writer.write(config["send"].encode("utf-8"))
-        await writer.drain()
+    overall["subchecks"].append(tls_connection_result)
 
-    if config["delay"] > 0:
-        start_time += config["delay"]
-        await asyncio.sleep(config["delay"])
 
-    if config["send"]:
-        infomsg("Send string: " + config["send"])
-    if config["quit"]:
-        infomsg("Quit string: " + config["quit"])
-    infomsg("server_expect_count: " + str(len(config["server_expect"])))
-    for i, exp in enumerate(config["server_expect"]):
-        infomsg("\t" + str(i) + ": " + exp)
-
+async def _read_expected(config: dict, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, overall: dict) -> int:
     received_buffer = ""
     match = NP_MATCH_NONE
-    expected_data_result = mp_subcheck_init()
 
-    if config["server_expect"]:
-        while True:
-            try:
-                chunk = await asyncio.wait_for(reader.read(MAXBUF), timeout=READ_TIMEOUT)
-            except asyncio.TimeoutError:
-                break
-            if not chunk:
-                break
+    while True:
+        try:
+            chunk = await asyncio.wait_for(reader.read(MAXBUF), timeout=READ_TIMEOUT)
+        except asyncio.TimeoutError:
+            break
+        if not chunk:
+            break
 
-            received_buffer += chunk.decode("utf-8", errors="replace")
+        received_buffer += chunk.decode("utf-8", errors="replace")
 
-            if config["maxbytes"] and len(received_buffer) >= config["maxbytes"]:
-                break
+        if config["maxbytes"] and len(received_buffer) >= config["maxbytes"]:
+            break
 
-            match = np_expect_match(received_buffer, config["server_expect"], config["match_flags"])
-            if match != NP_MATCH_RETRY:
-                break
+        match = np_expect_match(received_buffer, config["server_expect"], config["match_flags"])
+        if match != NP_MATCH_RETRY:
+            break
 
-        if match == NP_MATCH_RETRY:
-            match = NP_MATCH_FAILURE
+    if match == NP_MATCH_RETRY:
+        match = NP_MATCH_FAILURE
 
-        if len(received_buffer) == 0:
-            expected_data_result["output"] = "Received no data when some was expected"
-            expected_data_result["state"] = STATE_CRITICAL
-            overall["subchecks"].append(expected_data_result)
-            if writer:
-                writer.close()
-                await writer.wait_closed()
-            mp_exit(overall)
+    if len(received_buffer) == 0:
+        expected_data_result = mp_subcheck_init()
+        expected_data_result["output"] = "Received no data when some was expected"
+        expected_data_result["state"] = STATE_CRITICAL
+        overall["subchecks"].append(expected_data_result)
+        if writer:
+            writer.close()
+            await writer.wait_closed()
+        mp_exit(overall)
 
-        infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
+    infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
+    return match
 
-        received_buffer = received_buffer.rstrip()
 
-    if config["quit"] is not None:
-        writer.write(config["quit"].encode("utf-8"))
-        await writer.drain()
-
-    if writer:
-        writer.close()
-        await writer.wait_closed()
-
+def _record_elapsed_time(config: dict, start_time: float, overall: dict) -> None:
     elapsed_time = time.monotonic() - start_time
 
     elapsed_time_result = mp_subcheck_init()
@@ -591,11 +563,63 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     elapsed_time_result["perfdata"].append(time_pd)
     overall["subchecks"].append(elapsed_time_result)
 
+
+async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
+    args = parse_args(forcedargs)
+    setcandebug(args.debug)
+
+    config = _build_config(args)
+
+    infomsg("Port: " + str(config["server_port"]))
+
+    if config["protocol"] == socket.IPPROTO_UDP and not (config["server_expect"] and config["send"]):
+        exitnagios("UNKNOWN", "With UDP checks, a send/expect string must be specified.")
+
+    overall = mp_check_init()
+    start_time = time.monotonic()
+
+    reader, writer = await _connect(config, overall)
+
+    if config["use_tls"]:
+        _check_tls_subcheck(config, writer, overall)
+
+    if config["send"] is not None:
+        writer.write(config["send"].encode("utf-8"))
+        await writer.drain()
+
+    if config["delay"] > 0:
+        start_time += config["delay"]
+        await asyncio.sleep(config["delay"])
+
+    if config["send"]:
+        infomsg("Send string: " + config["send"])
+    if config["quit"]:
+        infomsg("Quit string: " + config["quit"])
+    infomsg("server_expect_count: " + str(len(config["server_expect"])))
+    for i, exp in enumerate(config["server_expect"]):
+        infomsg("\t" + str(i) + ": " + exp)
+
+    match = NP_MATCH_NONE
+    if config["server_expect"]:
+        match = await _read_expected(config, reader, writer, overall)
+
+    if config["quit"] is not None:
+        writer.write(config["quit"].encode("utf-8"))
+        await writer.drain()
+
+    if writer:
+        writer.close()
+        await writer.wait_closed()
+
+    _record_elapsed_time(config, start_time, overall)
+
     if match == NP_MATCH_FAILURE:
+        expected_data_result = mp_subcheck_init()
         expected_data_result["state"] = config["expect_mismatch_state"]
         expected_data_result["output"] = "Answer failed to match expectation"
         overall["subchecks"].append(expected_data_result)
     elif match == NP_MATCH_SUCCESS:
+        expected_data_result = mp_subcheck_init()
         expected_data_result["state"] = STATE_OK
         expected_data_result["output"] = "The answer of the server matched the expectation"
         overall["subchecks"].append(expected_data_result)
