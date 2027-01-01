@@ -219,7 +219,9 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
         outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was a SUCCESS")
         return reader, writer, "", ""
     except asyncio.TimeoutError:
-        return None, None, "CRITICAL", "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds"
+        if expected_state == "closed":
+            return None, None, "OK", "Socket timeout after " + str(socket_timeout) + " seconds"
+        return None, None, "CRITICAL", "Socket timeout after " + str(socket_timeout) + " seconds"
     except ssl.SSLError:
         outputs.append("TLS connection failed")
         state_str, msg = _finish_check("CRITICAL", outputs, [])
