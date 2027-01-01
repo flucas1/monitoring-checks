@@ -71,6 +71,8 @@ async def generateOvhCredentials(credentialsfile: str) -> dict | None:
         value_application_secret = ""
         value_consumer_key = ""
         for line in lines:
+            if "=" not in line:
+                continue
             parts = line.split("=", 1)
             if parts[0].strip() == "application_key":
                 value_application_key = parts[1].strip()
@@ -78,6 +80,8 @@ async def generateOvhCredentials(credentialsfile: str) -> dict | None:
                 value_application_secret = parts[1].strip()
             if parts[0].strip() == "consumer_key":
                 value_consumer_key = parts[1].strip()
+        if not value_application_key or not value_application_secret or not value_consumer_key:
+            raise ValueError("missing required OVH credential keys")
         credentials = {
             "application_key": value_application_key,
             "application_secret": value_application_secret,
@@ -90,7 +94,7 @@ async def generateOvhCredentials(credentialsfile: str) -> dict | None:
     return credentials
 
 
-async def ovh_api_get(session: aiohttp.ClientSession, url: str, credentials: dict) -> dict:
+async def ovh_api_get(session: aiohttp.ClientSession, url: str, credentials: dict) -> typing.Any:
     timestamp = str(int(time.time()))
     body = ""
     signature_string = "&" + credentials["application_key"] + "&" + credentials["consumer_key"] + "&" + timestamp + "&" + "GET" + "&" + url + "&" + body
@@ -103,6 +107,7 @@ async def ovh_api_get(session: aiohttp.ClientSession, url: str, credentials: dic
     }
     full_url = "https://eu.api.ovh.com/1.0" + url
     async with session.request("GET", full_url, headers=headers) as response:
+        response.raise_for_status()
         data = await response.json()
         return data
 
@@ -181,6 +186,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
         listdomains = hostname.split(",")
         finallist = []
+        domain_issues = False
         if credentials == None:
             infomsg("Unable to generate OVH client")
             result = False
@@ -202,13 +208,17 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
                 if result:
                     for domain in listdomains:
+                        domain = domain.strip()
+                        if not domain:
+                            continue
                         gotresults = False
                         for index in range(3):
-                            blocked = await checkblockedemails(domain.strip(), session, credentials)
+                            blocked = await checkblockedemails(domain, session, credentials)
                             if blocked == None:
                                 result = False
                             elif blocked == False:
                                 gotresults = True
+                                domain_issues = True
                                 result = False
                             elif len(blocked) > 0:
                                 finallist = finallist + blocked
@@ -221,13 +231,20 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
                                 await asyncio.sleep(60)
                             else:
                                 break
+                        if not gotresults:
+                            result = False
 
         if (result == True):
             exit_status = "OK"
             exit_message = "no accounts blocked"
         else:
             exit_status = "CRITICAL"
-            exit_message = "there are issues with the domain settings or blocked accounts - " + " ".join(finallist)
+            detail = " ".join(finallist)
+            if domain_issues and not detail:
+                detail = "invalid domain configuration"
+            elif not result and not detail:
+                detail = "failed to retrieve status"
+            exit_message = "there are issues with the domain settings or blocked accounts - " + detail
 
     exitnagios(exit_status, exit_message)
 
