@@ -51,7 +51,7 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str, host: str = "localhost", port: int = 2947) -> typing.Tuple[str, str]:
+async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str, host: str, port: int) -> typing.Tuple[str, str]:
     gpsd = None
     timeout = False
     gps_time = None
