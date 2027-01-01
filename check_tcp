@@ -313,7 +313,7 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> typing.T
     parser.add_argument("-w", "--warning", type=float, default=0.0, help="Warning time threshold in seconds")
     parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_SOCKET_TIMEOUT, help="Socket timeout in seconds")
     parser.add_argument("-p", "--port", type=int, default=0, help="Server port")
-    parser.add_argument("--state", choices=["open", "closed"], default="open", help="Expected port state (open or closed)")
+    parser.add_argument("-P", "--state", choices=["open", "closed"], default="open", help="Expected port state (open or closed)")
     parser.add_argument("-E", "--escape", action="store_true", help="Enable escape sequences in send/quit")
     parser.add_argument("-s", "--send", default=None, help="String to send")
     parser.add_argument("-e", "--expect", action="append", default=None, help="Expected response string")
