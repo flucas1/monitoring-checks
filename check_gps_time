@@ -52,12 +52,12 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 
 
 async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
-    gpsd = gps.gps(mode=gps.watch_options.WATCH_ENABLE | gps.watch_options.WATCH_NEWSTYLE)
-
+    gpsd = None
     timeout = False
     gps_time = None
     error = None
     try:
+        gpsd = gps.gps(mode=gps.watch_options.WATCH_ENABLE | gps.watch_options.WATCH_NEWSTYLE)
         start = time.monotonic()
         while True:
             if gpsd.waiting():
@@ -75,9 +75,10 @@ async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[
             else:
                 await asyncio.sleep(1)
     except Exception as e:
-        error = str(e)
+        return ("CRITICAL", "gpsd connection error - " + str(e))
     finally:
-        gpsd.close()
+        if gpsd is not None:
+            gpsd.close()
 
     if error is not None:
         return ("UNKNOWN", "internal error - " + error)
