@@ -117,7 +117,7 @@ def np_escaped_string(string: str) -> str:
     return "".join(result)
 
 
-def np_expect_match(received_buffer: str, server_expect: list, match_all: bool) -> typing.Optional[bool]:
+def np_expect_match(received_buffer: str, server_expect: typing.List[str], match_all: bool) -> typing.Optional[bool]:
     if not server_expect:
         return None
 
@@ -143,29 +143,28 @@ def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: in
         return STATE_UNKNOWN
 
 
-def _parse_state_arg(value: typing.Optional[str], default: int, name: str) -> int:
+def _parse_state_arg(value: typing.Optional[str], default: int, name: str) -> typing.Tuple[int, str, str]:
     if value is None:
-        return default
+        return default, "", ""
     for prefix, state in (("ok", STATE_OK), ("warn", STATE_WARNING), ("crit", STATE_CRITICAL)):
         if value.startswith(prefix):
-            return state
-    exitnagios("UNKNOWN", name.capitalize() + " must be one of ok, warn, crit")
-    return default
+            return state, "", ""
+    return default, "UNKNOWN", name.capitalize() + " must be one of ok, warn, crit"
 
 
-def _parse_cert_thresholds(cert_arg: typing.Optional[str]) -> typing.Tuple[bool, int, int]:
+def _parse_cert_thresholds(cert_arg: typing.Optional[str]) -> typing.Tuple[bool, int, int, str, str]:
     if cert_arg is None:
-        return False, 0, 0
+        return False, 0, 0, "", ""
     if "," in cert_arg:
         warn_part, crit_part = cert_arg.split(",", 1)
         if not is_intnonneg(warn_part):
-            exitnagios("UNKNOWN", "Invalid certificate expiration period: " + warn_part)
+            return False, 0, 0, "UNKNOWN", "Invalid certificate expiration period: " + warn_part
         if not is_intnonneg(crit_part):
-            exitnagios("UNKNOWN", "Invalid certificate expiration period: " + crit_part)
-        return True, int(warn_part), int(crit_part)
+            return False, 0, 0, "UNKNOWN", "Invalid certificate expiration period: " + crit_part
+        return True, int(warn_part), int(crit_part), "", ""
     if not is_intnonneg(cert_arg):
-        exitnagios("UNKNOWN", "Invalid certificate expiration period: " + cert_arg)
-    return True, int(cert_arg), 0
+        return False, 0, 0, "UNKNOWN", "Invalid certificate expiration period: " + cert_arg
+    return True, int(cert_arg), 0, "", ""
 
 
 def _build_ssl_context(use_tls: bool, check_cert: bool, sni: typing.Optional[str], server_address: str) -> typing.Tuple[typing.Optional[ssl.SSLContext], typing.Optional[str]]:
@@ -184,7 +183,7 @@ def _format_perfdata(label: str, value: float, uom: str, warn: typing.Optional[f
     return label + "=" + format(value, ".6f") + uom + ";" + warn_str + ";" + crit_str + ";0.000000;"
 
 
-def _finish_check(worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> None:
+def _finish_check(worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Tuple[str, str]:
     state_str = {
         STATE_OK: "OK",
         STATE_WARNING: "WARNING",
@@ -194,10 +193,10 @@ def _finish_check(worst_state: int, outputs: typing.List[str], perfdata: typing.
     parts = (["Connection succeeded"] if worst_state == STATE_OK else []) + outputs
     summary = " - ".join(parts)
     perf_output = (" | " + " ".join(perfdata)) if perfdata else ""
-    exitnagios(state_str, summary + perf_output)
+    return state_str, summary + perf_output
 
 
-async def _connect(server_address: str, server_port: int, use_tls: bool, check_cert: bool, sni: typing.Optional[str], refuse_state: int, outputs: typing.List[str]) -> typing.Tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+async def _connect(server_address: str, server_port: int, use_tls: bool, check_cert: bool, sni: typing.Optional[str], refuse_state: int, outputs: typing.List[str]) -> typing.Tuple[typing.Optional[asyncio.StreamReader], typing.Optional[asyncio.StreamWriter], str, str]:
     ssl_context, ssl_server_hostname = _build_ssl_context(use_tls, check_cert, sni, server_address)
 
     try:
@@ -211,15 +210,17 @@ async def _connect(server_address: str, server_port: int, use_tls: bool, check_c
             reader, writer = await asyncio.wait_for(asyncio.open_connection(server_address, server_port, **conn_kwargs), timeout=socket_timeout)
 
         outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was a SUCCESS")
-        return reader, writer
+        return reader, writer, "", ""
     except asyncio.TimeoutError:
-        exitnagios("CRITICAL", "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds")
+        return None, None, "CRITICAL", "CRITICAL - Socket timeout after " + str(socket_timeout) + " seconds"
     except ssl.SSLError:
         outputs.append("TLS connection failed")
-        _finish_check(STATE_CRITICAL, outputs, [])
+        state_str, msg = _finish_check(STATE_CRITICAL, outputs, [])
+        return None, None, state_str, msg
     except OSError:
         outputs.append("Connection to " + server_address + " on port " + str(server_port) + " was REFUSED")
-        _finish_check(refuse_state, outputs, [])
+        state_str, msg = _finish_check(refuse_state, outputs, [])
+        return None, None, state_str, msg
 
 
 def _check_tls(writer: asyncio.StreamWriter, check_cert: bool, warn_days: int, crit_days: int, worst_state: int, outputs: typing.List[str]) -> int:
@@ -238,7 +239,7 @@ def _check_tls(writer: asyncio.StreamWriter, check_cert: bool, warn_days: int, c
     return max(worst_state, cert_state)
 
 
-async def _read_expected(server_expect: list, match_all: bool, maxbytes: int, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Optional[bool]:
+async def _read_expected(server_expect: typing.List[str], match_all: bool, maxbytes: int, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> typing.Tuple[typing.Optional[bool], str, str]:
     received_buffer = ""
     matched: typing.Optional[bool] = None
 
@@ -264,10 +265,11 @@ async def _read_expected(server_expect: list, match_all: bool, maxbytes: int, re
         if writer:
             writer.close()
             await writer.wait_closed()
-        _finish_check(max(worst_state, STATE_CRITICAL), outputs, perfdata)
+        state_str, msg = _finish_check(max(worst_state, STATE_CRITICAL), outputs, perfdata)
+        return None, state_str, msg
 
     infomsg("received " + str(len(received_buffer) + 1) + " bytes from host\n#-raw-recv-------#\n" + received_buffer + "\n#-raw-recv-------#")
-    return matched
+    return matched, "", ""
 
 
 def _record_elapsed_time(start_time: float, warning_time: float, critical_time: float, worst_state: int, outputs: typing.List[str], perfdata: typing.List[str]) -> int:
@@ -290,7 +292,7 @@ def _record_elapsed_time(start_time: float, warning_time: float, critical_time: 
 # -------------------------------------------------------------------------------
 
 
-def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
+def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> typing.Tuple[argparse.Namespace, str, str]:
     global socket_timeout, address_family
 
     parser = argparse.ArgumentParser(description="TCP check")
@@ -324,37 +326,45 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
         args.server_address = args.hostname
 
     if args.server_address is None:
-        exitnagios("UNKNOWN", "You must provide a server address")
+        return args, "UNKNOWN", "You must provide a server address"
 
     if not args.server_address.startswith("/") and not is_host(args.server_address):
-        exitnagios("CRITICAL", "Invalid hostname, address or socket: " + args.server_address)
+        return args, "CRITICAL", "Invalid hostname, address or socket: " + args.server_address
 
     if not is_intpos(args.timeout):
-        exitnagios("UNKNOWN", "Timeout interval must be a positive integer")
+        return args, "UNKNOWN", "Timeout interval must be a positive integer"
     socket_timeout = args.timeout
 
     for label, value in (("Port", args.port), ("Maxbytes", args.maxbytes), ("Delay", args.delay)):
         if value and not is_intpos(value):
-            exitnagios("UNKNOWN", label + " must be a positive integer")
+            return args, "UNKNOWN", label + " must be a positive integer"
 
     if args.use_ipv4:
         address_family = socket.AF_INET
     elif args.use_ipv6:
         address_family = socket.AF_INET6
 
-    return args
+    return args, "", ""
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
+    args, err_status, err_msg = parse_args(forcedargs)
+    if err_msg:
+        exitnagios(err_status, err_msg)
     setcandebug(args.debug)
 
     send = np_escaped_string(args.send) if (args.send is not None and args.escape) else args.send
     quit_str = np_escaped_string(args.quit) if (args.quit is not None and args.escape) else (args.quit + "\r\n" if args.quit is not None else None)
     server_expect = args.expect or []
-    refuse_state = _parse_state_arg(args.refuse, STATE_CRITICAL, "refuse")
-    mismatch_state = _parse_state_arg(args.mismatch, STATE_WARNING, "mismatch")
-    check_cert, warn_days, crit_days = _parse_cert_thresholds(args.certificate)
+    refuse_state, err_status, err_msg = _parse_state_arg(args.refuse, STATE_CRITICAL, "refuse")
+    if err_msg:
+        exitnagios(err_status, err_msg)
+    mismatch_state, err_status, err_msg = _parse_state_arg(args.mismatch, STATE_WARNING, "mismatch")
+    if err_msg:
+        exitnagios(err_status, err_msg)
+    check_cert, warn_days, crit_days, err_status, err_msg = _parse_cert_thresholds(args.certificate)
+    if err_msg:
+        exitnagios(err_status, err_msg)
     use_tls = args.ssl or check_cert or (args.sni is not None)
 
     infomsg("Port: " + str(args.port))
@@ -364,7 +374,9 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     perfdata: typing.List[str] = []
     start_time = time.monotonic()
 
-    reader, writer = await _connect(args.server_address, args.port, use_tls, check_cert, args.sni, refuse_state, outputs)
+    reader, writer, err_status, err_msg = await _connect(args.server_address, args.port, use_tls, check_cert, args.sni, refuse_state, outputs)
+    if err_msg:
+        exitnagios(err_status, err_msg)
 
     if use_tls:
         worst_state = _check_tls(writer, check_cert, warn_days, crit_days, worst_state, outputs)
@@ -387,7 +399,9 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     matched: typing.Optional[bool] = None
     if server_expect:
-        matched = await _read_expected(server_expect, args.all, args.maxbytes, reader, writer, worst_state, outputs, perfdata)
+        matched, err_status, err_msg = await _read_expected(server_expect, args.all, args.maxbytes, reader, writer, worst_state, outputs, perfdata)
+        if err_msg:
+            exitnagios(err_status, err_msg)
 
     if quit_str is not None:
         writer.write(quit_str.encode("utf-8"))
@@ -405,7 +419,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     elif matched is True:
         outputs.append("The answer of the server matched the expectation")
 
-    _finish_check(worst_state, outputs, perfdata)
+    exit_status, exit_message = _finish_check(worst_state, outputs, perfdata)
+    exitnagios(exit_status, exit_message)
 
 
 # -------------------------------------------------------------------------------
