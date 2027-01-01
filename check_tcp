@@ -60,7 +60,6 @@ STATE_OK = 0
 STATE_WARNING = 1
 STATE_CRITICAL = 2
 STATE_UNKNOWN = 3
-STATE_DEPENDENT = 4
 
 NP_MATCH_NONE = 0
 NP_MATCH_ALL = 1 << 0
@@ -207,7 +206,7 @@ def mp_exit(overall: dict) -> None:
 
     def traverse(sub: dict) -> None:
         nonlocal worst_state
-        if sub["state"] > worst_state and sub["state"] != STATE_DEPENDENT:
+        if sub["state"] > worst_state:
             worst_state = sub["state"]
         if sub["output"]:
             outputs.append(sub["output"])
@@ -226,7 +225,6 @@ def mp_exit(overall: dict) -> None:
         STATE_WARNING: "WARNING",
         STATE_CRITICAL: "CRITICAL",
         STATE_UNKNOWN: "UNKNOWN",
-        STATE_DEPENDENT: "DEPENDENT",
     }.get(worst_state, "UNKNOWN")
     summary = overall["ok_summary"] if worst_state == STATE_OK else " - ".join(outputs)
     if worst_state == STATE_OK and outputs:
