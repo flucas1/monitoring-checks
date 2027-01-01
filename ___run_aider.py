@@ -172,12 +172,12 @@ async def main():
     failed_calls = await run_aider(get_directory(), target_files, starting_pattern, ending_pattern, get_model(), " ".join(get_prompt_lines()), rules_path, args.yes, args.start_from)
 
     if len(failed_calls) > 0:
-        error += 1
+        error_count += 1
         print("\nFailing aider calls (" + str(len(failed_calls)) + "):")
         for file_path, reason in failed_calls:
             print("  - " + file_path + ": " + str(reason))
     else:
-        print("\nAll calls to aider were succeessful")
+        print("\nAll calls to aider were successful")
 
     if sys.__stdin__.isatty():
         input("Press Enter to continue...")
