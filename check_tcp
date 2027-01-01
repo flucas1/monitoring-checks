@@ -177,7 +177,6 @@ def np_expect_match(received_buffer: str, server_expect: list, match_flags: int)
 
 def check_tcp_config_init() -> dict:
     return {
-        "service": "TCP",
         "protocol": socket.IPPROTO_TCP,
         "server_address": None,
         "server_port": 0,
@@ -242,7 +241,6 @@ def mp_exit(overall: dict) -> None:
     for sub in overall["subchecks"]:
         traverse(sub)
 
-    service_prefix = overall.get("service", "TCP")
     state_str = STATE_TEXT.get(worst_state, "UNKNOWN")
     summary = overall["ok_summary"] if worst_state == STATE_OK else " - ".join(outputs)
     if worst_state == STATE_OK and outputs:
@@ -279,7 +277,7 @@ def check_cert_lifetime(ssl_object: ssl.SSLSocket, warn_days: int, crit_days: in
 def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     global socket_timeout, address_family
 
-    parser = argparse.ArgumentParser(description="TCP service check")
+    parser = argparse.ArgumentParser(description="TCP check")
     parser.add_argument("server_address", nargs="?", default=None, help="Server address or Unix socket path")
     parser.add_argument("-H", "--hostname", default=None, help="Server hostname or address")
     parser.add_argument("-c", "--critical", type=float, default=0.0, help="Critical time threshold in seconds")
@@ -344,77 +342,8 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
 
     config = check_tcp_config_init()
 
-    progname = os.path.basename(sys.argv[0])
-    if progname.endswith(".py"):
-        progname = progname[:-3]
-
-    prefix = "check_"
-    if len(progname) <= len(prefix):
-        exitnagios("UNKNOWN", "Weird progname")
-
-    if progname.startswith(prefix):
-        config["service"] = progname[len(prefix):].upper()
-
-    service = config["service"]
-    if service.startswith("UDP"):
-        config["protocol"] = socket.IPPROTO_UDP
-    elif service.startswith("FTP"):
-        config["server_expect"] = ["220"]
-        config["quit"] = "QUIT\r\n"
-        config["server_port"] = DEFAULT_FTP_PORT
-    elif service.startswith("POP3") or service.startswith("POP"):
-        config["server_expect"] = ["+OK"]
-        config["quit"] = "QUIT\r\n"
-        config["server_port"] = DEFAULT_POP_PORT
-    elif service.startswith("SMTP"):
-        config["server_expect"] = ["220"]
-        config["quit"] = "QUIT\r\n"
-        config["server_port"] = DEFAULT_SMTP_PORT
-    elif service.startswith("IMAP"):
-        config["server_expect"] = ["* OK"]
-        config["quit"] = "a1 LOGOUT\r\n"
-        config["server_port"] = DEFAULT_IMAP_PORT
-    elif service.startswith("SIMAP"):
-        config["server_expect"] = ["* OK"]
-        config["quit"] = "a1 LOGOUT\r\n"
-        config["use_tls"] = True
-        config["server_port"] = DEFAULT_SIMAP_PORT
-    elif service.startswith("SPOP"):
-        config["server_expect"] = ["+OK"]
-        config["quit"] = "QUIT\r\n"
-        config["use_tls"] = True
-        config["server_port"] = DEFAULT_SPOP_PORT
-    elif service.startswith("SSMTP"):
-        config["server_expect"] = ["220"]
-        config["quit"] = "QUIT\r\n"
-        config["use_tls"] = True
-        config["server_port"] = DEFAULT_SSMTP_PORT
-    elif service.startswith("JABBER"):
-        config["send"] = "<stream:stream to='host' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>\n"
-        config["server_expect"] = ["<?xml version='1.0'"]
-        config["quit"] = "</stream:stream>\n"
-        config["hide_output"] = True
-        config["server_port"] = DEFAULT_XMPP_C2S_PORT
-    elif service.startswith("NNTPS"):
-        config["server_expect"] = ["200", "201"]
-        config["quit"] = "QUIT\r\n"
-        config["use_tls"] = True
-        config["server_port"] = DEFAULT_NNTPS_PORT
-    elif service.startswith("NNTP"):
-        config["server_expect"] = ["200", "201"]
-        config["quit"] = "QUIT\r\n"
-        config["server_port"] = DEFAULT_NNTP_PORT
-    elif service.startswith("CLAMD"):
-        config["send"] = "PING"
-        config["server_expect"] = ["PONG"]
-        config["quit"] = None
-        config["server_port"] = DEFAULT_CLAMD_PORT
-    elif service != "TCP":
-        exitnagios("CRITICAL", "CRITICAL - Generic check_tcp called with unknown service\n")
-
     config["server_address"] = args.server_address
-    if args.port:
-        config["server_port"] = args.port
+    config["server_port"] = args.port
     config["hide_output"] = args.jail
     config["maxbytes"] = args.maxbytes
     config["delay"] = args.delay
@@ -488,14 +417,12 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
         config["sni_specified"] = True
         config["sni"] = args.sni
 
-    infomsg("Using service " + config["service"])
     infomsg("Port: " + str(config["server_port"]))
 
     if config["protocol"] == socket.IPPROTO_UDP and not (config["server_expect"] and config["send"]):
         exitnagios("UNKNOWN", "With UDP checks, a send/expect string must be specified.")
 
     overall = mp_check_init()
-    overall["service"] = config["service"]
 
     start_time = time.monotonic()
 
