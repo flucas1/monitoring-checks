@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -I
 # -------------------------------------------------------------------------------
 
+import argparse
 import asyncio
 import glob
 import lzma
@@ -10,7 +11,6 @@ import shutil
 import sys
 import zlib
 import aiofiles
-import argparse
 
 # -------------------------------------------------------------------------------
 
@@ -334,8 +334,8 @@ async def resolve_latest_boot_image(release: str) -> tuple[str, str]:
 
     on_disk = searched[-1]
     on_disk_version = await parse_linux_image_version(on_disk)
-    if extracted_version is None:
-        exitnagios("UNKNOWN", "Failed to get a version string from image " + image_path)
+    if on_disk_version is None:
+        exitnagios("UNKNOWN", "Failed to get a version string from image " + on_disk)
     return on_disk, on_disk_version
 
 
