@@ -106,7 +106,12 @@ async def run_cmd(cmdline: list[str]) -> tuple[int, str, str]:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    stdout_data, stderr_data = await process.communicate()
+    try:
+        stdout_data, stderr_data = await process.communicate()
+    except asyncio.CancelledError:
+        process.kill()
+        await process.wait()
+        raise
     exitcode = process.returncode
     if exitcode is None:
         exitcode = -1
@@ -134,7 +139,7 @@ def transform_output(stdout_lines: list[str], result: int, state_map: dict[int, 
     errors = 0
     output_lines = []
     for line in stdout_lines:
-        if subst_text and 0 <= result <= 4 and result != state_map[result]:
+        if subst_text and 0 <= result <= 4 and result in state_map and result != state_map[result]:
             old_text = STATE_TEXT[result]
             new_text = STATE_TEXT[state_map[result]]
             line = re.sub(r"\b" + re.escape(old_text) + r"\b", new_text, line)
@@ -159,19 +164,18 @@ def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse
     parser.add_argument("-s", "--substitute", action="store_true")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     parser.add_argument("command", nargs=argparse.REMAINDER)
-    return args
+    return parser.parse_args(forcedargs)
 
 
 async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
-    args = parse_args(forcedargs)
-    setcandebug(args.debug)
-
     try:
-        args = parser.parse_args(forcedargs)
+        args = parse_args(forcedargs)
     except SystemExit:
         exit_status = STATE_TEXT[STATE_UNKNOWN]
         exit_message = "negate: Failed to parse input\n"
         exitnagios(exit_status, exit_message)
+
+    setcandebug(args.debug)
 
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
@@ -241,11 +245,11 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     except asyncio.TimeoutError:
         timeout_prefix = STATE_TEXT.get(timeout_state, "CRITICAL")
         exit_status = timeout_prefix
-        exit_message = timeout_prefix + " - Plugin timed out after " + str(timeout_interval) + " seconds\n"
+        exit_message = "Plugin timed out after " + str(timeout_interval) + " seconds\n"
         exitnagios(exit_status, exit_message)
     except OSError as exc:
         exit_status = STATE_TEXT[STATE_UNKNOWN]
-        exit_message = "UNKNOWN - Could not execute command: " + str(exc) + "\n"
+        exit_message = "Could not execute command: " + str(exc) + "\n"
         exitnagios(exit_status, exit_message)
 
     if stderr_lines:
@@ -261,7 +265,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     output_lines = transform_output(stdout_lines, result, state_map, subst_text)
     final_output = "\n".join(output_lines)
 
-    if 0 <= result <= 4:
+    if 0 <= result <= 4 and result in state_map:
         exit_status = STATE_TEXT[state_map[result]]
     else:
         exit_status = STATE_TEXT.get(result, "UNKNOWN")
