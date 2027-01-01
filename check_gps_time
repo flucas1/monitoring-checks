@@ -51,13 +51,13 @@ def exitnagios(exit_status: str, exit_message: str) -> None:
 # -------------------------------------------------------------------------------
 
 
-async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[str, str]:
+async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str, host: str = "localhost", port: int = 2947) -> typing.Tuple[str, str]:
     gpsd = None
     timeout = False
     gps_time = None
     error = None
     try:
-        gpsd = gps.gps(mode=gps.watch_options.WATCH_ENABLE | gps.watch_options.WATCH_NEWSTYLE)
+        gpsd = gps.gps(host=host, port=port, mode=gps.watch_options.WATCH_ENABLE | gps.watch_options.WATCH_NEWSTYLE)
         start = time.monotonic()
         while True:
             if gpsd.waiting():
@@ -96,6 +96,8 @@ async def dogpstimecheck(timeoutvalue: int, timeoutstatus: str) -> typing.Tuple[
 def parse_args(forcedargs: typing.Optional[typing.List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", "--timeout", dest="timeout", default="90:CRITICAL", help="timeout value:STATUS")
+    parser.add_argument("-H", "--host", dest="host", default="localhost", help="gpsd host")
+    parser.add_argument("-p", "--port", dest="port", type=int, default=2947, help="gpsd port")
     parser.add_argument("-d", "--debug", action="store_true", dest="debug", default=False, help="be more verbose")
     args = parser.parse_args(forcedargs)
     return args
@@ -112,7 +114,7 @@ async def main(forcedargs: typing.Optional[typing.List[str]] = None) -> None:
     else:
         timeoutstatus = "CRITICAL"
     if timeoutstatus in ["OK", "WARNING", "CRITICAL", "UNKNOWN"]:
-        exit_status, exit_message = await dogpstimecheck(timeoutvalue, timeoutstatus)
+        exit_status, exit_message = await dogpstimecheck(timeoutvalue, timeoutstatus, host=args.host, port=args.port)
     else:
         exit_status = "UNKNOWN"
         exit_message = "timeout status is not valid"
