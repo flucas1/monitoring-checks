@@ -12,6 +12,14 @@ import aiofiles
 # -------------------------------------------------------------------------------
 
 
+def wait_for_input(prompt: str = "Press Enter to continue...") -> None:
+    if sys.stdin.isatty():
+        try:
+            input(prompt)
+        except EOFError:
+            pass
+
+
 async def process_file(file_path: str, model: str, prompt: str, rules_path: str, custom_env: typing.Dict[str, str], yes: bool, index: int, total: int) -> typing.Tuple[bool, typing.Optional[str]]:
     file_name: str = os.path.basename(file_path)
     print("\n--- Processing [" + str(index) + "/" + str(total) + "]: " + file_name + " ---")
@@ -116,6 +124,7 @@ async def update_aider() -> int:
 
     if process.returncode == 0:
         print("Aider updated successfully!")
+        wait_for_input()
     else:
         print("Update failed (exit code " + str(process.returncode) + "):")
         error_count += 1
@@ -181,8 +190,8 @@ async def main() -> None:
     else:
         print("\nAll calls to aider were successful")
 
-    if sys.__stdin__.isatty():
-        input("Press Enter to continue...")
+    wait_for_input()
+
     if error_count > 0:
         sys.exit(1)
 

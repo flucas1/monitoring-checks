@@ -8,6 +8,14 @@ import shutil
 # -------------------------------------------------------------------------------
 
 
+def wait_for_input(prompt: str = "Press Enter to continue...") -> None:
+    if sys.stdin.isatty():
+        try:
+            input(prompt)
+        except EOFError:
+            pass
+
+
 async def run_autopep8():
     error_count = 0
 
@@ -91,8 +99,7 @@ async def main():
     error_count += await run_autopep8()
     error_count += await run_flake8()
 
-    if sys.__stdin__.isatty():
-        input("Press Enter to continue...")
+    wait_for_input()
 
     if error_count > 0:
         sys.exit(1)
