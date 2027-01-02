@@ -21,6 +21,7 @@ Canonical Python coding, async, CLI, Nagios output, error-handling, and structur
 - **Strings**: Prefer double quotes (`"`) over single quotes (`'`).
 - **Formatting**: Use string concatenation with `+` (converting non-strings with `str()`). Avoid f-strings and `.format()`.
 - **Control Flow**: `if` and `for` statements must be multiline (no one-liners).
+- **List Comprehensions**: Do not use list comprehensions to build arrays in a single line; use a multiline `for` loop instead.
 - **Await in Parameters**: If an `await` expression is used as an argument in a function call, move it to a separate variable assignment before the call.
 - **Type Hinting**: All function signatures must include type hints for all arguments and return values (for example, `def func(arg: str) -> int:`).
 - **Time**: Use `time.monotonic()` for elapsed time calculations.
